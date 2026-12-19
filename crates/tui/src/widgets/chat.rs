@@ -35,7 +35,7 @@ pub fn draw_chat_pane(frame: &mut Frame, app: &TuiApp, area: Rect) {
             }
             ChatEntry::Assistant(text) => {
                 lines.push(Line::from(Span::styled(
-                    "rustcode ▸",
+                    "manta ▸",
                     Style::default()
                         .fg(Color::Cyan)
                         .add_modifier(Modifier::BOLD),

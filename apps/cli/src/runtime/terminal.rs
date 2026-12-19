@@ -19,7 +19,7 @@ pub fn print_banner(
 ) {
     println!(
         "{} {}",
-        "rustcode".bright_cyan().bold(),
+        "manta".bright_cyan().bold(),
         format!("v{} (Rust coding agent)", env!("CARGO_PKG_VERSION")).dimmed()
     );
     println!(

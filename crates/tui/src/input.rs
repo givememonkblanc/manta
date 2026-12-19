@@ -224,7 +224,7 @@ const SLASH_COMMANDS: &[(&str, &str)] = &[
     ("/commands", "Show custom .rustcode/commands/*.md commands"),
     ("/status", "Show session info, cost, checkpoints, and usage"),
     ("/clear", "Start a fresh session and clear history"),
-    ("/exit", "Quit rustcode"),
+    ("/exit", "Quit manta"),
 ];
 
 pub fn compute_completions(

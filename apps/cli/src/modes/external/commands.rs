@@ -32,7 +32,7 @@ pub async fn execute_backend_slash_command(
                  {compact_line}\
                  - `/clear`             Start a brand-new session\n\
                  - `/status`            Show backend, model, session ID, and token usage\n\
-                 - `/exit`              Quit rustcode"
+                 - `/exit`              Quit manta"
             ))
         }
         "models" => {

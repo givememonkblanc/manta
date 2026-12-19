@@ -27,7 +27,7 @@ pub fn draw_header(frame: &mut Frame, app: &TuiApp, area: Rect) {
 
     let mut spans = vec![
         Span::styled(
-            " rustcode ",
+            " manta ",
             Style::default()
                 .fg(Color::Black)
                 .bg(Color::Cyan)
@@ -98,7 +98,7 @@ pub fn draw_input_box(frame: &mut Frame, app: &TuiApp, area: Rect) {
         let placeholder = if app.is_busy {
             "Send mid-turn steering note..."
         } else {
-            "Ask rustcode anything, or type /help ..."
+            "Ask manta anything, or type /help ..."
         };
         Paragraph::new(Span::styled(
             placeholder,

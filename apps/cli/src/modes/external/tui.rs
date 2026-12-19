@@ -40,7 +40,7 @@ pub async fn run(
         client.backend_desc()
     ));
     if let Some(hub_url) = &cli.hub {
-        app.push_notice(format!("Attached rustcode-hub MCP server at {hub_url}/mcp"));
+        app.push_notice(format!("Attached manta-hub MCP server at {hub_url}/mcp"));
     }
 
     let (action_tx, mut action_rx) = mpsc::unbounded_channel::<UiAction>();

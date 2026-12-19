@@ -10,13 +10,13 @@ use rustcode_storage::{AppPaths, load_runtime_config};
 
 #[derive(Subcommand, Debug, Clone)]
 pub enum Commands {
-    /// Run rustcode as a standard Agent Client Protocol (ACP) stdio server for HAPI / Zed
+    /// Run manta as a standard Agent Client Protocol (ACP) stdio server for HAPI / Zed
     Acp,
 }
 
 #[derive(Parser, Debug, Clone)]
 #[command(
-    name = "rustcode",
+    name = "manta",
     version,
     about = "Scratch-built Rust coding agent with full-screen TUI, multi-provider streaming, ACP server, and safe tool execution"
 )]

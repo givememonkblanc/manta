@@ -89,7 +89,7 @@ mod tests {
 
         let buf = terminal.backend().buffer();
         let screen_text: String = buf.content().iter().map(|c| c.symbol()).collect();
-        assert!(screen_text.contains("rustcode"));
+        assert!(screen_text.contains("manta"));
         assert!(screen_text.contains("BUILD"));
         assert!(screen_text.contains("claude-sonnet-4"));
         assert!(screen_text.contains("read_file"));

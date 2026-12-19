@@ -223,7 +223,7 @@ pub struct TuiApp {
 impl TuiApp {
     pub fn new(meta: TuiMeta, workspace_files: Vec<String>) -> Self {
         let welcome = format!(
-            "Welcome to **rustcode** ({} / {}). Type a prompt, `@file` to attach/reference files, or `/help` for commands.",
+            "Welcome to **manta** ({} / {}). Type a prompt, `@file` to attach/reference files, or `/help` for commands.",
             meta.provider, meta.model
         );
         Self {
