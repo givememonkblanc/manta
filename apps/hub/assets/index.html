@@ -1,0 +1,408 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>rustcode Hub — Personal AI Control Room</title>
+<style>
+  :root { --bg:#0b1120; --panel:#111827; --card:#1e293b; --border:#334155; --text:#e2e8f0; --muted:#94a3b8; --accent:#38bdf8; --ok:#22c55e; --warn:#f59e0b; --danger:#ef4444; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: ui-sans-serif, system-ui, sans-serif; background:var(--bg); color:var(--text); height:100vh; display:flex; flex-direction:column; }
+  header { padding:10px 16px; background:var(--panel); border-bottom:1px solid var(--border); display:flex; align-items:center; justify-content:space-between; gap:12px; }
+  header h1 { margin:0; font-size:16px; color:var(--accent); letter-spacing:0.3px; }
+  .header-right { display:flex; align-items:center; gap:8px; }
+  .pill { font-size:12px; padding:3px 9px; border-radius:999px; background:#0f172a; border:1px solid var(--border); color:var(--muted); }
+  .pill.live { border-color:#15803d; color:#86efac; }
+  main { flex:1; display:grid; grid-template-columns: 360px 1fr; min-height:0; }
+  .chat-col { background:var(--panel); border-right:1px solid var(--border); display:flex; flex-direction:column; min-height:0; }
+  .chat-log { flex:1; overflow-y:auto; padding:12px; display:flex; flex-direction:column; gap:10px; }
+  .msg { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:9px 11px; font-size:13px; white-space:pre-wrap; }
+  .msg.you { border-color:#0284c7; background:#0c2238; }
+  .msg .meta { font-size:11px; color:var(--accent); margin-bottom:4px; font-weight:600; }
+  .msg .tools { margin-top:6px; font-family:monospace; font-size:11px; color:var(--muted); border-top:1px dashed var(--border); padding-top:5px; }
+  .chat-form { padding:10px; border-top:1px solid var(--border); display:flex; flex-direction:column; gap:6px; }
+  .chat-form select, .chat-form input, .chat-form button, .ctrl input, .ctrl button, .token-btn { background:#0f172a; color:var(--text); border:1px solid var(--border); border-radius:7px; padding:7px 10px; font-size:13px; }
+  .chat-form button, .ctrl button { background:#0284c7; border-color:#0284c7; cursor:pointer; font-weight:600; }
+  .chat-form button:hover, .ctrl button:hover { background:#0369a1; }
+  .token-btn { cursor:pointer; font-size:12px; padding:4px 9px; }
+  .right-col { display:flex; flex-direction:column; min-height:0; }
+  .wall { flex:1; overflow-y:auto; padding:14px; display:grid; grid-template-columns: repeat(auto-fill, minmax(390px, 1fr)); gap:14px; align-content:start; }
+  .device-card { background:var(--panel); border:1px solid var(--border); border-radius:12px; overflow:hidden; display:flex; flex-direction:column; transition:border-color 0.2s; }
+  .device-card.needs-help { border-color:var(--warn); box-shadow:0 0 0 1px var(--warn); }
+  .help-banner { padding:8px 12px; background:#451a03; color:#fde68a; border-bottom:1px solid var(--warn); font-size:12px; display:flex; align-items:center; justify-content:space-between; gap:8px; }
+  .help-banner button { background:#d97706; border:none; color:#fff; border-radius:6px; padding:4px 9px; font-size:11px; font-weight:600; cursor:pointer; white-space:nowrap; }
+  .device-head { padding:9px 12px; background:var(--card); display:flex; justify-content:space-between; align-items:center; font-size:13px; }
+  .badge { font-size:11px; padding:2px 7px; border-radius:999px; background:#14532d; color:#86efac; }
+  .badge.leased { background:#78350f; color:#fde68a; }
+  .screen-wrap { position:relative; background:#020617; cursor:crosshair; min-height:200px; display:flex; align-items:center; justify-content:center; }
+  .screen-wrap img { width:100%; display:block; user-select:none; }
+  .ctrl { padding:8px 10px; display:flex; gap:6px; flex-wrap:wrap; border-top:1px solid var(--border); }
+  .ctrl input { flex:1; min-width:120px; }
+  .files-bar { padding:8px 14px; background:var(--panel); border-top:1px solid var(--border); display:flex; align-items:center; gap:10px; font-size:12px; overflow-x:auto; }
+  .file-chip { background:var(--card); border:1px solid var(--border); padding:3px 8px; border-radius:6px; color:var(--text); text-decoration:none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>rustcode Hub — Personal AI Control Room</h1>
+  <div class="header-right">
+    <span class="pill" id="wsStatus">WS: connecting...</span>
+    <span class="pill" id="summary">Loading devices...</span>
+    <button class="token-btn" onclick="promptToken()" title="Set Hub Auth Token">Auth</button>
+  </div>
+</header>
+<main>
+  <section class="chat-col">
+    <div class="chat-log" id="chatLog">
+      <div class="msg"><div class="meta">system</div>채팅창에서 <code>@기기명 명령</code>으로 각 AI 직원에게 자기 컴에서 일하도록 지시하세요. 로그인/2FA가 뜨면 AI가 도움 요청 배너를 띄우고, 오른쪽 화면을 직접 클릭해 처리할 수 있습니다.</div>
+    </div>
+    <form class="chat-form" id="chatForm">
+      <select id="deviceSelect"><option value="">@device (auto)</option></select>
+      <div style="display:flex; gap:6px;">
+        <input id="chatInput" placeholder="@home-pc 현재 화면 확인해줘..." style="flex:1;" autocomplete="off"/>
+        <button type="submit">Send</button>
+      </div>
+    </form>
+  </section>
+  <section class="right-col">
+    <div class="wall" id="wall"></div>
+    <div class="files-bar">
+      <strong style="color:var(--accent)">Shared DFS:</strong>
+      <div id="filesList" style="display:flex; gap:6px;"></div>
+    </div>
+  </section>
+</main>
+<script>
+let devices = [];
+let hubToken = localStorage.getItem('rustcode_hub_token') || '';
+let uiWs = null;
+let reconnectTimer = null;
+let authPromptOpen = false;
+let hasConnectedOnce = false;
+
+function authHeaders(extra = {}) {
+  const h = { ...extra };
+  if (hubToken) h['Authorization'] = `Bearer ${hubToken}`;
+  return h;
+}
+
+function tokenQuery(prefix = '?') {
+  return hubToken ? `${prefix}token=${encodeURIComponent(hubToken)}` : '';
+}
+
+async function apiFetch(url, opts = {}) {
+  const res = await fetch(url, { ...opts, headers: authHeaders(opts.headers || {}) });
+  if (res.status === 401) {
+    if (!authPromptOpen) {
+      authPromptOpen = true;
+      try { promptToken(); } finally { authPromptOpen = false; }
+    }
+    throw new Error('Unauthorized');
+  }
+  return res;
+}
+
+function promptToken() {
+  const val = window.prompt('rustcode-hub 인증 토큰(--token)을 입력하세요 (비워두면 해제):', hubToken);
+  if (val !== null) {
+    hubToken = val.trim();
+    if (hubToken) localStorage.setItem('rustcode_hub_token', hubToken);
+    else localStorage.removeItem('rustcode_hub_token');
+    connectUiWs();
+    refreshAll();
+  }
+}
+
+async function refreshDevices() {
+  const devRes = await apiFetch('/api/devices').then(r => r.json());
+  devices = devRes;
+  document.getElementById('summary').textContent = `${devices.length} device(s) online`;
+  renderDeviceSelect();
+  syncWall();
+}
+
+async function refreshFiles() {
+  const fileRes = await apiFetch('/api/files').then(r => r.json());
+  renderFiles(fileRes);
+}
+
+async function refreshChat() {
+  const chatRes = await apiFetch('/api/chat').then(r => r.json());
+  renderChat(chatRes);
+}
+
+async function refreshAll() {
+  try {
+    await Promise.all([refreshDevices(), refreshFiles(), refreshChat()]);
+  } catch (e) {
+    console.warn('refresh error:', e);
+  }
+}
+
+function renderDeviceSelect() {
+  const sel = document.getElementById('deviceSelect');
+  const prev = sel.value;
+  sel.innerHTML = '<option value="">@device (auto)</option>' +
+    devices.map(d => `<option value="${escapeHtml(d.capabilities.name)}">${escapeHtml(d.capabilities.name)} (${escapeHtml(d.capabilities.kind)})</option>`).join('');
+  if (prev) sel.value = prev;
+}
+
+function screenUrl(nodeId, version) {
+  return `/api/devices/${encodeURIComponent(nodeId)}/screen?v=${version}${tokenQuery('&')}`;
+}
+
+// Incremental per-card DOM reconciliation so input focus is never lost.
+function syncWall() {
+  const wall = document.getElementById('wall');
+  if (!devices.length) {
+    wall.innerHTML = '<div style="color:var(--muted);padding:20px;">연결된 기기가 없습니다.<br/><code>rustcode-node --hub ws://127.0.0.1:7700/ws/node --name home-pc --virtual-screen</code> 으로 기기를 연결해보세요!</div>';
+    return;
+  }
+
+  // Remove empty placeholder if present
+  if (!wall.querySelector('.device-card')) {
+    wall.innerHTML = '';
+  }
+
+  const activeIds = new Set(devices.map(d => d.capabilities.node_id));
+  for (const el of Array.from(wall.querySelectorAll('.device-card'))) {
+    if (!activeIds.has(el.dataset.nodeId)) el.remove();
+  }
+
+  for (const d of devices) {
+    const c = d.capabilities;
+    let card = wall.querySelector(`.device-card[data-node-id="${CSS.escape(c.node_id)}"]`);
+    if (!card) {
+      card = document.createElement('div');
+      card.className = 'device-card';
+      card.dataset.nodeId = c.node_id;
+      card.dataset.kind = c.kind;
+      card.dataset.screenWidth = String(c.screen_width);
+      card.dataset.screenHeight = String(c.screen_height);
+      card.innerHTML = `
+        <div class="help-banner" style="display:none;"></div>
+        <div class="device-head">
+          <div><strong>${escapeHtml(c.name)}</strong> <span class="dev-meta" style="color:var(--muted);font-size:11px;">${escapeHtml(c.kind)} · ${escapeHtml(c.os)}/${escapeHtml(c.arch)} · ${c.screen_width}x${c.screen_height}</span></div>
+          <span class="badge"></span>
+        </div>
+        <div class="screen-wrap"></div>
+        <div class="ctrl">
+          <button class="btn-refresh">Refresh</button>
+          <input id="txt-${escapeHtml(c.node_id)}" placeholder="Type text or $cmd..."/>
+          <button class="btn-type">Type</button>
+          <button class="btn-enter">Enter</button>
+        </div>
+        <div class="cmd-out" style="display:none; padding:6px 10px; border-top:1px solid var(--border); font-family:monospace; font-size:11px; color:var(--muted); max-height:110px; overflow:auto; white-space:pre-wrap;"></div>`;
+      card.querySelector('.screen-wrap').addEventListener('click', ev =>
+        handleScreenClick(ev, card)
+      );
+      card.querySelector('.btn-refresh').addEventListener('click', () =>
+        sendCmd(c.node_id, { action: 'screenshot' }, card)
+      );
+      card.querySelector('.btn-type').addEventListener('click', () => sendText(c.node_id, card));
+      card.querySelector('input').addEventListener('keydown', ev => {
+        if (ev.key === 'Enter') {
+          ev.preventDefault();
+          sendText(c.node_id, card);
+        }
+      });
+      card.querySelector('.btn-enter').addEventListener('click', () => {
+        const key = card.dataset.kind === 'android' ? 'KEYCODE_ENTER' : 'Return';
+        sendCmd(c.node_id, { action: 'key_press', key }, card);
+      });
+      wall.appendChild(card);
+    } else {
+      card.dataset.kind = c.kind;
+      card.dataset.screenWidth = String(c.screen_width);
+      card.dataset.screenHeight = String(c.screen_height);
+      const meta = card.querySelector('.dev-meta');
+      if (meta) meta.textContent = `${c.kind} · ${c.os}/${c.arch} · ${c.screen_width}x${c.screen_height}`;
+    }
+
+    // Update lease badge
+    const badge = card.querySelector('.badge');
+    badge.className = d.leased_by ? 'badge leased' : 'badge';
+    badge.textContent = d.leased_by ? `leased: ${d.leased_by}` : 'idle';
+
+    // Update human-help alert banner
+    const banner = card.querySelector('.help-banner');
+    if (d.needs_help) {
+      card.classList.add('needs-help');
+      banner.style.display = 'flex';
+      banner.innerHTML = `<span>⚠ 사람 도움 요청: ${escapeHtml(d.needs_help)}</span><button type="button">완료 (AI 재개)</button>`;
+      banner.querySelector('button').onclick = () => resolveHelp(c.node_id);
+    } else {
+      card.classList.remove('needs-help');
+      banner.style.display = 'none';
+    }
+
+    // Update screen image only when screen_version changes
+    updateCardScreen(card, c.node_id, c.name, d.screen_version || 0);
+  }
+}
+
+function updateCardScreen(card, nodeId, name, version) {
+  const wrap = card.querySelector('.screen-wrap');
+  const prevVer = Number(wrap.dataset.version || '0');
+  if (version > 0 && version !== prevVer) {
+    wrap.dataset.version = String(version);
+    let img = wrap.querySelector('img');
+    if (!img) {
+      wrap.innerHTML = '';
+      img = document.createElement('img');
+      img.alt = name;
+      wrap.appendChild(img);
+    }
+    img.src = screenUrl(nodeId, version);
+  } else if (version === 0 && !wrap.querySelector('img')) {
+    wrap.innerHTML = '<span style="color:var(--muted);font-size:12px;">Click Refresh to capture screen</span>';
+  }
+}
+
+function renderFiles(files) {
+  const el = document.getElementById('filesList');
+  el.innerHTML = files.length
+    ? files.map(f => `<a class="file-chip" href="/api/files/${encodeURIComponent(f.name)}${tokenQuery()}" target="_blank">${escapeHtml(f.name)} (${f.size_bytes}B)</a>`).join('')
+    : '<span style="color:var(--muted)">(empty)</span>';
+}
+
+function appendChatBubble(m) {
+  const log = document.getElementById('chatLog');
+  const cls = m.sender === 'you' ? 'msg you' : 'msg';
+  const tools = (m.tool_events && m.tool_events.length)
+    ? `<div class="tools">${escapeHtml(m.tool_events.join('\n'))}</div>` : '';
+  const div = document.createElement('div');
+  div.className = cls;
+  div.innerHTML = `<div class="meta">${escapeHtml(m.sender)} (${escapeHtml(m.device)})</div>${escapeHtml(m.text)}${tools}`;
+  log.appendChild(div);
+  log.scrollTop = log.scrollHeight;
+}
+
+function renderChat(messages) {
+  if (!messages.length) return;
+  const log = document.getElementById('chatLog');
+  log.innerHTML = '';
+  for (const m of messages) appendChatBubble(m);
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+async function sendCmd(nodeId, cmd, card = null) {
+  try {
+    const res = await apiFetch(`/api/devices/${encodeURIComponent(nodeId)}/command`, {
+      method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(cmd)
+    });
+    const data = await res.json().catch(() => null);
+    if (card && data && (cmd.action === 'shell' || !data.ok)) {
+      const box = card.querySelector('.cmd-out');
+      if (box) {
+        box.style.display = 'block';
+        box.style.color = data.ok ? 'var(--muted)' : 'var(--danger)';
+        box.textContent = data.output || (data.ok ? '(ok)' : '(command failed)');
+      }
+    }
+  } catch (e) {
+    if (card) {
+      const box = card.querySelector('.cmd-out');
+      if (box) {
+        box.style.display = 'block';
+        box.style.color = 'var(--danger)';
+        box.textContent = String(e);
+      }
+    }
+  }
+}
+
+async function resolveHelp(nodeId) {
+  await apiFetch(`/api/devices/${encodeURIComponent(nodeId)}/help/resolve`, { method: 'POST' });
+}
+
+async function handleScreenClick(ev, card) {
+  const nodeId = card.dataset.nodeId;
+  const sw = Number(card.dataset.screenWidth || '960');
+  const sh = Number(card.dataset.screenHeight || '540');
+  const target = card.querySelector('.screen-wrap img') || ev.currentTarget;
+  const rect = target.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return;
+  const x = Math.max(0, Math.min(sw, Math.round(((ev.clientX - rect.left) / rect.width) * sw)));
+  const y = Math.max(0, Math.min(sh, Math.round(((ev.clientY - rect.top) / rect.height) * sh)));
+  await sendCmd(nodeId, { action: 'click', x, y, button: 'left' }, card);
+}
+
+async function sendText(nodeId, card = null) {
+  const input = document.getElementById('txt-' + nodeId);
+  const val = input.value.trim();
+  if (!val) return;
+  input.value = '';
+  if (val.startsWith('$')) {
+    await sendCmd(nodeId, { action: 'shell', command: val.slice(1).trim(), timeout_secs: 30 }, card);
+  } else {
+    await sendCmd(nodeId, { action: 'type_text', text: val }, card);
+  }
+}
+
+document.getElementById('chatForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const input = document.getElementById('chatInput');
+  const message = input.value.trim();
+  if (!message) return;
+  const device = document.getElementById('deviceSelect').value || null;
+  input.value = '';
+  await apiFetch('/api/chat', {
+    method: 'POST', headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({ device, message })
+  });
+});
+
+function connectUiWs() {
+  if (reconnectTimer) {
+    clearTimeout(reconnectTimer);
+    reconnectTimer = null;
+  }
+  if (uiWs) {
+    uiWs.onclose = null;
+    uiWs.onopen = null;
+    uiWs.onmessage = null;
+    try { uiWs.close(); } catch {}
+  }
+  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  const badge = document.getElementById('wsStatus');
+  const ws = new WebSocket(`${proto}//${location.host}/ws/ui${tokenQuery()}`);
+  uiWs = ws;
+  ws.onopen = () => {
+    badge.textContent = 'WS: live';
+    badge.className = 'pill live';
+    if (hasConnectedOnce) refreshAll();
+    hasConnectedOnce = true;
+  };
+  ws.onclose = () => {
+    if (uiWs !== ws) return;
+    badge.textContent = 'WS: reconnecting...';
+    badge.className = 'pill';
+    reconnectTimer = setTimeout(connectUiWs, 2500);
+  };
+  ws.onmessage = (ev) => {
+    try {
+      const msg = JSON.parse(ev.data);
+      if (msg.event === 'devices_changed' || msg.event === 'human_help_requested' || msg.event === 'human_help_resolved') {
+        refreshDevices();
+      } else if (msg.event === 'screen_updated') {
+        const card = document.querySelector(`.device-card[data-node-id="${CSS.escape(msg.node_id)}"]`);
+        if (card) updateCardScreen(card, msg.node_id, msg.name, msg.version);
+        else refreshDevices();
+      } else if (msg.event === 'chat_message') {
+        appendChatBubble(msg);
+      } else if (msg.event === 'files_changed') {
+        refreshFiles();
+      }
+    } catch {}
+  };
+}
+
+connectUiWs();
+refreshAll();
+</script>
+</body>
+</html>

@@ -1,0 +1,17 @@
+[package]
+name = "rustcode-tui"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+async-trait.workspace = true
+crossterm.workspace = true
+futures-util.workspace = true
+ignore.workspace = true
+ratatui.workspace = true
+rustcode-core.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
