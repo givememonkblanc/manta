@@ -1,6 +1,7 @@
 mod android;
 mod desktop;
 mod virtual_screen;
+mod windows;
 
 use std::path::Path;
 use std::time::Duration;
@@ -12,6 +13,7 @@ use tokio::process::Command;
 pub use android::AndroidAdbExecutor;
 pub use desktop::HostDesktopExecutor;
 pub use virtual_screen::VirtualScreenExecutor;
+pub use windows::WindowsDesktopExecutor;
 
 /// Device-specific executor implementing screen capture, input injection, and shell commands.
 #[async_trait]

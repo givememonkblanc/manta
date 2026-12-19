@@ -241,8 +241,8 @@ pub(crate) fn build_shell_command(cmd_str: &str, ctx: &ToolContext) -> Result<Co
     Ok(cmd)
 }
 
-/// Terminates the spawned child and its entire Unix process group so background sub-processes
-/// cannot outlive a cancelled or timed-out command.
+/// Terminates the spawned child and its entire process tree so background sub-processes
+/// cannot outlive a cancelled or timed-out command (PGID kill on Unix, `taskkill /T /F` on Windows).
 pub(crate) async fn kill_process_tree(child: &mut Child) {
     if matches!(child.try_wait(), Ok(Some(_))) {
         return;
@@ -255,6 +255,17 @@ pub(crate) async fn kill_process_tree(child: &mut Child) {
         // rather than a flag option!
         let _ = Command::new("kill")
             .args(["-s", "KILL", "--", &format!("-{pid}")])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .await;
+    }
+    #[cfg(windows)]
+    if let Some(pid) = child.id()
+        && pid > 0
+    {
+        let _ = Command::new("taskkill")
+            .args(["/T", "/F", "/PID", &pid.to_string()])
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .status()

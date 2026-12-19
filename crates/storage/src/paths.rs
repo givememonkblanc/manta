@@ -1,6 +1,7 @@
+use std::ffi::OsString;
 use std::path::PathBuf;
 
-/// Resolves standard XDG-compliant config and data paths for `rustcode`.
+/// Resolves standard XDG (Unix) and AppData (Windows) config and data paths for `rustcode` / `manta`.
 #[derive(Debug, Clone)]
 pub struct AppPaths {
     pub config_dir: PathBuf,
@@ -9,25 +10,46 @@ pub struct AppPaths {
 
 impl AppPaths {
     pub fn resolve() -> Self {
-        let home = std::env::var_os("HOME")
+        Self::resolve_with(cfg!(target_os = "windows"), |key| std::env::var_os(key))
+    }
+
+    pub(crate) fn resolve_with<F>(is_windows: bool, env: F) -> Self
+    where
+        F: Fn(&str) -> Option<OsString>,
+    {
+        let home = env("HOME")
+            .or_else(|| env("USERPROFILE"))
+            .filter(|v| !v.is_empty())
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from("."));
 
-        let config_dir = std::env::var_os("XDG_CONFIG_HOME")
-            .map(PathBuf::from)
-            .filter(|p| !p.as_os_str().is_empty() && p.is_absolute())
-            .unwrap_or_else(|| home.join(".config"))
-            .join("rustcode");
+        let non_empty_path = |key: &str| {
+            env(key)
+                .filter(|v| !v.is_empty())
+                .map(PathBuf::from)
+                .filter(|p| is_windows || p.is_absolute())
+        };
 
-        let data_dir = std::env::var_os("XDG_DATA_HOME")
-            .map(PathBuf::from)
-            .filter(|p| !p.as_os_str().is_empty() && p.is_absolute())
-            .unwrap_or_else(|| home.join(".local/share"))
-            .join("rustcode");
+        let config_base = if is_windows {
+            non_empty_path("XDG_CONFIG_HOME")
+                .or_else(|| non_empty_path("APPDATA"))
+                .unwrap_or_else(|| home.join("AppData").join("Roaming"))
+        } else {
+            non_empty_path("XDG_CONFIG_HOME").unwrap_or_else(|| home.join(".config"))
+        };
+
+        let data_base = if is_windows {
+            non_empty_path("XDG_DATA_HOME")
+                .or_else(|| non_empty_path("LOCALAPPDATA"))
+                .or_else(|| non_empty_path("APPDATA"))
+                .unwrap_or_else(|| home.join("AppData").join("Local"))
+        } else {
+            non_empty_path("XDG_DATA_HOME").unwrap_or_else(|| home.join(".local/share"))
+        };
 
         Self {
-            config_dir,
-            data_dir,
+            config_dir: config_base.join("rustcode"),
+            data_dir: data_base.join("rustcode"),
         }
     }
 
@@ -49,5 +71,44 @@ impl AppPaths {
 
     pub fn history_file(&self) -> PathBuf {
         self.data_dir.join("history")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolves_windows_appdata_when_home_is_absent() {
+        let paths = AppPaths::resolve_with(true, |k| match k {
+            "USERPROFILE" => Some(OsString::from("C:\\Users\\manta")),
+            "APPDATA" => Some(OsString::from("C:\\Users\\manta\\AppData\\Roaming")),
+            "LOCALAPPDATA" => Some(OsString::from("C:\\Users\\manta\\AppData\\Local")),
+            _ => None,
+        });
+        assert_eq!(
+            paths.config_dir,
+            PathBuf::from("C:\\Users\\manta\\AppData\\Roaming").join("rustcode")
+        );
+        assert_eq!(
+            paths.data_dir,
+            PathBuf::from("C:\\Users\\manta\\AppData\\Local").join("rustcode")
+        );
+    }
+
+    #[test]
+    fn resolves_unix_xdg_defaults() {
+        let paths = AppPaths::resolve_with(false, |k| match k {
+            "HOME" => Some(OsString::from("/home/manta")),
+            _ => None,
+        });
+        assert_eq!(
+            paths.config_dir,
+            PathBuf::from("/home/manta/.config/rustcode")
+        );
+        assert_eq!(
+            paths.data_dir,
+            PathBuf::from("/home/manta/.local/share/rustcode")
+        );
     }
 }

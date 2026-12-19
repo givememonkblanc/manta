@@ -211,8 +211,13 @@ fn command_in_path(name: &str) -> bool {
     let Some(paths) = std::env::var_os("PATH") else {
         return false;
     };
+    let exts: &[&str] = if cfg!(target_os = "windows") {
+        &["", ".exe", ".cmd", ".bat", ".com"]
+    } else {
+        &[""]
+    };
     std::env::split_paths(&paths).any(|dir| {
-        let full = dir.join(name);
-        full.is_file()
+        exts.iter()
+            .any(|ext| dir.join(format!("{name}{ext}")).is_file())
     })
 }

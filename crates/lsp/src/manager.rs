@@ -212,10 +212,16 @@ fn binary_on_path(bin: &str) -> bool {
     let Some(path_var) = std::env::var_os("PATH") else {
         return false;
     };
+    let exts: &[&str] = if cfg!(target_os = "windows") {
+        &["", ".exe", ".cmd", ".bat", ".com"]
+    } else {
+        &[""]
+    };
     for dir in std::env::split_paths(&path_var) {
-        let candidate = dir.join(bin);
-        if candidate.is_file() {
-            return true;
+        for ext in exts {
+            if dir.join(format!("{bin}{ext}")).is_file() {
+                return true;
+            }
         }
     }
     false

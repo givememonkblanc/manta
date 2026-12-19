@@ -133,3 +133,15 @@ cargo run -p rustcode-node -- --hub ws://127.0.0.1:7700/ws/node --name demo-pc -
 # 5. Use remote device tools straight from your rustcode terminal CLI too
 cargo run -p rustcode-cli -- --hub http://127.0.0.1:7700
 ```
+
+## Windows Installation (Zero Extra Crates)
+
+`manta`, `manta-hub`, and `manta-node` (native Windows screenshot via `.NET System.Drawing`, click/scroll via `user32.dll`, Unicode/Korean typing via clipboard paste) run natively on Windows 10/11 with **zero extra Cargo dependencies**:
+
+```powershell
+# Builds release binaries and installs manta.exe, manta-hub.exe, manta-node.exe to %USERPROFILE%\.local\bin
+powershell -ExecutionPolicy Bypass -File .\scripts\install-win.ps1
+
+# Connect a Windows PC directly to your Manta Hub
+manta-node --hub ws://<hub-ip>:7700/ws/node --name win-pc --tags windows,pc
+```

@@ -5,7 +5,7 @@ use anyhow::Result;
 use clap::Parser;
 use rustcode_node::{
     AndroidAdbExecutor, DeviceCapabilities, DeviceKind, HostDesktopExecutor, NodeExecutor,
-    VirtualScreenExecutor, run_node_client,
+    VirtualScreenExecutor, WindowsDesktopExecutor, run_node_client,
 };
 
 #[derive(Parser, Debug)]
@@ -78,6 +78,14 @@ async fn main() -> Result<()> {
             std::env::consts::OS.to_string(),
             Arc::new(VirtualScreenExecutor::new(cli.name.clone(), workdir)),
             (960, 540),
+        )
+    } else if cfg!(target_os = "windows") {
+        let dims = WindowsDesktopExecutor::detect_resolution().await;
+        (
+            DeviceKind::Desktop,
+            std::env::consts::OS.to_string(),
+            Arc::new(WindowsDesktopExecutor::new(workdir)),
+            dims,
         )
     } else {
         let kind = if is_raspberry_pi() {
