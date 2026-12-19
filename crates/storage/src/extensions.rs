@@ -160,18 +160,39 @@ fn parse_skill_frontmatter(content: &str, fallback_name: &str) -> (String, Strin
         }
         if closed {
             body = &normalized[consumed_bytes..];
+            let mut in_desc_block = false;
+            let mut desc_parts: Vec<String> = Vec::new();
             for line in fm_lines {
+                if in_desc_block {
+                    if line.starts_with(' ') || line.starts_with('\t') {
+                        let part = line.trim();
+                        if !part.is_empty() {
+                            desc_parts.push(part.to_string());
+                        }
+                        continue;
+                    }
+                    in_desc_block = false;
+                }
                 if let Some(v) = line.strip_prefix("name:") {
                     let cleaned = v.trim().trim_matches(['"', '\'']);
                     if !cleaned.is_empty() {
                         name = cleaned.to_string();
                     }
                 } else if let Some(v) = line.strip_prefix("description:") {
-                    let cleaned = v.trim().trim_matches(['"', '\'']);
-                    if !cleaned.is_empty() {
-                        description = cleaned.to_string();
+                    let trimmed = v.trim();
+                    if matches!(trimmed, ">" | "|" | ">-" | "|-") {
+                        in_desc_block = true;
+                        desc_parts.clear();
+                    } else {
+                        let cleaned = trimmed.trim_matches(['"', '\'']);
+                        if !cleaned.is_empty() {
+                            description = cleaned.to_string();
+                        }
                     }
                 }
+            }
+            if !desc_parts.is_empty() {
+                description = desc_parts.join(" ");
             }
         }
     }
@@ -186,4 +207,17 @@ fn parse_skill_frontmatter(content: &str, fallback_name: &str) -> (String, Strin
     }
 
     (name, description)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_yaml_folded_multiline_skill_description() {
+        let md = "---\nname: ponytail\ndescription: >\n  Lazy senior dev mode:\n  the smallest working change.\nlicense: MIT\n---\n\n# Ponytail\n";
+        let (name, desc) = parse_skill_frontmatter(md, "fallback");
+        assert_eq!(name, "ponytail");
+        assert_eq!(desc, "Lazy senior dev mode: the smallest working change.");
+    }
 }
