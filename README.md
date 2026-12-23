@@ -1,17 +1,51 @@
-# Manta
+<p align="center">
+  <img src="docs/manta-banner.png" alt="Manta — Scratch-built Rust coding agent" width="100%">
+</p>
 
-[![CI](https://github.com/givememonkblanc/manta/actions/workflows/ci.yml/badge.svg)](https://github.com/givememonkblanc/manta/actions/workflows/ci.yml)
-[![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+<p align="center">
+  <a href="https://github.com/givememonkblanc/manta/actions/workflows/ci.yml"><img src="https://github.com/givememonkblanc/manta/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/givememonkblanc/manta/releases"><img src="https://img.shields.io/github/v/release/givememonkblanc/manta?include_prereleases&label=release" alt="Release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache_2.0-blue.svg" alt="License: Apache-2.0"></a>
+  <img src="https://img.shields.io/badge/Rust-ratatui%20TUI-orange.svg" alt="Rust">
+  <a href="https://github.com/givememonkblanc/manta/stargazers"><img src="https://img.shields.io/github/stars/givememonkblanc/manta?style=social" alt="GitHub stars"></a>
+</p>
 
-**A scratch-built Rust coding agent with a full-screen TUI, parallel DAG tool execution (`run_graph`), verified repair loops (`--verify`), and native zero-config cost routing via [Remora](https://github.com/givememonkblanc/remora).**
+<h3 align="center">Scratch-built Rust coding agent with parallel DAG tool graphs, verified repair loops, and native 43–50% cost routing.</h3>
 
-- **Zero-config Remora onboarding**: on first launch, Manta auto-starts local [Remora](https://github.com/givememonkblanc/remora) and gives you a one-click browser link (`/remora` / `/remora open`) to connect OpenAI, Gemini, Anthropic, or Ollama API keys — cutting coding API bills by **43–50%** via `remora-gate`.
-- **One TUI for every backend**: switch live via `/model` across **Remora (`remora-gate`)**, **OpenAI Codex (`codex app-server`)**, **Google AGY (`agy acp`)**, **direct APIs** (Anthropic / OpenAI / Gemini), and **local Ollama** — with automatic context handoff and clipboard-safe in-TUI OAuth login (`Ctrl+O` open / `Ctrl+Y` copy).
-- **Parallel DAG tool execution (`run_graph`)**: execute up to 16 tool calls as a dependency graph with contiguous parallel reads, write barriers, atomic journal ledgers, and crash-resumable checkpoints.
-- **Self-healing verification (`--verify`)**: run a real test/build command as the completion gate and automatically feed failures back into the agent until tests actually pass.
-- **Built in pure Rust**: single native binary, `ratatui` full-screen interface, LSP code intelligence, MCP client + ACP stdio server, and optional multi-device Hub/Node control.
+<p align="center">
+  One fast native TUI across <strong>Remora (<code>remora-gate</code>)</strong>, <strong>OpenAI Codex</strong>, <strong>Google AGY</strong>, <strong>direct APIs</strong>, and <strong>Ollama</strong> — engineered from the ground up with <code>run_graph</code> parallel execution, atomic crash recovery, and <code>--verify</code> acceptance loops.
+</p>
 
-[Remora Routing Gateway](https://github.com/givememonkblanc/remora) · [Architecture](docs/architecture.md) · [Agent Design](docs/manta-agent-architecture.md)
+<p align="center">
+  <a href="#install-10-seconds">Install</a> ·
+  <a href="#quick-start">Quick Start</a> ·
+  <a href="#how-manta-compares">Compare</a> ·
+  <a href="#native-tool-graphs-run_graph--crash-recovery">run_graph DAG</a> ·
+  <a href="https://github.com/givememonkblanc/remora">Remora Gateway</a> ·
+  <a href="docs/architecture.md">Architecture</a>
+</p>
+
+---
+
+<p align="center">
+  <img src="docs/manta-demo.gif" alt="Manta live coding agent session with Remora failover and verified traces" width="100%">
+  <br>
+  <sub>Manta Core executing through local Remora failover with deterministic traces and verifiable checkpoints. (<a href="https://github.com/givememonkblanc/manta/releases/tag/v0.1.0">Full HD narrated demo in Releases</a>)</sub>
+</p>
+
+---
+
+## How Manta Compares
+
+| Capability | **Manta** | Claude Code | OpenCode | Aider |
+| --- | :---: | :---: | :---: | :---: |
+| Pure Rust single binary (`ratatui` TUI, instant startup) | **Yes** | No (Node) | No (TS/Go) | No (Python) |
+| Native 1-click **[Remora](https://github.com/givememonkblanc/remora)** multi-tier cost router (`-43–50%` API bill) | **Yes** | No | Via proxy | Via proxy |
+| Parallel DAG tool execution (`run_graph`, up to 16 nodes + crash resume) | **Yes** | No | No | No |
+| Built-in `--verify "<cmd>"` self-healing completion gate | **Yes** | Manual | Manual | Test mode |
+| Unified `/model` across Remora, Codex (`app-server`), AGY (`acp`), API & Ollama | **Yes** | Anthropic only | Multi-API | Multi-API |
+| Atomic file checkpoints + `/undo` / `/redo` + ACP stdio server | **Yes** | Partial | Partial | Git undo |
+| Multi-device Hub/Node control (`manta-hub` / `manta-node`) | **Yes** | No | No | No |
 
 ---
 
@@ -21,6 +55,12 @@
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/givememonkblanc/manta/main/install.sh | sh
+```
+
+*(Recommended: install **[Remora](https://github.com/givememonkblanc/remora)** too so `manta` auto-routes routine turns to cheap/local models and cuts your API bill by 43–50%)*
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/givememonkblanc/remora/main/install.sh | sh
 ```
 
 ### Build from source (Rust 1.85+)
@@ -37,13 +77,13 @@ install -m 755 target/release/rustcode ~/.local/bin/manta
 ## Quick Start
 
 ```sh
-# 1. Launch full-screen TUI (auto-connects local Remora if installed)
+# 1. Launch full-screen TUI (auto-starts local Remora & prints 1-click console link)
 manta
 
 # Inside Manta:
 #   /remora        -> Issue 60s one-click console link & copy to clipboard
-#   /remora open   -> Open Remora console in your browser to add API keys
-#   /model         -> Switch between remora-gate, Codex, AGY, API providers, Ollama
+#   /remora open   -> Open Remora console in browser to paste API keys (0600 local files)
+#   /model         -> Switch live across remora-gate, Codex, AGY, OpenAI, Anthropic, Gemini, Ollama
 #   /resume        -> Fuzzy-pick or resume any saved session for this workspace
 
 # 2. Or use a specific backend directly
@@ -51,7 +91,7 @@ manta --backend native --provider openai --model gpt-5.4
 manta --backend codex       # Official `codex app-server`
 manta --backend agy         # Official `agy acp`
 
-# 3. Verified one-shot repair loop (exits 0 only when tests pass)
+# 3. Verified one-shot repair loop (exits 0 only when tests actually pass)
 manta --auto -p "Fix the failing parser tests" --verify "cargo test -p rustcode-core --lib"
 
 # 4. Read-only planning mode or lightweight line REPL
@@ -67,7 +107,7 @@ manta --repl
 | --- | --- |
 | `/remora [open]` | Issue a 60s one-click local Remora console link (+ clipboard copy / open browser) |
 | `/model [id]` | Unified picker across `remora-gate`, Codex, AGY, direct APIs, and Ollama |
-| `/login [target]` | Sign in to Codex/AGY in-TUI (`Ctrl+O` open URL, `Ctrl+Y` copy) or save API keys (`0600`) |
+| `/login [target]` | In-TUI OAuth for Codex/AGY (`Ctrl+O` open URL, `Ctrl+Y` copy) or save API keys (`0600`) |
 | `/mode [plan\|build]` | Toggle `BUILD` (read+write) / `PLAN` (read-only) mode (`Tab`) |
 | `/resume [id]` | Open interactive session picker (`Ctrl+R`) or resume by ID prefix |
 | `/undo` / `/redo` | Roll back the last turn and restore modified files from checkpoints |
@@ -105,9 +145,9 @@ manta/
 
 ## Verified One-Shot Runs (`--verify`)
 
-`manta --backend native -p "Fix the failing core tests" --verify "cargo test -p rustcode-core --lib"` uses the supplied command as the completion check. Manta runs it in the workspace with the normal shell approval, permission policy, and sandbox. A nonzero exit feeds the output back into the conversation for repair (up to three checks total within the step budget).
+`manta --backend native -p "Fix the failing core tests" --verify "cargo test -p rustcode-core --lib"` uses the supplied command as the completion check. Manta runs it in the workspace with normal shell approval, permission policy, and sandbox. Nonzero exits feed back into the conversation for repair (up to three checks total within the step budget).
 
-If the final model call finishes a successful tool batch, Core can still run the verification command within remaining tool and time limits and produce a concise confirmation without another model call.
+If the final model call finishes a successful tool batch, Core still runs the verification command within remaining limits and produces a concise confirmation without another model call.
 
 ## Native Tool Graphs (`run_graph`) & Crash Recovery
 
@@ -146,7 +186,7 @@ max_parallel_reads = 4
 max_context_tokens = 32000
 ```
 
-- Core enforces `budget.max_context_tokens` on every request (including retries, subagents, and synthesis) while keeping the system prompt, goal/compacted checkpoint, active steering, and relevant tool excerpts.
+- Core enforces `budget.max_context_tokens` on every request (including retries, subagents, and synthesis) while preserving the system prompt, goal/compacted checkpoint, active steering, and relevant tool excerpts.
 - Repeated identical failing operations stop after three attempts; identical read-only loops warn after two cycles and stop after three.
 - Project memory reloads from `.rustcode/memory.md` every turn.
 
@@ -163,3 +203,9 @@ python3 -B eval/probe-context.py target/debug/rustcode
 ```
 
 Licensed under [Apache-2.0](LICENSE).
+
+---
+
+<p align="center">
+  <sub>If Manta + Remora speeds up your workflow or cuts your LLM bill, drop a ⭐ on both repos!</sub>
+</p>
