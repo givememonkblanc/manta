@@ -40,7 +40,7 @@ pub async fn execute_backend_slash_command(
                  - `/remora`            Open local Remora console link (API keys, routing, costs)\n\
                  - `/models`            List available models\n\
                  - `/model [id]`        Pick model or sign in to OpenAI/AGY/API providers\n\
-                 - `/login [target]`    Sign in to OpenAI (Codex), Google (AGY), or set API keys\n\
+                 - `/login [target]`    Sign in to ChatGPT (OAuth), API keys, Codex CLI, or AGY\n\
                  - `/sessions [query]`  List or search saved sessions\n\
                  - `/resume [id]`       Pick a saved session or resume by ID/prefix\n\
                  - `/mode [plan|build]` Toggle or set Plan / Build mode\n\
@@ -111,13 +111,14 @@ pub async fn execute_backend_slash_command(
         }
         "login" | "auth" => match arg.trim().to_ascii_lowercase().as_str() {
             "" => SlashOutcome::OpenLoginPicker,
-            "codex" | "chatgpt" => SlashOutcome::StartAuth("codex".into()),
+            "chatgpt" | "chatgpt-oauth" => SlashOutcome::StartAuth("chatgpt".into()),
+            "codex" => SlashOutcome::StartAuth("codex".into()),
             "agy" | "google" | "antigravity" => SlashOutcome::StartAuth("agy".into()),
             "openai" => SlashOutcome::PromptApiKey("openai".into()),
             "anthropic" | "claude" => SlashOutcome::PromptApiKey("anthropic".into()),
             "gemini" => SlashOutcome::PromptApiKey("gemini".into()),
             other => SlashOutcome::Error(format!(
-                "Unknown login target `{other}`. Use `/login` or `/login codex|agy|openai|anthropic|gemini`."
+                "Unknown login target `{other}`. Use `/login` or `/login chatgpt|openai|anthropic|gemini|codex|agy`."
             )),
         },
         "models" => {

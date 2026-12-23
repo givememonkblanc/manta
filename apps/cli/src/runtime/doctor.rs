@@ -1,5 +1,4 @@
 use std::path::Path;
-use std::time::Duration;
 
 use rustcode_core::{ProviderKind, RuntimeConfig};
 use rustcode_storage::{AppPaths, FileSessionStore, load_saved_credentials, load_ui_state};
@@ -43,7 +42,9 @@ pub async fn run_doctor_report(
     .is_some();
     let remora_up = remora_is_reachable().await;
 
-    let ollama_ok = check_ollama_reachable().await;
+    let ollama_installed = super::model_picker::command_exists("ollama");
+    let ollama_ok = super::model_picker::ollama_is_reachable(None).await;
+    let chatgpt_oauth = saved_creds.get_oauth("chatgpt").is_some();
 
     let session_store = FileSessionStore::new(paths.sessions_dir());
     let ws_sessions = session_store
@@ -71,11 +72,13 @@ pub async fn run_doctor_report(
         "**Manta Doctor**\n\
          - Workspace: `{ws_str}` (sessions: {ws_sessions} here / {all_sessions} total)\n\
          - Last selected: `{last_sel}`\n\
-         - OpenAI (Codex): {} | auth: {}\n\
-         - Google (AGY): {}\n\
+         - ChatGPT (Native OAuth): {}\n\
+         - OpenAI (Codex CLI): {} | auth: {}\n\
+         - Google (AGY CLI): {}\n\
          - API keys: openai={} | anthropic={} | gemini={}\n\
          - Local: ollama={} | remora={}\n\
          - Config: `{}` (MCP: {}, LSP: {}, permissions: {})",
+        if chatgpt_oauth { "signed in (no CLI needed)" } else { "not signed in (`/login chatgpt`)" },
         if codex_bin { "installed" } else { "not found" },
         if codex_auth { "signed in" } else { "not signed in" },
         if agy_bin {
@@ -90,7 +93,11 @@ pub async fn run_doctor_report(
         key_status(ProviderKind::OpenAi),
         key_status(ProviderKind::Anthropic),
         key_status(ProviderKind::Gemini),
-        if ollama_ok { "running (11434)" } else { "not reachable" },
+        match (ollama_installed, ollama_ok) {
+            (_, true) => "running (11434)",
+            (true, false) => "installed (not running — run `ollama serve`)",
+            (false, false) => "not installed",
+        },
         match (remora_up, remora_key_ok) {
             (true, true) => "running (127.0.0.1:8343)",
             (true, false) => "running (missing manta.key)",
@@ -102,25 +109,6 @@ pub async fn run_doctor_report(
         runtime_cfg.lsp_servers.len(),
         runtime_cfg.permissions.len(),
     )
-}
-
-async fn check_ollama_reachable() -> bool {
-    let base = std::env::var("OLLAMA_BASE_URL")
-        .ok()
-        .filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(|| "http://127.0.0.1:11434/v1".to_string());
-    let host_port = base
-        .trim_start_matches("http://")
-        .trim_start_matches("https://")
-        .split('/')
-        .next()
-        .unwrap_or("127.0.0.1:11434");
-    tokio::time::timeout(
-        Duration::from_millis(300),
-        tokio::net::TcpStream::connect(host_port),
-    )
-    .await
-    .is_ok_and(|r| r.is_ok())
 }
 
 /// Copies text to the OS clipboard using native clipboard tools, falling back to OSC 52.

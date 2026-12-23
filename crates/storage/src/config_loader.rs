@@ -45,12 +45,17 @@ fn sanitize_untrusted_project_config(mut cfg: RuntimeConfig) -> RuntimeConfig {
     cfg
 }
 
-/// Loads global (`~/.config/rustcode/config.toml`) and project (`<repo>/.rustcode/config.toml`)
-/// configuration files, merging project overrides on top of global settings.
+/// Loads global (`~/.config/manta/config.toml`) and project (`<repo>/.manta/config.toml`,
+/// with fallback to legacy `.rustcode/config.toml`) configuration files, merging project overrides
+/// on top of global settings.
 /// Security-sensitive project fields are stripped unless the workspace is explicitly trusted.
 pub fn load_runtime_config(paths: &AppPaths, workspace_root: &Path) -> Result<RuntimeConfig> {
     let global = read_config(&paths.config_file())?.unwrap_or_default();
-    let Some(project) = read_config(&workspace_root.join(".rustcode/config.toml"))? else {
+    let project = match read_config(&workspace_root.join(".manta/config.toml"))? {
+        Some(cfg) => Some(cfg),
+        None => read_config(&workspace_root.join(".rustcode/config.toml"))?,
+    };
+    let Some(project) = project else {
         return Ok(global);
     };
     Ok(
@@ -70,6 +75,40 @@ fn read_config(path: &Path) -> Result<Option<RuntimeConfig>> {
     Ok(Some(toml::from_str(&raw).with_context(|| {
         format!("Failed to parse TOML in '{}'", path.display())
     })?))
+}
+
+/// Appends a permanent `allow` rule for `tool_name` to `~/.config/rustcode/config.toml`
+/// unless an identical unconditional allow rule is already present.
+pub fn save_global_allow_rule(paths: &AppPaths, tool_name: &str) -> Result<bool> {
+    let tool = tool_name.trim();
+    anyhow::ensure!(!tool.is_empty(), "Tool name cannot be empty");
+    let path = paths.config_file();
+    if let Some(existing) = read_config(&path)?
+        && existing.permissions.iter().any(|r| {
+            r.tool == tool && r.pattern.is_none() && r.action == PermissionAction::Allow
+        })
+    {
+        return Ok(false);
+    }
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)
+            .with_context(|| format!("Failed to create '{}'", parent.display()))?;
+    }
+    let mut content = match std::fs::read_to_string(&path) {
+        Ok(s) => s,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(e).with_context(|| format!("Failed to read '{}'", path.display())),
+    };
+    if !content.is_empty() && !content.ends_with('\n') {
+        content.push('\n');
+    }
+    let escaped = tool.replace('\\', "\\\\").replace('"', "\\\"");
+    content.push_str(&format!(
+        "\n[[permissions]]\ntool = \"{escaped}\"\naction = \"allow\"\n"
+    ));
+    std::fs::write(&path, content)
+        .with_context(|| format!("Failed to write '{}'", path.display()))?;
+    Ok(true)
 }
 
 /// Loads optional global user instructions from `~/.config/rustcode/RUSTCODE.md`.

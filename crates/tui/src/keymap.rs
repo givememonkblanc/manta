@@ -124,6 +124,11 @@ fn handle_key_event(
             KeyCode::Char('a' | 'A') if no_ctrl_alt => {
                 app.resolve_approval(ApprovalDecision::AllowAllSession);
             }
+            KeyCode::Char('p' | 'P') if no_ctrl_alt => {
+                let tool_name = pending.call.name.clone();
+                app.resolve_approval(ApprovalDecision::AllowOnce);
+                let _ = action_tx.send(UiAction::AlwaysAllowTool(tool_name));
+            }
             KeyCode::Char('n' | 'N') if no_ctrl_alt => {
                 app.resolve_approval(ApprovalDecision::Deny("denied in TUI".into()));
             }

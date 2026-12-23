@@ -24,7 +24,7 @@ pub use domain::types::{
     ExpectedFile, ImageAttachment, Message, Role, TokenUsage, ToolCall, ToolDefinition, ToolResult,
 };
 pub use ports::hooks::{PostEditListener, ShellHookRunner};
-pub use ports::provider::{ChatResponse, LlmProvider, ProviderConfig, ProviderKind};
+pub use ports::provider::{ChatResponse, LlmProvider, OAuthToken, ProviderConfig, ProviderKind};
 pub use ports::storage::{CheckpointStore, SessionStore, SessionSummary};
 pub use ports::tool::{
     ApprovalDecision, ApprovalHandler, AutoApproveHandler, NonInteractivePrompter, RiskLevel,

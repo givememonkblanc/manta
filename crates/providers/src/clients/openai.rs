@@ -20,6 +20,18 @@ pub struct OpenAiProvider {
 }
 
 impl OpenAiProvider {
+    fn provider_label(&self) -> &'static str {
+        if self.config.kind == ProviderKind::Ollama {
+            "Ollama"
+        } else if self.config.base_url.contains("127.0.0.1:8343")
+            || self.config.base_url.contains("localhost:8343")
+        {
+            "Remora"
+        } else {
+            "OpenAI"
+        }
+    }
+
     pub fn new(config: ProviderConfig) -> Self {
         Self {
             client: build_http_client(),
@@ -210,7 +222,8 @@ impl LlmProvider for OpenAiProvider {
             body["tools"] = Value::Array(self.build_tools(tools));
         }
 
-        let resp = send_with_retry("OpenAI", || {
+        let label = self.provider_label();
+        let resp = send_with_retry(label, || {
             let mut req = self.client.post(&url).json(&body);
             if url == "http://127.0.0.1:8343/v1/chat/completions"
                 && let Some((trace, request)) = rustcode_core::provider::remora_request()
@@ -230,7 +243,7 @@ impl LlmProvider for OpenAiProvider {
         let mut partial_calls: BTreeMap<usize, PartialToolCall> = BTreeMap::new();
         let mut usage = TokenUsage::default();
 
-        consume_sse_stream(resp, "OpenAI", |ev| {
+        consume_sse_stream(resp, label, |ev| {
             process_openai_event(
                 &ev.data,
                 &delta_tx,

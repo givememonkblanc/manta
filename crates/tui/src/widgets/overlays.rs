@@ -146,6 +146,14 @@ pub fn draw_approval_modal(frame: &mut Frame, pending: &PendingApproval, full: R
         ),
         Span::raw(" Allow session   "),
         Span::styled(
+            " [p] ",
+            Style::default()
+                .fg(Color::Black)
+                .bg(Color::Cyan)
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::raw(" Always allow   "),
+        Span::styled(
             " [n / Esc] ",
             Style::default()
                 .fg(Color::White)

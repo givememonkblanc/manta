@@ -12,6 +12,148 @@ use tokio::net::TcpStream;
 use uuid::Uuid;
 
 pub const REMORA_CONSOLE_URL: &str = "http://127.0.0.1:8343/console?page=connect";
+const REMORA_RELEASE_BASE: &str =
+    "https://github.com/givememonkblanc/remora/releases/latest/download";
+
+pub fn remora_release_target() -> Option<&'static str> {
+    match (std::env::consts::OS, std::env::consts::ARCH) {
+        ("linux", "x86_64") => Some("x86_64-unknown-linux-gnu"),
+        ("macos", "aarch64") => Some("aarch64-apple-darwin"),
+        ("macos", "x86_64") => Some("x86_64-apple-darwin"),
+        _ => None,
+    }
+}
+
+fn find_expected_sha256(sums: &str, asset: &str) -> Option<String> {
+    for line in sums.lines() {
+        let mut parts = line.split_whitespace();
+        let hash = parts.next()?;
+        let name = parts.next()?.trim_start_matches('*');
+        if name == asset && hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Some(hash.to_ascii_lowercase());
+        }
+    }
+    None
+}
+
+async fn compute_file_sha256(path: &Path) -> Result<Option<String>> {
+    for (cmd, args) in [("sha256sum", &[][..]), ("shasum", &["-a", "256"][..])] {
+        if !super::model_picker::command_exists(cmd) {
+            continue;
+        }
+        let out = tokio::process::Command::new(cmd)
+            .args(args)
+            .arg(path)
+            .stdin(Stdio::null())
+            .output()
+            .await?;
+        if out.status.success() {
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            if let Some(hash) = stdout.split_whitespace().next() {
+                return Ok(Some(hash.to_ascii_lowercase()));
+            }
+        }
+    }
+    Ok(None)
+}
+
+/// Downloads and verifies the latest official Remora release binary into `~/.local/bin/remora`.
+pub async fn install_remora_binary() -> Result<PathBuf> {
+    if let Some(existing) = find_remora_binary() {
+        return Ok(existing);
+    }
+    let target = remora_release_target().with_context(|| {
+        format!(
+            "No prebuilt Remora binary for {}/{} — build from https://github.com/givememonkblanc/remora",
+            std::env::consts::OS,
+            std::env::consts::ARCH
+        )
+    })?;
+    let home = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
+        .context("Cannot determine HOME directory for ~/.local/bin/remora")?;
+    let install_dir = home.join(".local").join("bin");
+    fs::create_dir_all(&install_dir)
+        .with_context(|| format!("create {}", install_dir.display()))?;
+
+    let asset = format!("remora-{target}.tar.gz");
+    let asset_url = format!("{REMORA_RELEASE_BASE}/{asset}");
+    let sums_url = format!("{REMORA_RELEASE_BASE}/SHA256SUMS");
+
+    let tmp = std::env::temp_dir().join(format!("manta-remora-install-{}", Uuid::new_v4().simple()));
+    fs::create_dir_all(&tmp)?;
+    let archive_path = tmp.join(&asset);
+    let sums_path = tmp.join("SHA256SUMS");
+
+    let result: Result<PathBuf> = async {
+        let dl = tokio::process::Command::new("curl")
+            .args(["-fsSL", &asset_url, "-o"])
+            .arg(&archive_path)
+            .stdin(Stdio::null())
+            .output()
+            .await
+            .context("Failed to execute `curl` to download Remora")?;
+        anyhow::ensure!(
+            dl.status.success(),
+            "Failed to download Remora ({asset_url}): {}",
+            String::from_utf8_lossy(&dl.stderr).trim()
+        );
+
+        let sums_dl = tokio::process::Command::new("curl")
+            .args(["-fsSL", &sums_url, "-o"])
+            .arg(&sums_path)
+            .stdin(Stdio::null())
+            .output()
+            .await;
+        if let Ok(out) = sums_dl
+            && out.status.success()
+            && let Ok(sums_text) = fs::read_to_string(&sums_path)
+            && let Some(expected) = find_expected_sha256(&sums_text, &asset)
+            && let Some(actual) = compute_file_sha256(&archive_path).await?
+        {
+            anyhow::ensure!(
+                actual == expected,
+                "Remora SHA-256 verification failed (expected {expected}, got {actual})"
+            );
+        }
+
+        let untar = tokio::process::Command::new("tar")
+            .arg("-xzf")
+            .arg(&archive_path)
+            .arg("-C")
+            .arg(&tmp)
+            .stdin(Stdio::null())
+            .output()
+            .await
+            .context("Failed to execute `tar` to extract Remora")?;
+        anyhow::ensure!(
+            untar.status.success(),
+            "Failed to extract Remora archive: {}",
+            String::from_utf8_lossy(&untar.stderr).trim()
+        );
+
+        let extracted = tmp.join("remora");
+        anyhow::ensure!(extracted.is_file(), "Remora binary missing from archive");
+
+        let dest = install_dir.join("remora");
+        let staged = install_dir.join(format!(".remora.tmp.{}", Uuid::new_v4().simple()));
+        fs::copy(&extracted, &staged)
+            .with_context(|| format!("copy Remora to {}", staged.display()))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&staged, fs::Permissions::from_mode(0o755))?;
+        }
+        fs::rename(&staged, &dest)
+            .with_context(|| format!("install Remora at {}", dest.display()))?;
+        Ok(dest)
+    }
+    .await;
+
+    let _ = fs::remove_dir_all(&tmp);
+    result
+}
 
 #[derive(Debug, Clone)]
 pub struct RemoraConsoleInfo {
@@ -291,8 +433,21 @@ pub async fn open_or_copy_remora_console(
     paths: &AppPaths,
     open_browser: bool,
 ) -> std::result::Result<String, String> {
+    let mut installed_msg = None;
+    if find_remora_binary().is_none()
+        && !super::model_picker::remora_is_reachable().await
+    {
+        let bin = install_remora_binary()
+            .await
+            .map_err(|e| format!("Remora 자동 설치 실패: {e:#}"))?;
+        installed_msg = Some(format!("✓ Remora 자동 설치 완료 (`{}`).", bin.display()));
+    }
     let info = prepare_remora_console(paths).await?;
-    let mut notes = vec![format_console_notice(&info)];
+    let mut notes = Vec::new();
+    if let Some(m) = installed_msg {
+        notes.push(m);
+    }
+    notes.push(format_console_notice(&info));
     if open_browser {
         match crate::runtime::doctor::open_url_in_browser(&info.url) {
             Ok(tool) => notes.push(format!("✓ 브라우저로 열었습니다 (`{tool}`).")),
@@ -353,5 +508,16 @@ mod tests {
             parse_http_response(chunked),
             Some((200, "{\"ok\":true}".to_owned()))
         );
+    }
+
+    #[test]
+    fn parses_expected_sha256_for_remora_asset() {
+        let sums = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  remora-x86_64-unknown-linux-gnu.tar.gz\n\
+                    bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb  remora-aarch64-apple-darwin.tar.gz\n";
+        assert_eq!(
+            find_expected_sha256(sums, "remora-x86_64-unknown-linux-gnu.tar.gz").as_deref(),
+            Some("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+        );
+        assert_eq!(find_expected_sha256(sums, "other.tar.gz"), None);
     }
 }

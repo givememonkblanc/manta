@@ -1,11 +1,22 @@
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-/// Resolves standard XDG (Unix) and AppData (Windows) config and data paths for `rustcode` / `manta`.
+/// Resolves standard XDG (Unix) and AppData (Windows) config and data paths for `manta`
+/// (automatically falling back to legacy `rustcode` directories when present).
 #[derive(Debug, Clone)]
 pub struct AppPaths {
     pub config_dir: PathBuf,
     pub data_dir: PathBuf,
+}
+
+fn resolve_app_dir(base: &Path) -> PathBuf {
+    let manta = base.join("manta");
+    let legacy = base.join("rustcode");
+    if !manta.exists() && legacy.exists() {
+        legacy
+    } else {
+        manta
+    }
 }
 
 impl AppPaths {
@@ -48,8 +59,8 @@ impl AppPaths {
         };
 
         Self {
-            config_dir: config_base.join("rustcode"),
-            data_dir: data_base.join("rustcode"),
+            config_dir: resolve_app_dir(&config_base),
+            data_dir: resolve_app_dir(&data_base),
         }
     }
 
@@ -58,7 +69,13 @@ impl AppPaths {
     }
 
     pub fn global_instructions_file(&self) -> PathBuf {
-        self.config_dir.join("RUSTCODE.md")
+        let manta = self.config_dir.join("MANTA.md");
+        let legacy = self.config_dir.join("RUSTCODE.md");
+        if !manta.is_file() && legacy.is_file() {
+            legacy
+        } else {
+            manta
+        }
     }
 
     pub fn sessions_dir(&self) -> PathBuf {
@@ -96,11 +113,11 @@ mod tests {
         });
         assert_eq!(
             paths.config_dir,
-            PathBuf::from("C:\\Users\\manta\\AppData\\Roaming").join("rustcode")
+            PathBuf::from("C:\\Users\\manta\\AppData\\Roaming").join("manta")
         );
         assert_eq!(
             paths.data_dir,
-            PathBuf::from("C:\\Users\\manta\\AppData\\Local").join("rustcode")
+            PathBuf::from("C:\\Users\\manta\\AppData\\Local").join("manta")
         );
     }
 
@@ -112,11 +129,28 @@ mod tests {
         });
         assert_eq!(
             paths.config_dir,
-            PathBuf::from("/home/manta/.config/rustcode")
+            PathBuf::from("/home/manta/.config/manta")
         );
         assert_eq!(
             paths.data_dir,
-            PathBuf::from("/home/manta/.local/share/rustcode")
+            PathBuf::from("/home/manta/.local/share/manta")
         );
+    }
+
+    #[test]
+    fn falls_back_to_legacy_rustcode_dir_when_present() {
+        let root = std::env::temp_dir().join(format!("manta-legacy-paths-{}", uuid::Uuid::new_v4()));
+        let legacy_cfg = root.join("cfg").join("rustcode");
+        std::fs::create_dir_all(&legacy_cfg).unwrap();
+        let cfg_home = root.join("cfg").into_os_string();
+        let data_home = root.join("data").into_os_string();
+        let paths = AppPaths::resolve_with(false, |k| match k {
+            "XDG_CONFIG_HOME" => Some(cfg_home.clone()),
+            "XDG_DATA_HOME" => Some(data_home.clone()),
+            _ => None,
+        });
+        assert_eq!(paths.config_dir, legacy_cfg);
+        assert_eq!(paths.data_dir, root.join("data").join("manta"));
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

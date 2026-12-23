@@ -4,10 +4,10 @@ use base64::Engine as _;
 
 use crate::types::{ImageAttachment, Message, Role};
 
-const INSTRUCTION_FILENAMES: &[&str] = &["RUSTCODE.md", "AGENTS.md", "CLAUDE.md"];
+const INSTRUCTION_FILENAMES: &[&str] = &["MANTA.md", "RUSTCODE.md", "AGENTS.md", "CLAUDE.md"];
 const MAX_IMAGE_BYTES: u64 = 10 * 1024 * 1024; // 10 MiB
 
-/// Discovers project instruction files (`RUSTCODE.md`, `AGENTS.md`, `CLAUDE.md`)
+/// Discovers project instruction files (`MANTA.md`, `RUSTCODE.md`, `AGENTS.md`, `CLAUDE.md`)
 /// walking upward from `workspace_root` to the git root (or filesystem root).
 pub fn discover_instruction_files(workspace_root: &Path) -> Vec<PathBuf> {
     let mut dirs = Vec::new();
@@ -54,7 +54,7 @@ pub fn load_project_instructions(workspace_root: &Path) -> String {
 
 const MAX_MEMORY_BYTES: usize = 16_000;
 
-/// Loads persistent workspace memory from `<workspace>/.rustcode/memory.md` if present.
+/// Loads persistent workspace memory from `<workspace>/.manta/memory.md` (or legacy `.rustcode/memory.md`) if present.
 pub fn load_project_memory(workspace_root: &Path) -> String {
     project_memory_for(workspace_root, "")
 }
@@ -65,12 +65,15 @@ pub(crate) fn project_memory_for(workspace_root: &Path, query: &str) -> String {
     let Ok(root) = workspace_root.canonicalize() else {
         return String::new();
     };
-    let Ok(path) = root.join(".rustcode/memory.md").canonicalize() else {
+    let Some((rel, path)) = [".manta/memory.md", ".rustcode/memory.md"]
+        .into_iter()
+        .find_map(|rel| {
+            let p = root.join(rel).canonicalize().ok()?;
+            (p.starts_with(&root) && p.is_file()).then_some((rel, p))
+        })
+    else {
         return String::new();
     };
-    if !path.starts_with(&root) || !path.is_file() {
-        return String::new();
-    }
     let Ok(file) = std::fs::File::open(path) else {
         return String::new();
     };
@@ -85,7 +88,7 @@ pub(crate) fn project_memory_for(workspace_root: &Path, query: &str) -> String {
         return String::new();
     }
     let body = Focus::new([query]).excerpt(trimmed, MAX_MEMORY_BYTES);
-    format!("# Project Memory (.rustcode/memory.md)\n{body}")
+    format!("# Project Memory ({rel})\n{body}")
 }
 
 const IGNORED_MAP_DIRS: &[&str] = &[
@@ -148,7 +151,11 @@ fn collect_repo_map(
             if is_dir && IGNORED_MAP_DIRS.contains(&name.as_str()) {
                 return None;
             }
-            if name.starts_with('.') && name != ".rustcode" && name != ".github" {
+            if name.starts_with('.')
+                && name != ".manta"
+                && name != ".rustcode"
+                && name != ".github"
+            {
                 return None;
             }
             Some((name, e.path(), is_dir))

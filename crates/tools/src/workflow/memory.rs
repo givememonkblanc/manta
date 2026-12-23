@@ -9,7 +9,13 @@ use tokio::fs;
 use crate::fs::resolve_safe_path;
 
 fn memory_file_path(ctx: &ToolContext) -> Result<PathBuf> {
-    resolve_safe_path(&ctx.workspace_root, ".rustcode/memory.md")
+    let manta = resolve_safe_path(&ctx.workspace_root, ".manta/memory.md")?;
+    let legacy = resolve_safe_path(&ctx.workspace_root, ".rustcode/memory.md")?;
+    if !manta.is_file() && legacy.is_file() {
+        Ok(legacy)
+    } else {
+        Ok(manta)
+    }
 }
 
 pub struct MemoryReadTool;
@@ -21,7 +27,7 @@ impl Tool for MemoryReadTool {
     }
 
     fn description(&self) -> &str {
-        "Read durable project memory stored in `.rustcode/memory.md` (conventions, ports, user preferences, architectural decisions)."
+        "Read durable project memory stored in `.manta/memory.md` (conventions, ports, user preferences, architectural decisions)."
     }
 
     fn risk_level(&self) -> RiskLevel {
@@ -40,10 +46,10 @@ impl Tool for MemoryReadTool {
         match fs::read_to_string(&path).await {
             Ok(text) if !text.trim().is_empty() => Ok(ToolOutput::ok(text)),
             Ok(_) => Ok(ToolOutput::ok(
-                "(no project memory recorded yet in .rustcode/memory.md)",
+                "(no project memory recorded yet in .manta/memory.md)",
             )),
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(ToolOutput::ok(
-                "(no project memory recorded yet in .rustcode/memory.md)",
+                "(no project memory recorded yet in .manta/memory.md)",
             )),
             Err(err) => Ok(ToolOutput::err(format!(
                 "Failed to read '{}': {err}",
@@ -62,7 +68,7 @@ impl Tool for MemoryWriteTool {
     }
 
     fn description(&self) -> &str {
-        "Save durable project knowledge (build quirks, user corrections, key paths/decisions) to `.rustcode/memory.md` so future sessions remember it."
+        "Save durable project knowledge (build quirks, user corrections, key paths/decisions) to `.manta/memory.md` so future sessions remember it."
     }
 
     fn risk_level(&self) -> RiskLevel {

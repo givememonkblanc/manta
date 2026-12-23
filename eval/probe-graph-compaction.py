@@ -77,7 +77,10 @@ def probe(binary, padding):
                 proc = subprocess.run(cmd, cwd=ws, env=env, capture_output=True, timeout=40)
                 if proc.returncode:
                     raise RuntimeError(proc.stderr[-400:])
-                [session] = [p for p in (root / "data/rustcode/sessions").glob("*.json")
+                sessions_dir = (root / "data/manta/sessions")
+                if not sessions_dir.exists():
+                    sessions_dir = (root / "data/rustcode/sessions")
+                [session] = [p for p in sessions_dir.glob("*.json")
                              if p.name != "index.json"]
                 snapshot = json.loads(session.read_bytes())
                 history = snapshot["messages"]

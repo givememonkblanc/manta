@@ -110,7 +110,7 @@ pub async fn run(
                         }
                         SlashOutcome::OpenLoginPicker => {
                             println!(
-                                "Sign in with: `/login codex` (OpenAI), `/login agy` (Google), `/login openai`, `/login anthropic`, `/login gemini`."
+                                "Sign in with: `/login chatgpt` (ChatGPT OAuth — no CLI needed), `/login openai`, `/login anthropic`, `/login gemini`, `/login codex`, `/login agy`."
                             );
                         }
                         SlashOutcome::OpenRemoraConsole { open_browser } => {
@@ -127,7 +127,13 @@ pub async fn run(
                         }
                         SlashOutcome::StartAuth(backend) => {
                             if let Some((cmd, args)) = auth_command_for(&backend) {
-                                let _ = std::process::Command::new(cmd).args(&args).status();
+                                if crate::runtime::model_picker::command_exists(cmd) {
+                                    let _ = std::process::Command::new(cmd).args(&args).status();
+                                } else {
+                                    println!("{}", crate::runtime::model_picker::missing_cli_install_hint(&backend));
+                                }
+                            } else if backend.eq_ignore_ascii_case("chatgpt") {
+                                println!("Run Manta in TUI mode (`manta`) and use `/login chatgpt` for native ChatGPT OAuth.");
                             }
                         }
                         SlashOutcome::PromptApiKey(provider) => {

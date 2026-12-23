@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use anyhow::{Context, Result};
+use rustcode_core::OAuthToken;
 use serde::{Deserialize, Serialize};
 
 use crate::paths::AppPaths;
@@ -10,6 +11,8 @@ use crate::paths::AppPaths;
 pub struct SavedCredentials {
     #[serde(default)]
     pub api_keys: HashMap<String, String>,
+    #[serde(default)]
+    pub oauth_tokens: HashMap<String, OAuthToken>,
 }
 
 impl SavedCredentials {
@@ -19,6 +22,12 @@ impl SavedCredentials {
             .map(String::as_str)
             .map(str::trim)
             .filter(|s| !s.is_empty())
+    }
+
+    pub fn get_oauth(&self, provider: &str) -> Option<&OAuthToken> {
+        self.oauth_tokens
+            .get(&provider.trim().to_ascii_lowercase())
+            .filter(|t| !t.access_token.trim().is_empty() || !t.refresh_token.trim().is_empty())
     }
 }
 
@@ -92,6 +101,20 @@ pub fn save_provider_api_key(paths: &AppPaths, provider: &str, api_key: &str) ->
 
     let mut creds = load_saved_credentials(paths);
     creds.api_keys.insert(key_name, trimmed.to_string());
+    let payload = serde_json::to_string_pretty(&creds)?;
+    write_json_atomic(&paths.credentials_file(), &payload, true)
+}
+
+pub fn save_oauth_token(paths: &AppPaths, provider: &str, token: OAuthToken) -> Result<()> {
+    let key_name = provider.trim().to_ascii_lowercase();
+    anyhow::ensure!(!key_name.is_empty(), "Provider name cannot be empty");
+    anyhow::ensure!(
+        !token.access_token.trim().is_empty() || !token.refresh_token.trim().is_empty(),
+        "OAuth token cannot be empty"
+    );
+
+    let mut creds = load_saved_credentials(paths);
+    creds.oauth_tokens.insert(key_name, token);
     let payload = serde_json::to_string_pretty(&creds)?;
     write_json_atomic(&paths.credentials_file(), &payload, true)
 }

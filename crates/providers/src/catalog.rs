@@ -134,6 +134,16 @@ pub fn lookup_model(id: &str) -> Option<ModelInfo> {
             cache_read_cost_per_million: 0.5,
         });
     }
+    if lower.contains("gpt-5") {
+        return Some(ModelInfo {
+            provider: ProviderKind::ChatGpt,
+            id: "gpt-5",
+            context_window: 272_000,
+            input_cost_per_million: 0.0,
+            output_cost_per_million: 0.0,
+            cache_read_cost_per_million: 0.0,
+        });
+    }
     if lower.contains("gpt-4o") {
         return Some(ModelInfo {
             provider: ProviderKind::OpenAi,
@@ -154,6 +164,12 @@ pub fn estimate_usage_cost_usd(model_id: &str, usage: &TokenUsage) -> Option<f64
 pub fn fallback_models(kind: ProviderKind) -> &'static [&'static str] {
     match kind {
         ProviderKind::OpenAi => &["gpt-4o", "gpt-4o-mini", "gpt-4.1", "o4-mini", "o3"],
+        ProviderKind::ChatGpt => &[
+            "gpt-5.3-codex",
+            "gpt-5.4",
+            "gpt-5.2-codex",
+            "gpt-5.1-codex-mini",
+        ],
         ProviderKind::Anthropic => &[
             "claude-sonnet-4-20250514",
             "claude-opus-4-20250514",
@@ -172,7 +188,10 @@ pub fn fallback_models(kind: ProviderKind) -> &'static [&'static str] {
 
 fn parse_models_json(kind: ProviderKind, body: &Value) -> Vec<String> {
     match kind {
-        ProviderKind::OpenAi | ProviderKind::Ollama | ProviderKind::Anthropic => body
+        ProviderKind::OpenAi
+        | ProviderKind::ChatGpt
+        | ProviderKind::Ollama
+        | ProviderKind::Anthropic => body
             .get("data")
             .and_then(|v| v.as_array())
             .map(|arr| {
@@ -253,6 +272,7 @@ async fn fetch_live_models(cfg: &ProviderConfig) -> Option<Vec<String>> {
             }
             r
         }
+        ProviderKind::ChatGpt => return None,
         ProviderKind::Anthropic => {
             if cfg.api_key.is_empty() {
                 return None;

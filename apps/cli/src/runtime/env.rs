@@ -23,6 +23,7 @@ pub fn resolve_api_key(kind: ProviderKind, override_key: Option<&str>) -> String
         ProviderKind::OpenAi => non_empty_env("OPENAI_API_KEY")
             .or_else(|| non_empty_env("OPENROUTER_API_KEY"))
             .unwrap_or_default(),
+        ProviderKind::ChatGpt => String::new(),
         ProviderKind::Ollama => non_empty_env("OLLAMA_API_KEY").unwrap_or_default(),
     }
 }
@@ -48,6 +49,8 @@ pub fn resolve_base_url(kind: ProviderKind, override_url: Option<&str>) -> Strin
         ProviderKind::Gemini => {
             non_empty_env("GEMINI_BASE_URL").unwrap_or_else(|| kind.default_base_url().to_string())
         }
+        ProviderKind::ChatGpt => non_empty_env("CHATGPT_BASE_URL")
+            .unwrap_or_else(|| kind.default_base_url().to_string()),
         ProviderKind::Ollama => {
             non_empty_env("OLLAMA_BASE_URL").unwrap_or_else(|| kind.default_base_url().to_string())
         }

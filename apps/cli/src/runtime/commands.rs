@@ -43,6 +43,7 @@ pub struct CommandContext<'a> {
     pub shared_provider: &'a SharedProvider,
     pub session_store: &'a dyn SessionStore,
     pub workspace_str: &'a str,
+    pub paths: &'a rustcode_storage::AppPaths,
     pub active_rules: &'a [PermissionRule],
     pub custom_commands: &'a HashMap<String, CustomCommand>,
     pub skills: &'a [SkillSummary],
@@ -242,13 +243,14 @@ pub async fn execute_slash_command(raw_cmd: &str, ctx: &mut CommandContext<'_>) 
         }
         "login" | "auth" => match args.first().map(|s| s.to_ascii_lowercase()).as_deref() {
             None => CommandOutcome::OpenLoginPicker,
-            Some("codex" | "chatgpt") => CommandOutcome::StartAuth("codex".into()),
+            Some("chatgpt" | "chatgpt-oauth") => CommandOutcome::StartAuth("chatgpt".into()),
+            Some("codex") => CommandOutcome::StartAuth("codex".into()),
             Some("agy" | "google" | "antigravity") => CommandOutcome::StartAuth("agy".into()),
             Some("openai") => CommandOutcome::PromptApiKey("openai".into()),
             Some("anthropic" | "claude") => CommandOutcome::PromptApiKey("anthropic".into()),
             Some("gemini") => CommandOutcome::PromptApiKey("gemini".into()),
             Some(other) => CommandOutcome::Error(format!(
-                "Unknown login target `{other}`. Use `/login` or `/login codex|agy|openai|anthropic|gemini`."
+                "Unknown login target `{other}`. Use `/login` or `/login chatgpt|openai|anthropic|gemini|codex|agy`."
             )),
         },
         "provider" => {
@@ -259,18 +261,17 @@ pub async fn execute_slash_command(raw_cmd: &str, ctx: &mut CommandContext<'_>) 
                     ctx.provider_cfg.kind.as_str()
                 };
                 return CommandOutcome::Message(format!(
-                    "Current provider: **{}** (`{}`)\nAvailable: `remora`, `openai`, `anthropic`, `gemini`, `ollama` — use `/provider <kind> [model]` (or `/model` for Codex/AGY/Remora).",
+                    "Current provider: **{}** (`{}`)\nAvailable: `chatgpt`, `remora`, `openai`, `anthropic`, `gemini`, `ollama` — use `/provider <kind> [model]` (or `/login` / `/model`).",
                     badge,
                     ctx.provider_cfg.base_url
                 ));
             };
             if kind_str.trim().eq_ignore_ascii_case("remora") {
-                let paths = rustcode_storage::AppPaths::resolve();
-                if !super::remora::remora_dir(&paths).join("router.json").is_file() {
-                    let _ = super::remora::ensure_remora_config(&paths);
+                if !super::remora::remora_dir(ctx.paths).join("router.json").is_file() {
+                    let _ = super::remora::ensure_remora_config(ctx.paths);
                 }
                 let key = match super::env::remora_key(
-                    &paths.config_dir,
+                    &ctx.paths.config_dir,
                     Some(super::env::REMORA_BASE_URL),
                     &super::env::remora_product_name(),
                 ) {
@@ -305,14 +306,41 @@ pub async fn execute_slash_command(raw_cmd: &str, ctx: &mut CommandContext<'_>) 
             match ProviderKind::from_str(kind_str) {
                 Ok(new_kind) => {
                     let new_model = args.get(1).copied();
-                    *ctx.provider_cfg = build_provider_config(
+                    let saved_creds = rustcode_storage::load_saved_credentials(ctx.paths);
+                    let mut next_cfg = build_provider_config(
                         new_kind,
                         new_model,
                         None,
                         None,
                         ctx.provider_cfg.prompt_caching,
                     );
-                    let next_provider = create_provider(ctx.provider_cfg.clone());
+                    if new_kind == ProviderKind::ChatGpt {
+                        let Some(oauth) = saved_creds.get_oauth("chatgpt").cloned() else {
+                            return CommandOutcome::Error(
+                                "ChatGPT is not signed in yet. Run `/login chatgpt` (no Codex CLI required).".into(),
+                            );
+                        };
+                        next_cfg.api_key = oauth.access_token.clone();
+                        next_cfg.oauth = Some(oauth);
+                    } else if next_cfg.api_key.is_empty()
+                        && let Some(saved) = saved_creds.get(new_kind.as_str())
+                    {
+                        next_cfg.api_key = saved.to_string();
+                    }
+                    *ctx.provider_cfg = next_cfg;
+                    let refresh_paths = ctx.paths.clone();
+                    let hook: rustcode_providers::chatgpt::TokenRefreshHook =
+                        Arc::new(move |tok| {
+                            let _ = rustcode_storage::save_oauth_token(
+                                &refresh_paths,
+                                "chatgpt",
+                                tok.clone(),
+                            );
+                        });
+                    let next_provider = rustcode_providers::create_provider_with_oauth_hook(
+                        ctx.provider_cfg.clone(),
+                        Some(hook),
+                    );
                     *ctx.shared_provider
                         .write()
                         .unwrap_or_else(|e| e.into_inner()) = Arc::clone(&next_provider);
@@ -327,15 +355,22 @@ pub async fn execute_slash_command(raw_cmd: &str, ctx: &mut CommandContext<'_>) 
             }
         }
         "memory" => {
-            let mem_path = ctx.agent.workspace_root().join(".rustcode").join("memory.md");
+            let manta_mem = ctx.agent.workspace_root().join(".manta").join("memory.md");
+            let legacy_mem = ctx.agent.workspace_root().join(".rustcode").join("memory.md");
+            let mem_path = if !manta_mem.is_file() && legacy_mem.is_file() {
+                legacy_mem
+            } else {
+                manta_mem
+            };
             if args.first().copied() == Some("clear") {
                 match std::fs::remove_file(&mem_path) {
-                    Ok(()) => CommandOutcome::Message("Cleared `.rustcode/memory.md`.".into()),
+                    Ok(()) => CommandOutcome::Message(format!("Cleared `{}`.", mem_path.display())),
                     Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                        CommandOutcome::Message("No `.rustcode/memory.md` file to clear.".into())
+                        CommandOutcome::Message("No `.manta/memory.md` file to clear.".into())
                     }
                     Err(e) => CommandOutcome::Error(format!(
-                        "Failed to clear `.rustcode/memory.md`: {e}"
+                        "Failed to clear `{}`: {e}",
+                        mem_path.display()
                     )),
                 }
             } else {
@@ -346,7 +381,7 @@ pub async fn execute_slash_command(raw_cmd: &str, ctx: &mut CommandContext<'_>) 
                         text.trim()
                     )),
                     _ => CommandOutcome::Message(
-                        "No project memory saved yet. Ask rustcode to remember facts with `memory_write`, or edit `.rustcode/memory.md`."
+                        "No project memory saved yet. Ask Manta to remember facts with `memory_write`, or edit `.manta/memory.md`."
                             .into(),
                     ),
                 }
@@ -380,7 +415,7 @@ pub async fn execute_slash_command(raw_cmd: &str, ctx: &mut CommandContext<'_>) 
         "skills" => {
             if ctx.skills.is_empty() {
                 CommandOutcome::Message(
-                    "No skills found. Add `SKILL.md` under `.rustcode/skills/<name>/` or `~/.config/rustcode/skills/<name>/`."
+                    "No skills found. Add `SKILL.md` under `.manta/skills/<name>/` or `~/.config/manta/skills/<name>/`."
                         .into(),
                 )
             } else {
@@ -402,7 +437,7 @@ pub async fn execute_slash_command(raw_cmd: &str, ctx: &mut CommandContext<'_>) 
         "commands" => {
             if ctx.custom_commands.is_empty() {
                 CommandOutcome::Message(
-                    "No custom commands found. Add `*.md` under `.rustcode/commands/` or `~/.config/rustcode/commands/`."
+                    "No custom commands found. Add `*.md` under `.manta/commands/` or `~/.config/manta/commands/`."
                         .into(),
                 )
             } else {

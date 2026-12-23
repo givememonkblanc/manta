@@ -170,7 +170,8 @@ async fn main() -> Result<()> {
     let has_any_native_key = ["ANTHROPIC_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "OPENAI_API_KEY", "OPENROUTER_API_KEY"]
         .iter()
         .any(|k| std::env::var(k).ok().is_some_and(|v| !v.trim().is_empty()))
-        || !saved_creds.api_keys.is_empty();
+        || !saved_creds.api_keys.is_empty()
+        || !saved_creds.oauth_tokens.is_empty();
 
     let auto_codex = can_auto_pick_backend
         && ui_state.last_backend.is_none()

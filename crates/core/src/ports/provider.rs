@@ -1,7 +1,9 @@
 use std::str::FromStr;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Result, bail};
 use async_trait::async_trait;
+use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
 
 use crate::types::{Message, TokenUsage, ToolCall, ToolDefinition};
@@ -20,9 +22,34 @@ pub fn remora_request() -> Option<(uuid::Uuid, uuid::Uuid)> {
     Some((trace, request))
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OAuthToken {
+    pub access_token: String,
+    #[serde(default)]
+    pub refresh_token: String,
+    #[serde(default)]
+    pub expires_at_epoch_secs: u64,
+    #[serde(default)]
+    pub account_id: Option<String>,
+}
+
+impl OAuthToken {
+    pub fn is_expiring_soon(&self, leeway_secs: u64) -> bool {
+        if self.expires_at_epoch_secs == 0 {
+            return false;
+        }
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        now.saturating_add(leeway_secs) >= self.expires_at_epoch_secs
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProviderKind {
     OpenAi,
+    ChatGpt,
     Anthropic,
     Gemini,
     Ollama,
@@ -32,6 +59,7 @@ impl ProviderKind {
     pub fn as_str(&self) -> &'static str {
         match self {
             Self::OpenAi => "openai",
+            Self::ChatGpt => "chatgpt",
             Self::Anthropic => "anthropic",
             Self::Gemini => "gemini",
             Self::Ollama => "ollama",
@@ -41,6 +69,7 @@ impl ProviderKind {
     pub fn default_model(&self) -> &'static str {
         match self {
             Self::OpenAi => "gpt-4o",
+            Self::ChatGpt => "gpt-5.3-codex",
             Self::Anthropic => "claude-sonnet-4-20250514",
             Self::Gemini => "gemini-2.5-flash",
             Self::Ollama => "qwen2.5-coder:7b",
@@ -50,6 +79,7 @@ impl ProviderKind {
     pub fn default_base_url(&self) -> &'static str {
         match self {
             Self::OpenAi => "https://api.openai.com/v1",
+            Self::ChatGpt => "https://chatgpt.com/backend-api/codex",
             Self::Anthropic => "https://api.anthropic.com",
             Self::Gemini => "https://generativelanguage.googleapis.com",
             Self::Ollama => "http://localhost:11434/v1",
@@ -63,11 +93,12 @@ impl FromStr for ProviderKind {
     fn from_str(s: &str) -> Result<Self> {
         match s.trim().to_ascii_lowercase().as_str() {
             "openai" | "openrouter" | "openai-compat" => Ok(Self::OpenAi),
+            "chatgpt" | "chatgpt-oauth" | "openai-oauth" => Ok(Self::ChatGpt),
             "anthropic" | "claude" => Ok(Self::Anthropic),
             "gemini" | "google" => Ok(Self::Gemini),
             "ollama" | "local" => Ok(Self::Ollama),
             other => bail!(
-                "Unsupported provider '{}'. Choose one of: openai, anthropic, gemini, ollama",
+                "Unsupported provider '{}'. Choose one of: chatgpt, openai, anthropic, gemini, ollama",
                 other
             ),
         }
@@ -82,6 +113,7 @@ pub struct ProviderConfig {
     pub base_url: String,
     pub max_tokens: u32,
     pub prompt_caching: bool,
+    pub oauth: Option<OAuthToken>,
 }
 
 impl ProviderConfig {
@@ -93,6 +125,7 @@ impl ProviderConfig {
             base_url: kind.default_base_url().to_string(),
             max_tokens: 8192,
             prompt_caching: true,
+            oauth: None,
         }
     }
 }

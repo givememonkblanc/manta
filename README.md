@@ -51,17 +51,13 @@
 
 ## Install (10 seconds)
 
-### Prebuilt binary (Linux / macOS)
+### Unified installer (Linux / macOS — Manta + Remora)
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/givememonkblanc/manta/main/install.sh | sh
 ```
 
-*(Recommended: install **[Remora](https://github.com/givememonkblanc/remora)** too so `manta` auto-routes routine turns to cheap/local models and cuts your API bill by 43–50%)*
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/givememonkblanc/remora/main/install.sh | sh
-```
+The installer installs **Manta** and asks whether to include **Remora** (recommended, default `Y`, `-43–50%` LLM bill) and **Ollama** (optional local models). You can also pass flags directly: `--no-remora`, `--with-ollama`, or `-y` for non-interactive defaults.
 
 ### Build from source (Rust 1.85+)
 
@@ -76,38 +72,38 @@ install -m 755 target/release/rustcode ~/.local/bin/manta
 
 ## Getting Started (Choose Your Setup)
 
-Pick whichever path matches what you already have — takes under 30 seconds:
+Launch `manta` in any project folder — on first run (when no provider is configured), Manta automatically opens a **Setup & Login picker** instead of failing with a connection error:
 
 ### Path A — Recommended: Manta + Remora (43–50% cheaper API bills)
 
 ```sh
-# 1. Install Manta + Remora
 curl -fsSL https://raw.githubusercontent.com/givememonkblanc/manta/main/install.sh | sh
-curl -fsSL https://raw.githubusercontent.com/givememonkblanc/remora/main/install.sh | sh
-
-# 2. Launch Manta inside any project folder
 cd your-project
 manta
 ```
 
 On first launch, Manta automatically starts local Remora and shows a **one-click browser link** (`http://127.0.0.1:8343/console/t/...`). Open it (or type `/remora open`), paste an API key (**OpenAI, Gemini, Anthropic, DeepSeek, OpenRouter**, or add **Ollama**), and start coding immediately on `remora-gate`.
 
-### Path B — No API Keys Needed (Use Your Existing Codex or AGY Account)
+### Path B — No API Keys or External CLIs Needed (Native ChatGPT OAuth)
 
 ```sh
 manta
-# Inside Manta: type `/model` -> choose OpenAI Codex or Google AGY
-# (If sign-in is required, press Ctrl+O to open the OAuth URL or Ctrl+Y to copy it cleanly)
+# In the first-run setup screen (or type `/login chatgpt`):
+# Select "Sign in with ChatGPT (OAuth)" — native PKCE browser login, no Codex CLI required!
+# (Optional external CLIs: Codex CLI and Google AGY are also supported if installed.)
 ```
 
 ### Path C — Direct API Key or 100% Local Ollama
 
 ```sh
-# Direct API
+# In-TUI API key entry (saved locally with 0600 permissions)
+manta   # -> select OpenAI / Anthropic / Gemini API key in the setup screen or `/login`
+
+# Or via environment variable
 export OPENAI_API_KEY="sk-..."      # or ANTHROPIC_API_KEY / GEMINI_API_KEY
 manta
 
-# 100% Local Ollama (zero cloud calls)
+# 100% Local Ollama (auto-detected if running on localhost:11434)
 manta --provider ollama --model qwen3-coder
 ```
 
@@ -130,7 +126,7 @@ manta --provider ollama --model qwen3-coder
 | --- | --- |
 | `/remora [open]` | Issue a 60s one-click local Remora console link (+ clipboard copy / open browser) |
 | `/model [id]` | Unified picker across `remora-gate`, Codex, AGY, direct APIs, and Ollama |
-| `/login [target]` | In-TUI OAuth for Codex/AGY (`Ctrl+O` open URL, `Ctrl+Y` copy) or save API keys (`0600`) |
+| `/login [target]` | Native ChatGPT OAuth (no CLI needed), API key storage (`0600`), or Codex/AGY OAuth (`Ctrl+O` / `Ctrl+Y`) |
 | `/mode [plan\|build]` | Toggle `BUILD` (read+write) / `PLAN` (read-only) mode (`Tab`) |
 | `/resume [id]` | Open interactive session picker (`Ctrl+R`) or resume by ID prefix |
 | `/undo` / `/redo` | Roll back the last turn and restore modified files from checkpoints |
@@ -194,7 +190,7 @@ When tools are available, the model can submit a dependency DAG of up to 16 node
 
 ## Loop Limits & Context Engineering
 
-Optional per-turn guardrails live in `~/.config/rustcode/config.toml` or `.rustcode/config.toml`:
+Optional per-turn guardrails live in `~/.config/manta/config.toml` or `.manta/config.toml`:
 
 ```toml
 default_provider = "remora"
@@ -211,7 +207,7 @@ max_context_tokens = 32000
 
 - Core enforces `budget.max_context_tokens` on every request (including retries, subagents, and synthesis) while preserving the system prompt, goal/compacted checkpoint, active steering, and relevant tool excerpts.
 - Repeated identical failing operations stop after three attempts; identical read-only loops warn after two cycles and stop after three.
-- Project memory reloads from `.rustcode/memory.md` every turn.
+- Project memory reloads from `.manta/memory.md` every turn.
 
 ## Development & Probes
 

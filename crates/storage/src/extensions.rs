@@ -30,8 +30,8 @@ pub struct SkillSummary {
     pub skill_file: PathBuf,
 }
 
-/// Loads custom slash commands (`*.md`) from `~/.config/rustcode/commands/` and
-/// `<workspace>/.rustcode/commands/`. Project commands override global ones.
+/// Loads custom slash commands (`*.md`) from `~/.config/manta/commands/` and
+/// `<workspace>/.manta/commands/` (plus legacy `.rustcode/commands/`). Project commands override global ones.
 pub fn load_custom_commands(
     paths: &AppPaths,
     workspace_root: &Path,
@@ -40,6 +40,7 @@ pub fn load_custom_commands(
     let dirs = [
         paths.config_dir.join("commands"),
         workspace_root.join(".rustcode").join("commands"),
+        workspace_root.join(".manta").join("commands"),
     ];
 
     for dir in dirs {
@@ -72,13 +73,14 @@ pub fn load_custom_commands(
     commands
 }
 
-/// Discovers skills (`*/SKILL.md`) in `~/.config/rustcode/skills/` and
-/// `<workspace>/.rustcode/skills/`.
+/// Discovers skills (`*/SKILL.md`) in `~/.config/manta/skills/` and
+/// `<workspace>/.manta/skills/` (plus legacy `.rustcode/skills/`).
 pub fn discover_skills(paths: &AppPaths, workspace_root: &Path) -> Vec<SkillSummary> {
     let mut by_name: HashMap<String, SkillSummary> = HashMap::new();
     let dirs = [
         paths.config_dir.join("skills"),
         workspace_root.join(".rustcode").join("skills"),
+        workspace_root.join(".manta").join("skills"),
     ];
 
     for dir in dirs {

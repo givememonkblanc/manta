@@ -11,11 +11,11 @@ use rustcode_core::{
 };
 use rustcode_lsp::{LspManager, register_lsp_tools};
 use rustcode_mcp::connect_and_register_mcp_servers;
-use rustcode_providers::create_provider;
+use rustcode_providers::create_provider_with_oauth_hook;
 use rustcode_storage::{
     AppPaths, CustomCommand, FileCheckpointStore, FileSessionStore, SkillSummary, discover_skills,
     format_skills_prompt_section, load_custom_commands, load_global_instructions,
-    load_runtime_config, load_saved_credentials, load_ui_state,
+    load_runtime_config, load_saved_credentials, load_ui_state, save_oauth_token,
 };
 use rustcode_tools::{
     AskUserQuestionTool, ReadSkillTool, register_coding_tools,
@@ -47,6 +47,7 @@ pub struct AppRuntime {
     pub io_lock: Arc<Mutex<()>>,
     pub startup_notices: Vec<String>,
     pub open_session_picker: bool,
+    pub open_setup_picker: bool,
     pub approval_rx: mpsc::UnboundedReceiver<PendingApproval>,
     pub question_rx: mpsc::UnboundedReceiver<PendingQuestion>,
 }
@@ -92,6 +93,7 @@ pub async fn build_runtime_with_extra_mcp(
     let saved_key_provider = ["openai", "anthropic", "gemini"]
         .into_iter()
         .find(|p| saved_creds.get(p).is_some());
+    let has_saved_chatgpt = saved_creds.get_oauth("chatgpt").is_some();
 
     let has_env_key = [
         "ANTHROPIC_API_KEY",
@@ -111,6 +113,7 @@ pub async fn build_runtime_with_extra_mcp(
         .as_deref()
         .or(runtime_cfg.default_provider.as_deref())
         .or_else(|| reuse_saved_native.then_some(ui_state.last_provider.as_deref()).flatten())
+        .or_else(|| (!has_env_key && has_saved_chatgpt).then_some("chatgpt"))
         .or_else(|| (!has_env_key).then_some(saved_key_provider).flatten())
         .or_else(|| {
             let no_direct_override = !has_env_key
@@ -168,7 +171,14 @@ pub async fn build_runtime_with_extra_mcp(
         explicit_base_url,
         prompt_caching,
     );
-    if provider_cfg.api_key.is_empty()
+    if provider_cfg.kind == ProviderKind::ChatGpt
+        && let Some(oauth) = saved_creds.get_oauth("chatgpt").cloned()
+    {
+        if provider_cfg.api_key.is_empty() {
+            provider_cfg.api_key = oauth.access_token.clone();
+        }
+        provider_cfg.oauth = Some(oauth);
+    } else if provider_cfg.api_key.is_empty()
         && let Some(saved) = saved_creds.get(kind.as_str())
     {
         provider_cfg.api_key = saved.to_string();
@@ -197,7 +207,12 @@ pub async fn build_runtime_with_extra_mcp(
         Arc::new(repl::TerminalApprovalHandler::new(Arc::clone(&io_lock)))
     };
 
-    let initial_provider = create_provider(provider_cfg.clone());
+    let refresh_paths = paths.clone();
+    let oauth_hook: rustcode_providers::chatgpt::TokenRefreshHook = Arc::new(move |tok| {
+        let _ = save_oauth_token(&refresh_paths, "chatgpt", tok.clone());
+    });
+    let initial_provider =
+        create_provider_with_oauth_hook(provider_cfg.clone(), Some(Arc::clone(&oauth_hook)));
     let shared_provider: SharedProvider = Arc::new(RwLock::new(Arc::clone(&initial_provider)));
 
     // Optional dedicated fast/cheap provider for read-only explore_subagent (Claude Code pattern).
@@ -215,7 +230,10 @@ pub async fn build_runtime_with_extra_mcp(
                 cli.base_url.as_deref(),
                 prompt_caching,
             );
-            Arc::new(RwLock::new(create_provider(sub_cfg)))
+            Arc::new(RwLock::new(create_provider_with_oauth_hook(
+                sub_cfg,
+                Some(oauth_hook),
+            )))
         } else {
             Arc::clone(&shared_provider)
         };
@@ -368,18 +386,46 @@ pub async fn build_runtime_with_extra_mcp(
         }
     }
 
-    if !using_remora && provider_cfg.kind != ProviderKind::Ollama && provider_cfg.api_key.is_empty() {
-        let key_env = match provider_cfg.kind {
-            ProviderKind::Anthropic => "ANTHROPIC_API_KEY",
-            ProviderKind::Gemini => "GEMINI_API_KEY",
-            ProviderKind::OpenAi => "OPENAI_API_KEY",
-            ProviderKind::Ollama => "OLLAMA_API_KEY",
-        };
-        startup_notices.push(format!(
-            "No API key found for '{}'. Set {}, pass --api-key, or run `/model` / `/login` to sign in.",
-            provider_cfg.kind.as_str(),
-            key_env
-        ));
+    let ollama_up = if provider_cfg.kind == ProviderKind::Ollama {
+        super::model_picker::ollama_is_reachable(Some(&provider_cfg.base_url)).await
+    } else {
+        false
+    };
+    let provider_ready = super::model_picker::native_provider_is_ready(&provider_cfg, ollama_up);
+
+    if !using_remora && !provider_ready {
+        match provider_cfg.kind {
+            ProviderKind::Ollama => {
+                let ollama_installed = super::model_picker::command_exists("ollama");
+                let ollama_hint = if ollama_installed {
+                    "Ollama is installed but not running (start with `ollama serve`)."
+                } else {
+                    "No local Ollama server was detected."
+                };
+                startup_notices.push(format!(
+                    "No AI provider is configured yet ({ollama_hint}) — choose **ChatGPT (OAuth)**, an **API key**, **Remora**, or **Ollama** below (or run `/login` anytime)."
+                ));
+            }
+            ProviderKind::ChatGpt => {
+                startup_notices.push(
+                    "ChatGPT account is not signed in yet. Run `/login chatgpt` (no Codex CLI required) or choose another provider."
+                        .to_string(),
+                );
+            }
+            ProviderKind::Anthropic | ProviderKind::Gemini | ProviderKind::OpenAi => {
+                let key_env = match provider_cfg.kind {
+                    ProviderKind::Anthropic => "ANTHROPIC_API_KEY",
+                    ProviderKind::Gemini => "GEMINI_API_KEY",
+                    ProviderKind::OpenAi => "OPENAI_API_KEY",
+                    _ => "",
+                };
+                startup_notices.push(format!(
+                    "No API key found for '{}'. Set {}, pass --api-key, or run `/model` / `/login` to sign in.",
+                    provider_cfg.kind.as_str(),
+                    key_env
+                ));
+            }
+        }
     }
 
     let mut open_session_picker = false;
@@ -429,6 +475,8 @@ pub async fn build_runtime_with_extra_mcp(
         None => {}
     }
 
+    let open_setup_picker = use_tui && !open_session_picker && !provider_ready;
+
     Ok(AppRuntime {
         agent,
         provider_cfg,
@@ -445,6 +493,7 @@ pub async fn build_runtime_with_extra_mcp(
         io_lock,
         startup_notices,
         open_session_picker,
+        open_setup_picker,
         approval_rx,
         question_rx,
     })

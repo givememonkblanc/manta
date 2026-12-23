@@ -185,6 +185,7 @@ impl WorkerCtx {
                         start_in_tui_auth(
                             &mut self.active_auth,
                             &backend,
+                            &self.paths,
                             &self.worker_updates,
                             &self.worker_actions,
                         );
@@ -276,11 +277,50 @@ impl WorkerCtx {
                                 let _ = self.worker_updates.send(UiUpdate::Notice(msg));
                             }
                             Err(e) => {
-                                let _ = self.worker_updates.send(UiUpdate::Error(format!(
-                                    "Failed to connect `{backend}`: {e:#} (run `/login {backend}` if sign-in is required)"
-                                )));
+                                if !command_exists(&backend) {
+                                    let _ = self.worker_updates.send(UiUpdate::Notice(
+                                        missing_cli_install_hint(&backend),
+                                    ));
+                                } else {
+                                    let _ = self.worker_updates.send(UiUpdate::Error(format!(
+                                        "Failed to connect `{backend}`: {e:#} (run `/login {backend}` if sign-in is required)"
+                                    )));
+                                }
                             }
                         }
+                    }
+                }
+            }
+            UiAction::AlwaysAllowTool(tool) => {
+                match rustcode_storage::save_global_allow_rule(&self.paths, &tool) {
+                    Ok(added) => {
+                        let rule = rustcode_core::PermissionRule {
+                            tool: tool.clone(),
+                            pattern: None,
+                            action: rustcode_core::PermissionAction::Allow,
+                        };
+                        self.runtime_cfg.permissions.push(rule.clone());
+                        if let Some(nat) = &mut self.native {
+                            nat.active_rules.push(rule.clone());
+                            let ag = Arc::clone(&nat.agent);
+                            tokio::spawn(async move {
+                                ag.lock().await.add_permission_rule(rule);
+                            });
+                        }
+                        let msg = if added {
+                            format!(
+                                "Always allow saved for `{tool}` in `{}`.",
+                                self.paths.config_file().display()
+                            )
+                        } else {
+                            format!("`{tool}` is already permanently allowed.")
+                        };
+                        let _ = self.worker_updates.send(UiUpdate::Notice(msg));
+                    }
+                    Err(e) => {
+                        let _ = self.worker_updates.send(UiUpdate::Error(format!(
+                            "Failed to save permanent allow rule for `{tool}`: {e:#}"
+                        )));
                     }
                 }
             }
@@ -385,6 +425,42 @@ impl WorkerCtx {
                     let _ = self.worker_updates.send(UiUpdate::Error(message));
                     return;
                 }
+                if backend.eq_ignore_ascii_case("chatgpt") {
+                    match switch_to_native_model(
+                        &mut self.native,
+                        &self.cli,
+                        &self.runtime_cfg,
+                        &self.approval_handler,
+                        &self.paths,
+                        "chatgpt",
+                        "",
+                    )
+                    .await
+                    {
+                        Ok(msg) => {
+                            self.active_is_external = false;
+                            if let Some(nat) = &self.native {
+                                let ag = nat.agent.lock().await;
+                                let _ = record_model_selection(
+                                    &self.paths,
+                                    "native",
+                                    "chatgpt",
+                                    &nat.provider_cfg.model,
+                                );
+                                send_sync(&ag, &nat.provider_cfg, &self.worker_updates);
+                            }
+                            let _ = self
+                                .worker_updates
+                                .send(UiUpdate::Notice(format!("{message} {msg}")));
+                        }
+                        Err(e) => {
+                            let _ = self.worker_updates.send(UiUpdate::Error(format!(
+                                "Signed in, but switching to ChatGPT failed: {e:#}"
+                            )));
+                        }
+                    }
+                    return;
+                }
                 let _ = self.worker_updates.send(UiUpdate::Notice(format!(
                     "{message} Connecting to `{backend}`..."
                 )));
@@ -454,6 +530,27 @@ impl WorkerCtx {
                     );
                     *self.worker_cancel.lock().await = Some(tok);
                 } else if let Some(nat) = &self.native {
+                    let ollama_up = if nat.provider_cfg.kind == ProviderKind::Ollama {
+                        ollama_is_reachable(Some(&nat.provider_cfg.base_url)).await
+                    } else {
+                        false
+                    };
+                    if !native_provider_is_ready(&nat.provider_cfg, ollama_up) {
+                        let items = build_unified_model_picker(
+                            &self.paths,
+                            Some(&nat.provider_cfg),
+                            None,
+                            true,
+                        )
+                        .await;
+                        let _ = self.worker_updates.send(UiUpdate::Notice(
+                            "No AI model is connected yet. Select a provider or sign in below (ChatGPT OAuth, API key, Remora, or Ollama):"
+                                .to_string(),
+                        ));
+                        let _ = self.worker_updates.send(UiUpdate::OpenModelPicker(items));
+                        let _ = self.worker_updates.send(UiUpdate::TurnEnded);
+                        return;
+                    }
                     let tok = spawn_native_turn(
                         Arc::clone(&nat.agent),
                         prompt,
@@ -523,6 +620,7 @@ impl WorkerCtx {
                     start_in_tui_auth(
                         &mut self.active_auth,
                         &backend,
+                        &self.paths,
                         &self.worker_updates,
                         &self.worker_actions,
                     );
@@ -602,6 +700,7 @@ impl WorkerCtx {
                 shared_provider: &nat.shared_provider,
                 session_store: nat.session_store.as_ref(),
                 workspace_str: &self.workspace_str,
+                paths: &self.paths,
                 active_rules: &nat.active_rules,
                 custom_commands: &nat.custom_commands,
                 skills: &nat.skills,
@@ -706,6 +805,7 @@ impl WorkerCtx {
                 start_in_tui_auth(
                     &mut self.active_auth,
                     &backend,
+                    &self.paths,
                     &self.worker_updates,
                     &self.worker_actions,
                 );

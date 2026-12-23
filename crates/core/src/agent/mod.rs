@@ -207,6 +207,10 @@ impl Agent {
         self.tools = tools;
     }
 
+    pub fn add_permission_rule(&mut self, rule: crate::domain::config::PermissionRule) {
+        self.config.permission_policy.rules.push(rule);
+    }
+
     pub fn set_provider(&mut self, provider: Arc<dyn LlmProvider>) {
         self.provider = provider;
     }
@@ -788,8 +792,15 @@ impl Agent {
         } else {
             None
         };
-        self.finalize_turn(snap, exec_ctx, output_forwarder, completion, &event_tx)
-            .await?;
+        self.finalize_turn(
+            snap,
+            exec_ctx,
+            output_forwarder,
+            completion,
+            turn_err.is_none(),
+            &event_tx,
+        )
+        .await?;
 
         if verify.is_some() && cancel.is_cancelled() {
             anyhow::bail!("Verified run cancelled");
@@ -887,6 +898,7 @@ impl Agent {
         exec_ctx: ToolContext,
         output_forwarder: tokio::task::JoinHandle<()>,
         completion: Option<(TokenUsage, usize)>,
+        emit_incomplete_status: bool,
         event_tx: &mpsc::UnboundedSender<AgentEvent>,
     ) -> Result<()> {
         snap.recovered_call = None;
@@ -896,7 +908,7 @@ impl Agent {
         let _ = output_forwarder.await;
         saved?;
         match self.ledger.outcome {
-            RunOutcome::Incomplete => {
+            RunOutcome::Incomplete if emit_incomplete_status => {
                 let _ = event_tx.send(AgentEvent::Status(
                     "Incomplete: unresolved work or execution limit.".into(),
                 ));

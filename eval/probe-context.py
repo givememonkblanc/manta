@@ -93,7 +93,10 @@ def replay(binary, limit):
         assert "PRIVATE_" not in json.dumps(run.child) and "sensor.txt" not in json.dumps(run.child)
         assert "PRIVATE_WORKSPACE_MEMORY" in run.final[0]["content"]
         assert run.final[1]["content"] == "PRIVATE_GOAL"
-        snapshots = (root / "data/rustcode/sessions").glob("*.json")
+        sessions_dir = root / "data/manta/sessions"
+        if not sessions_dir.exists():
+            sessions_dir = root / "data/rustcode/sessions"
+        snapshots = sessions_dir.glob("*.json")
         saved = next(json.loads(p.read_bytes())["messages"] for p in snapshots
                      if p.name != "index.json" and "PRIVATE_GOAL" in p.read_text())
         assert sum(m["role"] == "user" for m in saved) == 100

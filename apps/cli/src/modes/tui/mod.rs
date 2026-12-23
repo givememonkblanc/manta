@@ -11,14 +11,14 @@ use rustcode_core::{
 };
 use rustcode_mcp::{ExternalAgentClient, ExternalBackendConfig, ExternalBackendKind};
 use rustcode_providers::catalog::{estimate_usage_cost_usd, lookup_model};
-use rustcode_providers::create_provider;
+use rustcode_providers::create_provider_with_oauth_hook;
 use rustcode_storage::{
     AppPaths, CustomCommand, SkillSummary, load_saved_credentials, record_model_selection,
-    save_provider_api_key,
+    save_oauth_token, save_provider_api_key,
 };
 use rustcode_tui::{
-    ModelPickerAction, PendingApproval, PendingQuestion, SessionPicker, SessionPickerItem, TuiApp,
-    TuiMeta, UiAction, UiUpdate, run_tui, scan_workspace_files,
+    ModelPicker, ModelPickerAction, PendingApproval, PendingQuestion, SessionPicker,
+    SessionPickerItem, TuiApp, TuiMeta, UiAction, UiUpdate, run_tui, scan_workspace_files,
 };
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::{Mutex as AsyncMutex, mpsc, oneshot};
@@ -34,7 +34,10 @@ use crate::runtime::env::{
     REMORA_BASE_URL, build_provider_config, detect_git_branch, is_remora_url, remora_key,
     remora_product_name, resume_session_by_prefix,
 };
-use crate::runtime::model_picker::{auth_command_for, build_unified_model_picker};
+use crate::runtime::model_picker::{
+    auth_command_for, build_unified_model_picker, command_exists, missing_cli_install_hint,
+    native_provider_is_ready, ollama_is_reachable,
+};
 
 mod worker;
 
@@ -56,6 +59,7 @@ pub async fn run(runtime: AppRuntime, cli: Cli) -> Result<()> {
         paths,
         startup_notices,
         open_session_picker,
+        open_setup_picker,
         approval_rx,
         question_rx,
         ..
@@ -114,6 +118,19 @@ pub async fn run(runtime: AppRuntime, cli: Cli) -> Result<()> {
             Err(e) => {
                 app.push_notice(format!("**Error:** {e:#}"));
             }
+        }
+    }
+
+    if open_setup_picker && app.session_picker.is_none() {
+        let items =
+            build_unified_model_picker(&paths, Some(&provider_cfg), None, true).await;
+        if !items.is_empty() {
+            app.model_picker = Some(ModelPicker {
+                items,
+                selected: 0,
+                filter: String::new(),
+                active_tab: 0,
+            });
         }
     }
 
@@ -338,11 +355,34 @@ async fn switch_to_native_model(
             .as_deref()
             .filter(|u| !is_remora_url(u))
     };
+    let mut remora_install_note: Option<String> = None;
     let remora = if is_remora {
+        if crate::runtime::remora::find_remora_binary().is_none()
+            && !crate::runtime::model_picker::remora_is_reachable().await
+        {
+            let bin = crate::runtime::remora::install_remora_binary()
+                .await
+                .map_err(|e| {
+                    anyhow::anyhow!(
+                        "Remora auto-install failed ({e:#}). Kept current model `{}`.",
+                        nat.provider_cfg.model
+                    )
+                })?;
+            remora_install_note = Some(format!("Installed Remora at `{}`.", bin.display()));
+        }
+        let _ = crate::runtime::remora::ensure_remora_config(paths);
+        if let Ok(info) = crate::runtime::remora::prepare_remora_console(paths).await {
+            let notice = crate::runtime::remora::format_console_notice(&info);
+            remora_install_note = Some(match remora_install_note {
+                Some(prefix) => format!("{prefix}\n{notice}"),
+                None => notice,
+            });
+        }
         match remora_key(&paths.config_dir, Some(REMORA_BASE_URL), &remora_product_name())? {
             Some(k) => Some(k),
             None => anyhow::bail!(
-                "Remora is not configured (`~/.config/remora/router.json` not found). Start Remora or check `/doctor`."
+                "Remora is not configured. Kept current model `{}` — run `/remora` or `/login`.",
+                nat.provider_cfg.model
             ),
         }
     } else {
@@ -361,25 +401,74 @@ async fn switch_to_native_model(
         base_url,
         nat.provider_cfg.prompt_caching,
     );
-    if !is_remora
+    if kind == ProviderKind::ChatGpt {
+        let Some(oauth) = saved_creds.get_oauth("chatgpt").cloned() else {
+            anyhow::bail!(
+                "ChatGPT account is not signed in yet. Run `/login chatgpt` (native OAuth — no Codex CLI required)."
+            );
+        };
+        if next_cfg.api_key.is_empty() {
+            next_cfg.api_key = oauth.access_token.clone();
+        }
+        next_cfg.oauth = Some(oauth);
+    } else if !is_remora
         && next_cfg.api_key.is_empty()
         && let Some(saved) = saved_creds.get(kind.as_str())
     {
         next_cfg.api_key = saved.to_string();
     }
 
+    if !is_remora
+        && matches!(
+            kind,
+            ProviderKind::OpenAi | ProviderKind::Anthropic | ProviderKind::Gemini
+        )
+        && next_cfg.api_key.trim().is_empty()
+    {
+        anyhow::bail!(
+            "No API key configured for `{}`. Kept current model `{}` — run `/login {}` to save a key.",
+            kind.as_str(),
+            nat.provider_cfg.model,
+            kind.as_str()
+        );
+    }
+
+    if kind == ProviderKind::Ollama && !ollama_is_reachable(Some(&next_cfg.base_url)).await {
+        if command_exists("ollama") {
+            anyhow::bail!(
+                "Ollama is installed but not running at `{}`.\n\
+                 Start it with `ollama serve` (and `ollama pull {}`), or run `/login` to use ChatGPT (OAuth) or an API key.",
+                next_cfg.base_url,
+                next_cfg.model
+            );
+        }
+        anyhow::bail!(
+            "Ollama is not installed.\n\
+             Install from https://ollama.com/download (Linux: `curl -fsSL https://ollama.com/install.sh | sh`), \
+             or run `/login` to use ChatGPT (OAuth) or an API key."
+        );
+    }
+
     nat.provider_cfg = next_cfg;
-    let next_provider = create_provider(nat.provider_cfg.clone());
+    let refresh_paths = paths.clone();
+    let oauth_hook: rustcode_providers::chatgpt::TokenRefreshHook = Arc::new(move |tok| {
+        let _ = save_oauth_token(&refresh_paths, "chatgpt", tok.clone());
+    });
+    let next_provider = create_provider_with_oauth_hook(nat.provider_cfg.clone(), Some(oauth_hook));
     *nat.shared_provider
         .write()
         .unwrap_or_else(|e| e.into_inner()) = Arc::clone(&next_provider);
     let mut ag = nat.agent.lock().await;
     ag.set_provider(next_provider);
-    Ok(format!(
+    let base_msg = format!(
         "Switched model to `{}` ({}).",
         nat.provider_cfg.model,
         native_provider_badge(&nat.provider_cfg)
-    ))
+    );
+    Ok(match remora_install_note {
+        Some(note) => format!("{base_msg}\n{note}"),
+        None => base_msg,
+    })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -636,15 +725,25 @@ fn spawn_external_turn(
 fn start_in_tui_auth(
     active_auth: &mut Option<(mpsc::UnboundedSender<String>, oneshot::Sender<()>)>,
     backend: &str,
+    paths: &AppPaths,
     updates: &mpsc::UnboundedSender<UiUpdate>,
     actions: &mpsc::UnboundedSender<UiAction>,
 ) {
+    if backend.trim().eq_ignore_ascii_case("chatgpt") {
+        start_native_chatgpt_auth(active_auth, paths.clone(), updates, actions);
+        return;
+    }
+
     let Some((cmd, args)) = auth_command_for(backend) else {
         let _ = updates.send(UiUpdate::Error(format!(
             "Unsupported sign-in target `{backend}`."
         )));
         return;
     };
+    if !command_exists(cmd) {
+        let _ = updates.send(UiUpdate::Notice(missing_cli_install_hint(backend)));
+        return;
+    }
     if let Some((_, prev_cancel)) = active_auth.take() {
         let _ = prev_cancel.send(());
     }
@@ -776,6 +875,159 @@ fn start_in_tui_auth(
                 });
             }
         }
+    });
+}
+
+fn start_native_chatgpt_auth(
+    active_auth: &mut Option<(mpsc::UnboundedSender<String>, oneshot::Sender<()>)>,
+    paths: AppPaths,
+    updates: &mpsc::UnboundedSender<UiUpdate>,
+    actions: &mpsc::UnboundedSender<UiAction>,
+) {
+    use rustcode_providers::chatgpt::{
+        CHATGPT_CALLBACK_PORT, PkceChallenge, build_authorize_url, exchange_authorization_code,
+        extract_code_from_callback,
+    };
+
+    if let Some((_, prev_cancel)) = active_auth.take() {
+        let _ = prev_cancel.send(());
+    }
+
+    let pkce = match PkceChallenge::generate() {
+        Ok(p) => p,
+        Err(err) => {
+            let _ = updates.send(UiUpdate::Error(format!(
+                "Failed to initialize ChatGPT OAuth: {err:#}"
+            )));
+            return;
+        }
+    };
+    let auth_url = build_authorize_url(&pkce);
+
+    let _ = updates.send(UiUpdate::AuthStarted {
+        backend: "chatgpt".to_string(),
+        command: "ChatGPT OAuth (PKCE — no Codex CLI required)".to_string(),
+    });
+    let _ = updates.send(UiUpdate::AuthOutput(format!("Open in browser: {auth_url}")));
+
+    match open_url_in_browser(&auth_url) {
+        Ok(tool) => {
+            let _ = updates.send(UiUpdate::AuthStatus(format!(
+                "✓ 브라우저로 열었습니다 ({tool}) · 완료되면 자동 연결됩니다"
+            )));
+        }
+        Err(_) => {
+            if let Ok(tool) = copy_to_clipboard(&auth_url) {
+                let _ = updates.send(UiUpdate::AuthStatus(format!(
+                    "✓ URL 클립보드 복사됨 ({tool}) · 브라우저에 붙여넣으세요 (Ctrl+O 열기)"
+                )));
+            }
+        }
+    }
+
+    let (stdin_tx, mut stdin_rx) = mpsc::unbounded_channel::<String>();
+    let (cancel_tx, mut cancel_rx) = oneshot::channel::<()>();
+    *active_auth = Some((stdin_tx, cancel_tx));
+
+    let upd = updates.clone();
+    let act = actions.clone();
+
+    tokio::spawn(async move {
+        let (cb_tx, mut cb_rx) = oneshot::channel::<String>();
+        let listener_handle = match tokio::net::TcpListener::bind((
+            "127.0.0.1",
+            CHATGPT_CALLBACK_PORT,
+        ))
+        .await
+        {
+            Ok(listener) => {
+                let _ = upd.send(UiUpdate::AuthOutput(format!(
+                    "Listening for callback on http://localhost:{CHATGPT_CALLBACK_PORT}/auth/callback"
+                )));
+                let _ = upd.send(UiUpdate::AuthOutput(
+                    "Or paste the redirected callback URL / code below and press Enter (WSL/SSH fallback)."
+                        .to_string(),
+                ));
+                Some(tokio::spawn(async move {
+                    let mut tx = Some(cb_tx);
+                    while let Ok((mut stream, _)) = listener.accept().await {
+                        let mut buf = [0u8; 4096];
+                        let n = tokio::io::AsyncReadExt::read(&mut stream, &mut buf)
+                            .await
+                            .unwrap_or(0);
+                        let req = String::from_utf8_lossy(&buf[..n]);
+                        let target = req
+                            .lines()
+                            .next()
+                            .and_then(|l| l.split_whitespace().nth(1))
+                            .unwrap_or("");
+                        if target.starts_with("/auth/callback") {
+                            let html = "<!doctype html><html><body style=\"font-family:sans-serif;padding:2rem\"><h2>Signed in to Manta!</h2><p>You can close this tab and return to your terminal.</p></body></html>";
+                            let resp = format!(
+                                "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                                html.len(),
+                                html
+                            );
+                            let _ = stream.write_all(resp.as_bytes()).await;
+                            let _ = stream.shutdown().await;
+                            if let Some(sender) = tx.take() {
+                                let _ = sender.send(target.to_string());
+                            }
+                            break;
+                        }
+                        let _ = stream
+                            .write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                            .await;
+                    }
+                }))
+            }
+            Err(err) => {
+                let _ = upd.send(UiUpdate::AuthOutput(format!(
+                    "Port {CHATGPT_CALLBACK_PORT} unavailable ({err}). After signing in, paste the redirected URL or code below and press Enter."
+                )));
+                drop(cb_tx);
+                None
+            }
+        };
+
+        let raw_callback = tokio::select! {
+            _ = &mut cancel_rx => {
+                if let Some(h) = listener_handle {
+                    h.abort();
+                }
+                return;
+            }
+            Ok(cb) = &mut cb_rx => cb,
+            Some(pasted) = stdin_rx.recv() => pasted,
+        };
+        if let Some(h) = listener_handle {
+            h.abort();
+        }
+
+        let _ = upd.send(UiUpdate::AuthOutput(
+            "Exchanging authorization code for ChatGPT session token...".to_string(),
+        ));
+        let outcome = match extract_code_from_callback(&raw_callback, Some(&pkce.state)) {
+            Ok(code) => match exchange_authorization_code(&code, &pkce.verifier).await {
+                Ok(token) => match save_oauth_token(&paths, "chatgpt", token) {
+                    Ok(()) => (
+                        true,
+                        "Signed in with ChatGPT OAuth (saved locally with 0600 permissions)."
+                            .to_string(),
+                    ),
+                    Err(err) => (false, format!("Failed to save ChatGPT OAuth token: {err:#}")),
+                },
+                Err(err) => (false, format!("ChatGPT token exchange failed: {err:#}")),
+            },
+            Err(err) => (false, format!("Invalid OAuth callback: {err:#}")),
+        };
+
+        let _ = upd.send(UiUpdate::AuthClosed);
+        let _ = act.send(UiAction::AuthFinished {
+            backend: "chatgpt".to_string(),
+            success: outcome.0,
+            message: outcome.1,
+        });
     });
 }
 

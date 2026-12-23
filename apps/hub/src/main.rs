@@ -72,7 +72,7 @@ fn build_optional_provider(cli: &Cli) -> Option<Arc<dyn LlmProvider>> {
             .or_else(|_| std::env::var("GOOGLE_API_KEY"))
             .unwrap_or_default(),
         ProviderKind::OpenAi => std::env::var("OPENAI_API_KEY").unwrap_or_default(),
-        ProviderKind::Ollama => String::new(),
+        ProviderKind::ChatGpt | ProviderKind::Ollama => String::new(),
     });
 
     let mut cfg = ProviderConfig::new(kind, api_key);
@@ -81,6 +81,7 @@ fn build_optional_provider(cli: &Cli) -> Option<Arc<dyn LlmProvider>> {
     } else {
         let env_url = match kind {
             ProviderKind::OpenAi => std::env::var("OPENAI_BASE_URL").ok(),
+            ProviderKind::ChatGpt => None,
             ProviderKind::Anthropic => std::env::var("ANTHROPIC_BASE_URL").ok(),
             ProviderKind::Gemini => std::env::var("GEMINI_BASE_URL").ok(),
             ProviderKind::Ollama => std::env::var("OLLAMA_BASE_URL").ok(),

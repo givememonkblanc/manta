@@ -81,6 +81,7 @@ pub async fn run_repl(mut runtime: AppRuntime) -> Result<()> {
                             shared_provider: &runtime.shared_provider,
                             session_store: runtime.session_store.as_ref(),
                             workspace_str: &runtime.workspace_str,
+                            paths: &runtime.paths,
                             active_rules: &runtime.active_rules,
                             custom_commands: &runtime.custom_commands,
                             skills: &runtime.skills,
@@ -122,7 +123,7 @@ pub async fn run_repl(mut runtime: AppRuntime) -> Result<()> {
                         }
                         CommandOutcome::OpenLoginPicker => {
                             println!(
-                                "Sign in with: `/login codex` (OpenAI), `/login agy` (Google), `/login openai`, `/login anthropic`, `/login gemini`."
+                                "Sign in with: `/login chatgpt` (ChatGPT OAuth — no CLI needed), `/login openai`, `/login anthropic`, `/login gemini`, `/login codex`, `/login agy`."
                             );
                         }
                         CommandOutcome::OpenRemoraConsole { open_browser } => {
@@ -137,8 +138,29 @@ pub async fn run_repl(mut runtime: AppRuntime) -> Result<()> {
                             }
                         }
                         CommandOutcome::StartAuth(backend) => {
-                            if let Some((cmd, args)) = auth_command_for(&backend) {
-                                let _ = std::process::Command::new(cmd).args(&args).status();
+                            if backend.eq_ignore_ascii_case("chatgpt") {
+                                if let Ok(pkce) = rustcode_providers::chatgpt::PkceChallenge::generate() {
+                                    let url = rustcode_providers::chatgpt::build_authorize_url(&pkce);
+                                    println!("Open this URL to sign in with ChatGPT:\n{url}");
+                                    if let Ok(line) = rl.readline("Paste callback URL or code: ") {
+                                        match rustcode_providers::chatgpt::extract_code_from_callback(&line, Some(&pkce.state)) {
+                                            Ok(code) => match rustcode_providers::chatgpt::exchange_authorization_code(&code, &pkce.verifier).await {
+                                                Ok(tok) => match rustcode_storage::save_oauth_token(&runtime.paths, "chatgpt", tok) {
+                                                    Ok(()) => println!("Signed in with ChatGPT OAuth (saved with 0600). Switch with `/provider chatgpt`."),
+                                                    Err(e) => eprintln!("{} {e:#}", "error:".red().bold()),
+                                                },
+                                                Err(e) => eprintln!("{} {e:#}", "error:".red().bold()),
+                                            },
+                                            Err(e) => eprintln!("{} {e:#}", "error:".red().bold()),
+                                        }
+                                    }
+                                }
+                            } else if let Some((cmd, args)) = auth_command_for(&backend) {
+                                if crate::runtime::model_picker::command_exists(cmd) {
+                                    let _ = std::process::Command::new(cmd).args(&args).status();
+                                } else {
+                                    println!("{}", crate::runtime::model_picker::missing_cli_install_hint(&backend));
+                                }
                             }
                         }
                         CommandOutcome::PromptApiKey(provider) => {

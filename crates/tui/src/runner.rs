@@ -35,6 +35,7 @@ pub enum UiAction {
     ToggleSessionPickerScope(bool),
     ResumeSession(String),
     ModelPickerSelect(ModelPickerAction),
+    AlwaysAllowTool(String),
     SaveApiKey { provider: String, api_key: String },
     AuthInput(String),
     AuthOpenUrl(String),
