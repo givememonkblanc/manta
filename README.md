@@ -28,9 +28,9 @@
 ---
 
 <p align="center">
-  <img src="docs/manta-demo.gif" alt="Manta live coding agent session with Remora failover and verified traces" width="100%">
+  <img src="docs/manta-demo.gif" alt="Manta pure-Rust ratatui TUI demo: 1-click Remora link, unified /model picker, parallel run_graph tools, --verify tests, Plan/Build toggle, and Ctrl+R sessions" width="100%">
   <br>
-  <sub>Manta Core executing through local Remora failover with deterministic traces and verifiable checkpoints. (<a href="https://github.com/givememonkblanc/manta/releases/tag/v0.1.0">Full HD narrated demo in Releases</a>)</sub>
+  <sub>Authentic Manta <code>ratatui</code> TUI: 1-click Remora link, unified <code>/model</code> picker, parallel <code>run_graph</code> tool runs, <code>--verify</code> test gate, <code>Tab</code> Plan/Build mode, and <code>Ctrl+R</code> sessions. (<a href="https://github.com/givememonkblanc/manta/releases/download/v0.1.0/manta-tui-demo-16x9.mp4">Full HD 16:9 MP4</a>)</sub>
 </p>
 
 ---
