@@ -18,7 +18,7 @@
 
 <p align="center">
   <a href="#install-10-seconds">Install</a> ·
-  <a href="#quick-start">Quick Start</a> ·
+  <a href="#getting-started-choose-your-setup">Getting Started</a> ·
   <a href="#how-manta-compares">Compare</a> ·
   <a href="#native-tool-graphs-run_graph--crash-recovery">run_graph DAG</a> ·
   <a href="https://github.com/givememonkblanc/remora">Remora Gateway</a> ·
@@ -74,30 +74,53 @@ install -m 755 target/release/rustcode ~/.local/bin/manta
 
 ---
 
-## Quick Start
+## Getting Started (Choose Your Setup)
+
+Pick whichever path matches what you already have — takes under 30 seconds:
+
+### Path A — Recommended: Manta + Remora (43–50% cheaper API bills)
 
 ```sh
-# 1. Launch full-screen TUI (auto-starts local Remora & prints 1-click console link)
+# 1. Install Manta + Remora
+curl -fsSL https://raw.githubusercontent.com/givememonkblanc/manta/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/givememonkblanc/remora/main/install.sh | sh
+
+# 2. Launch Manta inside any project folder
+cd your-project
+manta
+```
+
+On first launch, Manta automatically starts local Remora and shows a **one-click browser link** (`http://127.0.0.1:8343/console/t/...`). Open it (or type `/remora open`), paste an API key (**OpenAI, Gemini, Anthropic, DeepSeek, OpenRouter**, or add **Ollama**), and start coding immediately on `remora-gate`.
+
+### Path B — No API Keys Needed (Use Your Existing Codex or AGY Account)
+
+```sh
+manta
+# Inside Manta: type `/model` -> choose OpenAI Codex or Google AGY
+# (If sign-in is required, press Ctrl+O to open the OAuth URL or Ctrl+Y to copy it cleanly)
+```
+
+### Path C — Direct API Key or 100% Local Ollama
+
+```sh
+# Direct API
+export OPENAI_API_KEY="sk-..."      # or ANTHROPIC_API_KEY / GEMINI_API_KEY
 manta
 
-# Inside Manta:
-#   /remora        -> Issue 60s one-click console link & copy to clipboard
-#   /remora open   -> Open Remora console in browser to paste API keys (0600 local files)
-#   /model         -> Switch live across remora-gate, Codex, AGY, OpenAI, Anthropic, Gemini, Ollama
-#   /resume        -> Fuzzy-pick or resume any saved session for this workspace
-
-# 2. Or use a specific backend directly
-manta --backend native --provider openai --model gpt-5.4
-manta --backend codex       # Official `codex app-server`
-manta --backend agy         # Official `agy acp`
-
-# 3. Verified one-shot repair loop (exits 0 only when tests actually pass)
-manta --auto -p "Fix the failing parser tests" --verify "cargo test -p rustcode-core --lib"
-
-# 4. Read-only planning mode or lightweight line REPL
-manta --plan
-manta --repl
+# 100% Local Ollama (zero cloud calls)
+manta --provider ollama --model qwen3-coder
 ```
+
+### First 5 Things to Try Inside Manta
+
+1. **Ask it to inspect or fix a real bug** — watch `run_graph` read multiple files in parallel.
+2. **Press `Tab`** to toggle between `BUILD` (can edit/run) and `PLAN` (safe read-only).
+3. **Run `/undo`** if you don't like an edit — Manta restores modified files from atomic checkpoints.
+4. **Run `/model`** anytime to switch models mid-session without losing context.
+5. **Run a verified one-shot fix** from your shell (exits `0` only when your tests actually pass):
+   ```sh
+   manta --auto -p "Fix the failing parser tests" --verify "cargo test -p rustcode-core --lib"
+   ```
 
 ---
 
