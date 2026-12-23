@@ -6,8 +6,9 @@ pub mod runner;
 pub mod widgets;
 
 pub use app::{
-    ChatEntry, PendingApproval, PendingQuestion, SessionPicker, SessionPickerItem, ToolRunStatus,
-    TuiApp, TuiApprovalHandler, TuiMeta, TuiPrompter,
+    ApiKeyPrompt, AuthModal, ChatEntry, ModelPicker, ModelPickerAction, ModelPickerItem,
+    PendingApproval, PendingQuestion, SessionPicker, SessionPickerItem, ToolRunStatus, TuiApp,
+    TuiApprovalHandler, TuiMeta, TuiPrompter, extract_first_url,
 };
 pub use input::{CompletionItem, InputBuffer, compute_completions, scan_workspace_files};
 pub use runner::{UiAction, UiUpdate, run_tui};
@@ -27,7 +28,7 @@ mod tests {
             provider: "anthropic".into(),
             model: "claude-sonnet-4".into(),
             session_id: "a1b2c3d4".into(),
-            workspace: "/home/dohyeon/project/rustcode".into(),
+            workspace: "/workspace".into(),
             git_branch: Some("main".into()),
             mode: AgentMode::Build,
             auto_approve: false,
@@ -38,7 +39,13 @@ mod tests {
         app.custom_commands = vec!["review".into()];
         app.estimated_cost_usd = Some(0.0123);
 
-        // Verify custom command completion works
+        // Verify custom command completion works and `/` lists all commands without blocking Enter
+        app.input.insert_str("/");
+        app.refresh_completions();
+        assert!(app.completions.len() >= 18);
+        assert!(app.completions.iter().all(|c| !c.insert.ends_with(' ')));
+        app.input.clear();
+
         app.input.insert_str("/rev");
         app.refresh_completions();
         assert_eq!(app.completions.len(), 1);
@@ -60,6 +67,7 @@ mod tests {
                 tool_name: "read_file".into(),
                 output: "[workspace]\nmembers = [...]".into(),
                 is_error: false,
+                exit_code: None,
                 images: vec![],
             },
         });
@@ -103,8 +111,12 @@ mod tests {
                 title: "Previous refactor".into(),
                 message_count: 12,
                 is_current: true,
+                updated_at_epoch_secs: 0,
+                workspace: "/workspace".into(),
             }],
             selected: 0,
+            filter: String::new(),
+            all_workspaces: false,
         });
         terminal.draw(|f| widgets::draw(f, &app)).unwrap();
         let picker_screen: String = terminal
@@ -116,6 +128,132 @@ mod tests {
             .collect();
         assert!(picker_screen.contains("Sessions"));
         assert!(picker_screen.contains("Previous refactor"));
+
+        // Verify Model Picker overlay renders cleanly
+        app.session_picker = None;
+        app.model_picker = Some(ModelPicker {
+            items: vec![ModelPickerItem {
+                id: "gpt-4.1".into(),
+                group: "OpenAI API".into(),
+                detail: "1000k ctx".into(),
+                is_current: true,
+                action: ModelPickerAction::SelectNative {
+                    provider: "openai".into(),
+                    model: "gpt-4.1".into(),
+                },
+            }],
+            selected: 0,
+            filter: String::new(),
+            active_tab: 0,
+        });
+        terminal.draw(|f| widgets::draw(f, &app)).unwrap();
+        let model_screen: String = terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|c| c.symbol())
+            .collect();
+        assert!(model_screen.contains("Models"));
+        assert!(model_screen.contains("gpt-4.1"));
+
+        // Verify in-TUI Auth Modal renders cleanly
+        app.model_picker = None;
+        app.auth_modal = Some(AuthModal {
+            backend: "agy".into(),
+            command: "agy login".into(),
+            lines: vec!["Open https://accounts.google.com/o/oauth2".into()],
+            input: String::new(),
+            detected_url: Some("https://accounts.google.com/o/oauth2".into()),
+            status_hint: None,
+        });
+        terminal.draw(|f| widgets::draw(f, &app)).unwrap();
+        let auth_screen: String = terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|c| c.symbol())
+            .collect();
+        assert!(auth_screen.contains("Sign in"));
+        assert!(auth_screen.contains("accounts.google.com"));
+        assert!(auth_screen.contains("Ctrl+O"));
+        assert!(auth_screen.contains("Ctrl+Y"));
+
+        // Long OAuth URL must be extracted intact and collapsed in the modal so box borders never corrupt it.
+        let long_oauth = "https://accounts.google.com/o/oauth2/v2/auth?client_id=884354919052-36trc1jjb3tguiac32ov6cod2.apps.googleusercontent.com&response_type=code&scope=openid";
+        assert_eq!(
+            extract_first_url(&format!("Please open ({long_oauth}).")).as_deref(),
+            Some(long_oauth)
+        );
+        app.auth_modal = Some(AuthModal {
+            backend: "agy".into(),
+            command: "agy login".into(),
+            lines: vec![format!("Open {long_oauth}")],
+            input: String::new(),
+            detected_url: Some(long_oauth.into()),
+            status_hint: Some("✓ URL 클립보드 자동 복사됨".into()),
+        });
+        terminal.draw(|f| widgets::draw(f, &app)).unwrap();
+        let long_screen: String = terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|c| c.symbol())
+            .collect();
+        assert!(long_screen.contains("accounts.google.com OAuth URL"));
+        assert!(!long_screen.contains("response_type=code"));
+
+        // Verify drag selection extracts text cleanly (including Korean wide chars) without sidebar bleed
+        app.auth_modal = None;
+        app.input.clear();
+        app.completions.clear();
+        app.push_user_message("한글 드래그 복사 테스트".into());
+        terminal.draw(|f| widgets::draw(f, &app)).unwrap();
+        let buf = terminal.backend().buffer();
+        let target_row = (0..36u16)
+            .find(|&y| {
+                let row = widgets::extract_selection_text(
+                    buf,
+                    &app,
+                    &app::TextSelection {
+                        start: (0, y),
+                        end: (80, y),
+                        dragging: false,
+                    },
+                );
+                row.contains("한글 드래그 복사 테스트")
+            })
+            .expect("korean message rendered");
+        let sel = app::TextSelection {
+            start: (0, target_row),
+            end: (119, target_row),
+            dragging: false,
+        };
+        let extracted = widgets::extract_selection_text(buf, &app, &sel);
+        assert!(extracted.contains("한글 드래그 복사 테스트"));
+        assert!(!extracted.contains("Session"));
+
+        // Verify chat block selection mode (highlight, per-entry expand, code block extraction)
+        app.entries.push(ChatEntry::Assistant(
+            "Here is code:\n```rust\nfn main() {}\n```".into(),
+        ));
+        let last_idx = app.entries.len() - 1;
+        app.selected_entry = Some(last_idx);
+        terminal.draw(|f| widgets::draw(f, &app)).unwrap();
+        let sel_screen: String = terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|c| c.symbol())
+            .collect();
+        assert!(sel_screen.contains("SELECT"));
+        assert!(sel_screen.contains("▌"));
+        let (code, cnt) = app.entry_code_blocks_text(last_idx).unwrap();
+        assert_eq!(cnt, 1);
+        assert_eq!(code, "fn main() {}");
     }
 
     #[tokio::test]

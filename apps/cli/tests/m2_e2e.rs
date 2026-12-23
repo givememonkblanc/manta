@@ -151,7 +151,7 @@ action = "deny"
     // Deny rule blocked `echo danger` even though auto_approve=true and `echo *` was allowed
     let mut saw_denied = false;
     while let Ok(ev) = rx.try_recv() {
-        if let AgentEvent::ToolCallRejected { call, reason } = ev
+        if let AgentEvent::ToolCallRejected { call, reason, .. } = ev
             && call.name == "run_command"
             && reason.contains("permission policy")
         {

@@ -1,0 +1,256 @@
+{
+  "date": "2026-12-20",
+  "profile": "linux-debug",
+  "binary_sha256": "d819fc245c3ad74346796355407429ca0513ae49aead9ddada411fb2e09a55a6",
+  "hub_sha256": "751b007e656bf895438c4987995881e80e624462252e00bb6772927ba3bcb278",
+  "workspace_tests_passed": 80,
+  "reef_tests_passed": 29,
+  "compaction": {
+    "identical_trials_per_case": 3,
+    "cases": [
+      {
+        "padding_bytes_per_note": 16,
+        "summary_calls": 0,
+        "saved_cp_after_each_turn": [
+          1,
+          1,
+          1,
+          1
+        ],
+        "unknown_checkpoint": false,
+        "completed": [
+          "gate",
+          "tail"
+        ],
+        "cli_exit": 0,
+        "tail_evidence": true
+      },
+      {
+        "padding_bytes_per_note": 250000,
+        "summary_calls": 1,
+        "saved_cp_after_each_turn": [
+          1,
+          1,
+          1,
+          0
+        ],
+        "unknown_checkpoint": false,
+        "completed": [
+          "gate",
+          "tail"
+        ],
+        "cli_exit": 0,
+        "tail_evidence": true
+      }
+    ]
+  },
+  "guardrails": {
+    "allow": "turn_finished",
+    "reject": "incomplete",
+    "changed": "incomplete",
+    "cancel": "incomplete",
+    "ask-auto": "incomplete",
+    "timeout": "unknown_effect",
+    "artifact": "turn_finished",
+    "changed-artifact": "incomplete",
+    "tools": "incomplete",
+    "verification": "incomplete",
+    "deadline": "incomplete",
+    "tokens": "incomplete",
+    "retry": "incomplete",
+    "child": "incomplete"
+  },
+  "hub_virtual_node": [
+    "deny and reject duplicate decision PASS",
+    "allow and reject duplicate decision PASS"
+  ],
+  "configured_model_resume": {
+    "trials": 1,
+    "model": "DeepSeek-V4-Flash-Vision-Exp",
+    "resumed_nodes": [
+      "gate",
+      "final"
+    ],
+    "completed_branch_repeated": false
+  },
+  "verification": [
+    {
+      "case": "unchecked-control",
+      "cli_exit": 0,
+      "checks": 0,
+      "file_correct": false,
+      "model_saw_failure": false,
+      "accepted": true
+    },
+    {
+      "case": "repair",
+      "cli_exit": 0,
+      "checks": 2,
+      "file_correct": true,
+      "model_saw_failure": true,
+      "accepted": true
+    },
+    {
+      "case": "already-valid",
+      "cli_exit": 0,
+      "checks": 1,
+      "file_correct": true,
+      "model_saw_failure": false,
+      "accepted": true
+    },
+    {
+      "case": "exhausted",
+      "cli_exit": 1,
+      "checks": 3,
+      "file_correct": false,
+      "model_saw_failure": true,
+      "accepted": true
+    },
+    {
+      "case": "no-repair",
+      "cli_exit": 1,
+      "checks": 1,
+      "file_correct": false,
+      "model_saw_failure": true,
+      "accepted": true
+    },
+    {
+      "case": "diagnostic",
+      "cli_exit": 1,
+      "checks": 1,
+      "file_correct": false,
+      "model_saw_failure": true,
+      "accepted": true
+    },
+    {
+      "case": "shell-repair",
+      "cli_exit": 0,
+      "checks": 2,
+      "file_correct": true,
+      "model_saw_failure": true,
+      "accepted": true
+    },
+    {
+      "case": "step-limit-pass",
+      "cli_exit": 0,
+      "checks": 1,
+      "file_correct": true,
+      "model_saw_failure": false,
+      "accepted": true
+    },
+    {
+      "case": "step-limit-fail",
+      "cli_exit": 1,
+      "checks": 1,
+      "file_correct": false,
+      "model_saw_failure": false,
+      "accepted": true
+    },
+    {
+      "case": "deny",
+      "cli_exit": 1,
+      "checks": 0,
+      "file_correct": false,
+      "model_saw_failure": false,
+      "accepted": true
+    },
+    {
+      "case": "plan",
+      "cli_exit": 2,
+      "checks": 0,
+      "file_correct": false,
+      "model_saw_failure": false,
+      "accepted": true
+    }
+  ],
+  "commit_recovery": [
+    {
+      "case": "committed",
+      "first_exit": -9,
+      "resume_exit": 0,
+      "applications": 1,
+      "verified": true,
+      "next_step": true,
+      "accepted": true
+    },
+    {
+      "case": "missing",
+      "first_exit": -9,
+      "resume_exit": 0,
+      "applications": 1,
+      "verified": false,
+      "next_step": false,
+      "accepted": true
+    },
+    {
+      "case": "wrong-token",
+      "first_exit": -9,
+      "resume_exit": 0,
+      "applications": 1,
+      "verified": false,
+      "next_step": false,
+      "accepted": true
+    }
+  ],
+  "latency": {
+    "fixture": "loopback",
+    "critical_path_delay_ms": 80.0,
+    "rounds": 20,
+    "1": {
+      "p50_ms": 610.625,
+      "p95_ms": 764.62,
+      "peak": 1,
+      "wrong_or_duplicate": 0,
+      "samples_ms": [
+        418.77,
+        421.59,
+        435.39,
+        442.54,
+        540.6,
+        555.46,
+        566.6,
+        575.63,
+        598.06,
+        600.22,
+        621.03,
+        621.39,
+        625.63,
+        632.09,
+        633.17,
+        656.71,
+        657.48,
+        660.17,
+        764.62,
+        776.33
+      ]
+    },
+    "3": {
+      "p50_ms": 393.99,
+      "p95_ms": 602.62,
+      "peak": 3,
+      "wrong_or_duplicate": 0,
+      "samples_ms": [
+        319.56,
+        334.68,
+        342.47,
+        365.12,
+        365.14,
+        367.3,
+        376.85,
+        377.13,
+        386.9,
+        390.52,
+        397.46,
+        403.16,
+        422.1,
+        455.14,
+        466.49,
+        469.3,
+        471.45,
+        521.07,
+        602.62,
+        667.87
+      ]
+    }
+  }
+}

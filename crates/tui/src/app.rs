@@ -1,4 +1,5 @@
-use std::collections::VecDeque;
+use std::cell::{Cell, RefCell};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::time::Instant;
 
 use async_trait::async_trait;
@@ -42,12 +43,158 @@ pub struct SessionPickerItem {
     pub title: String,
     pub message_count: usize,
     pub is_current: bool,
+    pub updated_at_epoch_secs: u64,
+    pub workspace: String,
 }
 
 #[derive(Debug, Clone)]
 pub struct SessionPicker {
     pub items: Vec<SessionPickerItem>,
     pub selected: usize,
+    pub filter: String,
+    pub all_workspaces: bool,
+}
+
+impl SessionPicker {
+    pub fn filtered_indices(&self) -> Vec<usize> {
+        let q = self.filter.trim().to_ascii_lowercase();
+        if q.is_empty() {
+            return (0..self.items.len()).collect();
+        }
+        self.items
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| {
+                s.id.to_ascii_lowercase().contains(&q)
+                    || s.title.to_ascii_lowercase().contains(&q)
+                    || s.workspace.to_ascii_lowercase().contains(&q)
+            })
+            .map(|(i, _)| i)
+            .collect()
+    }
+
+    pub fn selected_item(&self) -> Option<&SessionPickerItem> {
+        let indices = self.filtered_indices();
+        let idx = *indices.get(self.selected)?;
+        self.items.get(idx)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ModelPickerAction {
+    SelectNative { provider: String, model: String },
+    SelectBackend { backend: String, model: String },
+    LoginBackend { backend: String },
+    SetApiKey { provider: String },
+}
+
+#[derive(Debug, Clone)]
+pub struct ModelPickerItem {
+    pub id: String,
+    pub group: String,
+    pub detail: String,
+    pub is_current: bool,
+    pub action: ModelPickerAction,
+}
+
+#[derive(Debug, Clone)]
+pub struct ModelPicker {
+    pub items: Vec<ModelPickerItem>,
+    pub selected: usize,
+    pub filter: String,
+    pub active_tab: usize,
+}
+
+impl ModelPicker {
+    pub fn tabs(&self) -> Vec<String> {
+        let mut tabs = vec!["All".to_string()];
+        for item in &self.items {
+            if !tabs.iter().any(|t| t == &item.group) {
+                tabs.push(item.group.clone());
+            }
+        }
+        tabs
+    }
+
+    pub fn filtered_indices(&self) -> Vec<usize> {
+        let tabs = self.tabs();
+        let tab_group = (self.active_tab > 0)
+            .then(|| tabs.get(self.active_tab).map(String::as_str))
+            .flatten();
+        let q = self.filter.trim().to_ascii_lowercase();
+        self.items
+            .iter()
+            .enumerate()
+            .filter(|(_, item)| tab_group.is_none_or(|g| item.group == g))
+            .filter(|(_, item)| {
+                q.is_empty()
+                    || item.id.to_ascii_lowercase().contains(&q)
+                    || item.group.to_ascii_lowercase().contains(&q)
+                    || item.detail.to_ascii_lowercase().contains(&q)
+            })
+            .map(|(i, _)| i)
+            .collect()
+    }
+
+    pub fn selected_item(&self) -> Option<&ModelPickerItem> {
+        let indices = self.filtered_indices();
+        let idx = *indices.get(self.selected)?;
+        self.items.get(idx)
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct ApiKeyPrompt {
+    pub provider: String,
+    pub input: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct AuthModal {
+    pub backend: String,
+    pub command: String,
+    pub lines: Vec<String>,
+    pub input: String,
+    pub detected_url: Option<String>,
+    pub status_hint: Option<String>,
+}
+
+/// Extracts the first unbroken `http://` or `https://` URL from a text line,
+/// stripping common trailing punctuation.
+pub fn extract_first_url(text: &str) -> Option<String> {
+    let start = text.find("https://").or_else(|| text.find("http://"))?;
+    let tail = &text[start..];
+    let end = tail
+        .find(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '<' | '>'))
+        .unwrap_or(tail.len());
+    let cleaned = tail[..end].trim_end_matches([')', ']', ',', '.', ';']);
+    if cleaned.len() > "http://a".len() {
+        Some(cleaned.to_owned())
+    } else {
+        None
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TextSelection {
+    pub start: (u16, u16),
+    pub end: (u16, u16),
+    pub dragging: bool,
+}
+
+impl TextSelection {
+    /// Returns normalized `((start_col, start_row), (end_col, end_row))` in reading order.
+    pub fn normalized(&self) -> ((u16, u16), (u16, u16)) {
+        if (self.start.1, self.start.0) <= (self.end.1, self.end.0) {
+            (self.start, self.end)
+        } else {
+            (self.end, self.start)
+        }
+    }
+
+    pub fn is_non_empty(&self) -> bool {
+        self.start != self.end
+    }
 }
 
 pub struct PendingApproval {
@@ -204,8 +351,16 @@ pub struct TuiApp {
     pub spinner_tick: usize,
     /// Scroll offset counted upward from the bottom (0 = pinned to latest output).
     pub scroll_from_bottom: u16,
+    /// Last rendered maximum scroll offset (updated on draw so scrolling never overshoots).
+    pub max_scroll: Cell<u16>,
+    /// Cache of `(line_text, width) -> rendered row count`. Keyed by the exact
+    /// string the chat pane renders, so repeated draws avoid re-allocating a
+    /// `Buffer` per line. Cleared whenever chat entries change.
+    pub(crate) wrapped_count_cache: RefCell<HashMap<(String, u16), usize>>,
     pub show_sidebar: bool,
     pub expand_tools: bool,
+    pub selected_entry: Option<usize>,
+    pub expanded_entries: HashSet<usize>,
     pub total_usage: TokenUsage,
     pub estimated_cost_usd: Option<f64>,
     pub estimated_ctx_tokens: usize,
@@ -215,6 +370,11 @@ pub struct TuiApp {
     approval_queue: VecDeque<PendingApproval>,
     question_queue: VecDeque<PendingQuestion>,
     pub session_picker: Option<SessionPicker>,
+    pub model_picker: Option<ModelPicker>,
+    pub api_key_prompt: Option<ApiKeyPrompt>,
+    pub auth_modal: Option<AuthModal>,
+    pub selection: Option<TextSelection>,
+    pub copy_flash: Option<(String, Instant)>,
     pub should_quit: bool,
     streaming_assistant_idx: Option<usize>,
     active_tool_idx: Option<usize>,
@@ -237,8 +397,12 @@ impl TuiApp {
             is_busy: false,
             spinner_tick: 0,
             scroll_from_bottom: 0,
+            max_scroll: Cell::new(0),
+            wrapped_count_cache: RefCell::new(HashMap::new()),
             show_sidebar: true,
             expand_tools: false,
+            selected_entry: None,
+            expanded_entries: HashSet::new(),
             total_usage: TokenUsage::default(),
             estimated_cost_usd: None,
             estimated_ctx_tokens: 0,
@@ -248,6 +412,11 @@ impl TuiApp {
             approval_queue: VecDeque::new(),
             question_queue: VecDeque::new(),
             session_picker: None,
+            model_picker: None,
+            api_key_prompt: None,
+            auth_modal: None,
+            selection: None,
+            copy_flash: None,
             should_quit: false,
             streaming_assistant_idx: None,
             active_tool_idx: None,
@@ -256,6 +425,21 @@ impl TuiApp {
 
     pub fn spinner_char(&self) -> &'static str {
         SPINNER_FRAMES[self.spinner_tick % SPINNER_FRAMES.len()]
+    }
+
+    /// Clears the rendered-row-count cache whenever chat entries change.
+    fn invalidate_wrapped_cache(&self) {
+        self.wrapped_count_cache.borrow_mut().clear();
+    }
+
+    pub fn scroll_up(&mut self, lines: u16) {
+        let limit = self.max_scroll.get();
+        self.scroll_from_bottom = self.scroll_from_bottom.saturating_add(lines).min(limit);
+    }
+
+    pub fn scroll_down(&mut self, lines: u16) {
+        let limit = self.max_scroll.get();
+        self.scroll_from_bottom = self.scroll_from_bottom.min(limit).saturating_sub(lines);
     }
 
     pub fn context_percent(&self) -> u16 {
@@ -271,6 +455,7 @@ impl TuiApp {
         self.streaming_assistant_idx = None;
         self.active_tool_idx = None;
         self.scroll_from_bottom = 0;
+        self.invalidate_wrapped_cache();
     }
 
     /// Appends a mid-turn steering message without disrupting active streaming/tool indices.
@@ -278,20 +463,25 @@ impl TuiApp {
         self.entries
             .push(ChatEntry::User(format!("[steer] {text}")));
         self.scroll_from_bottom = 0;
+        self.invalidate_wrapped_cache();
     }
 
     pub fn push_notice(&mut self, text: impl Into<String>) {
         self.entries.push(ChatEntry::SystemNotice(text.into()));
         self.scroll_from_bottom = 0;
+        self.invalidate_wrapped_cache();
     }
 
     /// Rebuilds the chat viewport from the agent's canonical conversation history
     /// (used after `/resume`, `Ctrl+R`, `/undo`, `/redo`, and `/compact`).
     pub fn replace_entries_from_history(&mut self, messages: &[Message]) {
         self.entries.clear();
+        self.selected_entry = None;
+        self.expanded_entries.clear();
         self.streaming_assistant_idx = None;
         self.active_tool_idx = None;
         self.scroll_from_bottom = 0;
+        self.invalidate_wrapped_cache();
 
         for msg in messages {
             match msg.role {
@@ -344,8 +534,13 @@ impl TuiApp {
     }
 
     pub fn refresh_completions(&mut self) {
-        self.completions =
-            compute_completions(&self.input, &self.workspace_files, &self.custom_commands);
+        let is_external = matches!(self.meta.provider.as_str(), "codex-app" | "agy-acp");
+        self.completions = compute_completions(
+            &self.input,
+            &self.workspace_files,
+            &self.custom_commands,
+            is_external,
+        );
         if self.selected_completion >= self.completions.len() {
             self.selected_completion = 0;
         }
@@ -420,6 +615,43 @@ impl TuiApp {
             q.cancel();
         }
         self.session_picker = None;
+        self.model_picker = None;
+        self.api_key_prompt = None;
+        self.auth_modal = None;
+        self.selected_entry = None;
+    }
+
+    /// Returns copyable plain text for the given chat entry index.
+    pub fn entry_copy_text(&self, idx: usize) -> Option<String> {
+        match self.entries.get(idx)? {
+            ChatEntry::User(text) | ChatEntry::Assistant(text) | ChatEntry::SystemNotice(text) => {
+                Some(text.clone())
+            }
+            ChatEntry::ToolRun {
+                name,
+                summary,
+                output_lines,
+                ..
+            } => {
+                if output_lines.is_empty() {
+                    Some(format!("{name} {summary}").trim().to_string())
+                } else {
+                    Some(output_lines.join("\n"))
+                }
+            }
+        }
+    }
+
+    /// Extracts fenced markdown code blocks from the given chat entry (falling back to full text).
+    pub fn entry_code_blocks_text(&self, idx: usize) -> Option<(String, usize)> {
+        let full = self.entry_copy_text(idx)?;
+        let blocks = extract_fenced_code_blocks(&full);
+        if blocks.is_empty() {
+            Some((full, 0))
+        } else {
+            let count = blocks.len();
+            Some((blocks.join("\n\n"), count))
+        }
     }
 
     pub fn finalize_running_tools(&mut self) {
@@ -445,6 +677,8 @@ impl TuiApp {
     pub fn apply_agent_event(&mut self, event: AgentEvent) {
         match event {
             AgentEvent::TextDelta(chunk) => {
+                self.scroll_from_bottom = 0;
+                self.invalidate_wrapped_cache();
                 if let Some(idx) = self.streaming_assistant_idx {
                     if let Some(ChatEntry::Assistant(buf)) = self.entries.get_mut(idx) {
                         buf.push_str(&chunk);
@@ -459,6 +693,8 @@ impl TuiApp {
                 self.total_usage.add(&usage);
             }
             AgentEvent::ToolCallStarted { call, .. } => {
+                self.scroll_from_bottom = 0;
+                self.invalidate_wrapped_cache();
                 self.streaming_assistant_idx = None;
                 let summary = call.summary();
                 self.entries.push(ChatEntry::ToolRun {
@@ -473,6 +709,8 @@ impl TuiApp {
                 self.active_tool_idx = Some(self.entries.len() - 1);
             }
             AgentEvent::ToolOutputDelta { tool_name, chunk } => {
+                self.scroll_from_bottom = 0;
+                self.invalidate_wrapped_cache();
                 let target_idx = self
                     .active_tool_idx
                     .filter(|&idx| {
@@ -509,6 +747,7 @@ impl TuiApp {
                 }
             }
             AgentEvent::ToolCallFinished { result } => {
+                self.invalidate_wrapped_cache();
                 // Match strictly by `tool_call_id` so parallel read-only batches never overwrite each other.
                 let target_idx = self
                     .entries
@@ -564,7 +803,8 @@ impl TuiApp {
                     }
                 }
             }
-            AgentEvent::ToolCallRejected { call, reason } => {
+            AgentEvent::ToolCallRejected { call, reason, .. } => {
+                self.invalidate_wrapped_cache();
                 let summary = call.summary();
                 self.entries.push(ChatEntry::ToolRun {
                     tool_call_id: call.id,
@@ -579,16 +819,46 @@ impl TuiApp {
             AgentEvent::Cancelled => {
                 self.is_busy = false;
                 self.finalize_running_tools();
+                self.invalidate_wrapped_cache();
                 self.entries
                     .push(ChatEntry::SystemNotice("⊘ Turn cancelled.".to_string()));
             }
             AgentEvent::Status(msg) => {
+                self.invalidate_wrapped_cache();
                 self.entries.push(ChatEntry::SystemNotice(msg));
             }
+            AgentEvent::RunState { .. }
+            | AgentEvent::GraphNode { .. }
+            | AgentEvent::ModelRequest { .. }
+            | AgentEvent::RecoveryChecked { .. } => {}
             AgentEvent::TurnCompleted { .. } => {
                 self.is_busy = false;
                 self.finalize_running_tools();
             }
         }
     }
+}
+
+pub fn extract_fenced_code_blocks(markdown: &str) -> Vec<String> {
+    let mut blocks = Vec::new();
+    let mut in_fence = false;
+    let mut current = Vec::new();
+    for line in markdown.lines() {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("```") {
+            if in_fence {
+                blocks.push(current.join("\n"));
+                current.clear();
+                in_fence = false;
+            } else {
+                in_fence = true;
+            }
+        } else if in_fence {
+            current.push(line);
+        }
+    }
+    if in_fence && !current.is_empty() {
+        blocks.push(current.join("\n"));
+    }
+    blocks
 }

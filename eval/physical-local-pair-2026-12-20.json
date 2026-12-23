@@ -1,0 +1,294 @@
+{
+  "date": "2026-12-20",
+  "scope": "Direct local Manta core regression binaries on two physical hosts. No Hub dispatch or LLM calls.",
+  "command_arguments": [
+    "agent::tests::",
+    "--test-threads=1"
+  ],
+  "job_pass_criteria": "Process exited 0 and the suite reported 10 tests passed",
+  "provenance": "Timestamps and pass counts reported by the two HAPI peers. Paired elapsed is the union envelope of the two reported UTC intervals; clock offset was not independently measured.",
+  "hosts": {
+    "windows": "DESKTOP-1QR9FH4",
+    "ryzen": "ryzen395-01"
+  },
+  "bundle_sha256": {
+    "ryzen": "6e00273b578fdb5152e5a95107ee5fd94d1b78a17f7527eb497b36694ee12b8e",
+    "windows": "2554465e0e00d82a4389b899eabb606ec8e1a5df6edbc3697d09a785874734da"
+  },
+  "hub_pair_status": "Windows node launch rejected before execution by the peer tool's automatic approval review. No two-device Hub throughput measured.",
+  "warmup_notes": {
+    "windows": "10 tests passed; process exit code was not recorded for this unscored warmup.",
+    "ryzen": "One unscored warmup exited 0 and passed all 10 tests."
+  },
+  "rounds": {
+    "windows_single1": {
+      "role": "windows",
+      "phase": "single",
+      "round": 1,
+      "start_utc": "00:56:11.770Z",
+      "end_utc": "00:56:15.022Z",
+      "seconds": 3.252,
+      "passed": 24,
+      "attempted": 24,
+      "passed_per_second": 7.380073800738008
+    },
+    "windows_single2": {
+      "role": "windows",
+      "phase": "single",
+      "round": 2,
+      "start_utc": "00:56:15.027Z",
+      "end_utc": "00:56:18.268Z",
+      "seconds": 3.241,
+      "passed": 24,
+      "attempted": 24,
+      "passed_per_second": 7.405121875964208
+    },
+    "windows_single3": {
+      "role": "windows",
+      "phase": "single",
+      "round": 3,
+      "start_utc": "00:56:18.269Z",
+      "end_utc": "00:56:21.519Z",
+      "seconds": 3.25,
+      "passed": 24,
+      "attempted": 24,
+      "passed_per_second": 7.384615384615385
+    },
+    "windows_pair1": {
+      "role": "windows",
+      "phase": "pair",
+      "round": 1,
+      "start_utc": "00:58:30.050Z",
+      "end_utc": "00:58:31.674Z",
+      "seconds": 1.624,
+      "passed": 12,
+      "attempted": 12,
+      "passed_per_second": 7.389162561576354
+    },
+    "windows_pair2": {
+      "role": "windows",
+      "phase": "pair",
+      "round": 2,
+      "start_utc": "00:59:00.009Z",
+      "end_utc": "00:59:01.621Z",
+      "seconds": 1.612,
+      "passed": 12,
+      "attempted": 12,
+      "passed_per_second": 7.444168734491314
+    },
+    "windows_pair3": {
+      "role": "windows",
+      "phase": "pair",
+      "round": 3,
+      "start_utc": "00:59:30.000Z",
+      "end_utc": "00:59:31.622Z",
+      "seconds": 1.622,
+      "passed": 12,
+      "attempted": 12,
+      "passed_per_second": 7.398273736128236
+    },
+    "ryzen_single1": {
+      "role": "ryzen",
+      "phase": "single",
+      "round": 1,
+      "start_utc": "00:56:36.725Z",
+      "end_utc": "00:56:38.472Z",
+      "seconds": 1.747,
+      "passed": 24,
+      "attempted": 24,
+      "passed_per_second": 13.7378362907842
+    },
+    "ryzen_single2": {
+      "role": "ryzen",
+      "phase": "single",
+      "round": 2,
+      "start_utc": "00:56:38.473Z",
+      "end_utc": "00:56:40.225Z",
+      "seconds": 1.752,
+      "passed": 24,
+      "attempted": 24,
+      "passed_per_second": 13.698630136986301
+    },
+    "ryzen_single3": {
+      "role": "ryzen",
+      "phase": "single",
+      "round": 3,
+      "start_utc": "00:56:40.227Z",
+      "end_utc": "00:56:41.974Z",
+      "seconds": 1.747,
+      "passed": 24,
+      "attempted": 24,
+      "passed_per_second": 13.7378362907842
+    },
+    "ryzen_pair1": {
+      "role": "ryzen",
+      "phase": "pair",
+      "round": 1,
+      "start_utc": "00:58:30.002Z",
+      "end_utc": "00:58:30.872Z",
+      "seconds": 0.87,
+      "passed": 12,
+      "attempted": 12,
+      "passed_per_second": 13.793103448275863
+    },
+    "ryzen_pair2": {
+      "role": "ryzen",
+      "phase": "pair",
+      "round": 2,
+      "start_utc": "00:59:00.049Z",
+      "end_utc": "00:59:00.929Z",
+      "seconds": 0.88,
+      "passed": 12,
+      "attempted": 12,
+      "passed_per_second": 13.636363636363637
+    },
+    "ryzen_pair3": {
+      "role": "ryzen",
+      "phase": "pair",
+      "round": 3,
+      "start_utc": "00:59:30.004Z",
+      "end_utc": "00:59:30.885Z",
+      "seconds": 0.881,
+      "passed": 12,
+      "attempted": 12,
+      "passed_per_second": 13.620885357548241
+    }
+  },
+  "status": "complete",
+  "paired": [
+    {
+      "round": 1,
+      "elapsed_seconds": 1.672,
+      "overlap_seconds": 0.822,
+      "passed": 24,
+      "attempted": 24,
+      "passed_per_second": 14.354066985645934,
+      "overlapped": true
+    },
+    {
+      "round": 2,
+      "elapsed_seconds": 1.612,
+      "overlap_seconds": 0.88,
+      "passed": 24,
+      "attempted": 24,
+      "passed_per_second": 14.888337468982629,
+      "overlapped": true
+    },
+    {
+      "round": 3,
+      "elapsed_seconds": 1.622,
+      "overlap_seconds": 0.881,
+      "passed": 24,
+      "attempted": 24,
+      "passed_per_second": 14.796547472256472,
+      "overlapped": true
+    }
+  ],
+  "median_passed_per_second": {
+    "windows": 7.384615384615385,
+    "ryzen": 13.7378362907842,
+    "pair": 14.796547472256472
+  },
+  "paired_valid_rounds": 3,
+  "speedup_over_faster_single": 1.0770653514180024,
+  "paired_allocation": "12 jobs per device, fixed allocation. One in flight per device.",
+  "total_scored_jobs": 216,
+  "total_passed_jobs": 216,
+  "proportional_allocation": {
+    "assignment": {
+      "ryzen": 16,
+      "windows": 8
+    },
+    "selected_after_singles": true,
+    "rounds": {
+      "windows_1": {
+        "role": "windows",
+        "round": 1,
+        "start_utc": "01:02:00.041Z",
+        "end_utc": "01:02:01.098Z",
+        "seconds": 1.057,
+        "passed": 8,
+        "attempted": 8
+      },
+      "windows_2": {
+        "role": "windows",
+        "round": 2,
+        "start_utc": "01:02:30.012Z",
+        "end_utc": "01:02:31.096Z",
+        "seconds": 1.084,
+        "passed": 8,
+        "attempted": 8
+      },
+      "windows_3": {
+        "role": "windows",
+        "round": 3,
+        "start_utc": "01:03:00.004Z",
+        "end_utc": "01:03:01.075Z",
+        "seconds": 1.071,
+        "passed": 8,
+        "attempted": 8
+      },
+      "ryzen_1": {
+        "role": "ryzen",
+        "round": 1,
+        "start_utc": "01:02:00.007Z",
+        "end_utc": "01:02:01.148Z",
+        "seconds": 1.141,
+        "passed": 16,
+        "attempted": 16
+      },
+      "ryzen_2": {
+        "role": "ryzen",
+        "round": 2,
+        "start_utc": "01:02:30.014Z",
+        "end_utc": "01:02:31.158Z",
+        "seconds": 1.144,
+        "passed": 16,
+        "attempted": 16
+      },
+      "ryzen_3": {
+        "role": "ryzen",
+        "round": 3,
+        "start_utc": "01:03:00.026Z",
+        "end_utc": "01:03:01.174Z",
+        "seconds": 1.148,
+        "passed": 16,
+        "attempted": 16
+      }
+    },
+    "paired": [
+      {
+        "round": 1,
+        "seconds": 1.141,
+        "overlap_seconds": 1.057,
+        "passed": 24,
+        "attempted": 24,
+        "passed_per_second": 21.034180543383
+      },
+      {
+        "round": 2,
+        "seconds": 1.146,
+        "overlap_seconds": 1.082,
+        "passed": 24,
+        "attempted": 24,
+        "passed_per_second": 20.942408376963353
+      },
+      {
+        "round": 3,
+        "seconds": 1.17,
+        "overlap_seconds": 1.049,
+        "passed": 24,
+        "attempted": 24,
+        "passed_per_second": 20.512820512820515
+      }
+    ],
+    "valid_rounds": 3,
+    "median_passed_per_second": 20.942408376963353,
+    "speedup_over_faster_single": 1.5244328097731243,
+    "speedup_over_equal_split": 1.4153577661431067
+  },
+  "total_including_proportional": {
+    "passed": 288,
+    "attempted": 288
+  }
+}

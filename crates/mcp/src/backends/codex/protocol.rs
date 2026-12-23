@@ -69,6 +69,7 @@ pub fn extract_completed_tool_item(
                     out
                 },
                 is_error: status != "completed" || exit_code != 0,
+                exit_code: None,
                 images: Vec::new(),
             })
         }
@@ -92,6 +93,7 @@ pub fn extract_completed_tool_item(
                 tool_name: name,
                 output: summary,
                 is_error: status != "completed",
+                exit_code: None,
                 images: Vec::new(),
             })
         }
@@ -115,6 +117,7 @@ pub fn extract_completed_tool_item(
                 tool_name: name,
                 output,
                 is_error,
+                exit_code: None,
                 images: Vec::new(),
             })
         }
@@ -128,6 +131,7 @@ pub fn extract_completed_tool_item(
                 tool_name: name,
                 output: format!("Searched: {q}"),
                 is_error: false,
+                exit_code: None,
                 images: Vec::new(),
             })
         }

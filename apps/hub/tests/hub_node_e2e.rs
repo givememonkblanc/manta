@@ -288,3 +288,14 @@ async fn hub_and_nodes_full_remote_control_and_dfs_lifecycle() {
     server_task.abort();
     let _ = std::fs::remove_dir_all(&base);
 }
+
+#[test]
+fn non_loopback_bind_requires_a_token_before_listening() {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_rustcode-hub"))
+        .args(["--bind", "192.0.2.1:0", "--backend", "native"])
+        .env_remove("RUSTCODE_HUB_TOKEN")
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("requires --token"));
+}

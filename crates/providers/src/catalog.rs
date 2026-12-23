@@ -1,4 +1,7 @@
-use rustcode_core::{ProviderKind, TokenUsage};
+use std::time::Duration;
+
+use rustcode_core::{ProviderConfig, ProviderKind, TokenUsage};
+use serde_json::Value;
 
 #[derive(Debug, Clone)]
 pub struct ModelInfo {
@@ -148,6 +151,135 @@ pub fn estimate_usage_cost_usd(model_id: &str, usage: &TokenUsage) -> Option<f64
     lookup_model(model_id).map(|m| m.estimate_cost_usd(usage))
 }
 
+pub fn fallback_models(kind: ProviderKind) -> &'static [&'static str] {
+    match kind {
+        ProviderKind::OpenAi => &["gpt-4o", "gpt-4o-mini", "gpt-4.1", "o4-mini", "o3"],
+        ProviderKind::Anthropic => &[
+            "claude-sonnet-4-20250514",
+            "claude-opus-4-20250514",
+            "claude-3-7-sonnet-20250219",
+            "claude-3-5-haiku-20241022",
+        ],
+        ProviderKind::Gemini => &["gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash"],
+        ProviderKind::Ollama => &[
+            "qwen2.5-coder:7b",
+            "qwen2.5-coder:14b",
+            "deepseek-r1:8b",
+            "llama3.1:8b",
+        ],
+    }
+}
+
+fn parse_models_json(kind: ProviderKind, body: &Value) -> Vec<String> {
+    match kind {
+        ProviderKind::OpenAi | ProviderKind::Ollama | ProviderKind::Anthropic => body
+            .get("data")
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|item| item.get("id").and_then(|id| id.as_str()))
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(ToString::to_string)
+                    .collect()
+            })
+            .unwrap_or_default(),
+        ProviderKind::Gemini => body
+            .get("models")
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter(|item| {
+                        item.get("supportedGenerationMethods")
+                            .and_then(|m| m.as_array())
+                            .is_none_or(|methods| {
+                                methods
+                                    .iter()
+                                    .any(|m| m.as_str() == Some("generateContent"))
+                            })
+                    })
+                    .filter_map(|item| item.get("name").and_then(|n| n.as_str()))
+                    .map(|name| name.strip_prefix("models/").unwrap_or(name).trim())
+                    .filter(|s| !s.is_empty())
+                    .map(ToString::to_string)
+                    .collect()
+            })
+            .unwrap_or_default(),
+    }
+}
+
+fn dedup_with_current(mut models: Vec<String>, current: &str) -> Vec<String> {
+    let mut out = Vec::with_capacity(models.len() + 1);
+    let current = current.trim();
+    if !current.is_empty() && !models.iter().any(|m| m == current) {
+        out.push(current.to_string());
+    }
+    for m in models.drain(..) {
+        if !m.is_empty() && !out.iter().any(|existing| existing == &m) {
+            out.push(m);
+        }
+    }
+    out
+}
+
+/// Fetches available model IDs from the configured provider endpoint (with a short timeout),
+/// falling back to the built-in catalog when offline or unsupported.
+pub async fn list_available_models(cfg: &ProviderConfig) -> Vec<String> {
+    let fetched = fetch_live_models(cfg).await.unwrap_or_default();
+    let base = if fetched.is_empty() {
+        fallback_models(cfg.kind)
+            .iter()
+            .map(|s| (*s).to_string())
+            .collect()
+    } else {
+        fetched
+    };
+    dedup_with_current(base, &cfg.model)
+}
+
+async fn fetch_live_models(cfg: &ProviderConfig) -> Option<Vec<String>> {
+    let client = reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(2))
+        .timeout(Duration::from_secs(3))
+        .build()
+        .ok()?;
+    let base = cfg.base_url.trim_end_matches('/');
+
+    let req = match cfg.kind {
+        ProviderKind::OpenAi | ProviderKind::Ollama => {
+            let mut r = client.get(format!("{base}/models"));
+            if !cfg.api_key.is_empty() {
+                r = r.bearer_auth(&cfg.api_key);
+            }
+            r
+        }
+        ProviderKind::Anthropic => {
+            if cfg.api_key.is_empty() {
+                return None;
+            }
+            client
+                .get(format!("{base}/v1/models"))
+                .header("x-api-key", &cfg.api_key)
+                .header("anthropic-version", "2023-06-01")
+        }
+        ProviderKind::Gemini => {
+            if cfg.api_key.is_empty() {
+                return None;
+            }
+            client
+                .get(format!("{base}/v1beta/models"))
+                .query(&[("key", cfg.api_key.as_str())])
+        }
+    };
+
+    let resp = req.send().await.ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let body: Value = resp.json().await.ok()?;
+    Some(parse_models_json(cfg.kind, &body))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -166,5 +298,27 @@ mod tests {
         assert!((cost - 3.03).abs() < 1e-6);
         assert!(lookup_model("foo3-local").is_none());
         assert_eq!(lookup_model("o3-mini").unwrap().id, "o3");
+    }
+
+    #[test]
+    fn parses_provider_model_lists_and_keeps_current_model() {
+        let openai = serde_json::json!({
+            "data": [{"id": "gpt-4o"}, {"id": "gpt-4.1"}, {"id": "gpt-4o"}]
+        });
+        assert_eq!(
+            dedup_with_current(parse_models_json(ProviderKind::OpenAi, &openai), "custom-llm"),
+            vec!["custom-llm", "gpt-4o", "gpt-4.1"]
+        );
+
+        let gemini = serde_json::json!({
+            "models": [
+                {"name": "models/gemini-2.5-pro", "supportedGenerationMethods": ["generateContent"]},
+                {"name": "models/embedding-001", "supportedGenerationMethods": ["embedContent"]}
+            ]
+        });
+        assert_eq!(
+            parse_models_json(ProviderKind::Gemini, &gemini),
+            vec!["gemini-2.5-pro"]
+        );
     }
 }

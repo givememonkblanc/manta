@@ -1,0 +1,865 @@
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::str::FromStr;
+use std::sync::Arc;
+
+use anyhow::Result;
+use rustcode_core::{
+    Agent, AgentMode, ApprovalHandler, CancellationToken, McpServerSpec, Message, PermissionRule,
+    ProviderConfig, ProviderKind, RuntimeConfig, SessionStore, SharedProvider,
+    estimate_messages_tokens, extract_image_attachments,
+};
+use rustcode_mcp::{ExternalAgentClient, ExternalBackendConfig, ExternalBackendKind};
+use rustcode_providers::catalog::{estimate_usage_cost_usd, lookup_model};
+use rustcode_providers::create_provider;
+use rustcode_storage::{
+    AppPaths, CustomCommand, SkillSummary, load_saved_credentials, record_model_selection,
+    save_provider_api_key,
+};
+use rustcode_tui::{
+    ModelPickerAction, PendingApproval, PendingQuestion, SessionPicker, SessionPickerItem, TuiApp,
+    TuiMeta, UiAction, UiUpdate, run_tui, scan_workspace_files,
+};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::sync::{Mutex as AsyncMutex, mpsc, oneshot};
+
+use crate::Cli;
+use crate::modes::external::commands::{SlashOutcome, execute_backend_slash_command};
+use crate::runtime::bootstrap::{AppRuntime, build_runtime_with_extra_mcp};
+use crate::runtime::commands::{CommandContext, CommandOutcome, execute_slash_command};
+use crate::runtime::doctor::{
+    build_handoff_context, copy_to_clipboard, open_url_in_browser, run_doctor_report,
+};
+use crate::runtime::env::{
+    REMORA_BASE_URL, build_provider_config, detect_git_branch, is_remora_url, remora_key,
+    remora_product_name, resume_session_by_prefix,
+};
+use crate::runtime::model_picker::{auth_command_for, build_unified_model_picker};
+
+mod worker;
+
+use worker::{NativeState, WorkerCtx};
+
+pub async fn run(runtime: AppRuntime, cli: Cli) -> Result<()> {
+    let AppRuntime {
+        agent,
+        provider_cfg,
+        shared_provider,
+        session_store,
+        runtime_cfg,
+        approval_handler,
+        active_rules,
+        custom_commands,
+        skills,
+        workspace,
+        workspace_str,
+        paths,
+        startup_notices,
+        open_session_picker,
+        approval_rx,
+        question_rx,
+        ..
+    } = runtime;
+
+    let git_branch = detect_git_branch(&workspace);
+    let context_window = lookup_model(&provider_cfg.model)
+        .map(|m| m.context_window)
+        .unwrap_or(128_000);
+
+    let meta = TuiMeta {
+        provider: native_provider_badge(&provider_cfg),
+        model: provider_cfg.model.clone(),
+        session_id: agent.session_id().to_string(),
+        workspace: workspace_str.clone(),
+        git_branch,
+        mode: agent.mode(),
+        auto_approve: agent.auto_approve(),
+        context_window,
+    };
+
+    let files = scan_workspace_files(&workspace);
+    let mut app = TuiApp::new(meta, files);
+    if !agent.history().is_empty() {
+        app.replace_entries_from_history(agent.history());
+    }
+    let mut cmd_names: Vec<String> = custom_commands.keys().cloned().collect();
+    cmd_names.sort();
+    app.custom_commands = cmd_names;
+    app.estimated_ctx_tokens = estimate_messages_tokens(agent.history());
+    for note in startup_notices {
+        app.push_notice(note);
+    }
+    if open_session_picker {
+        match load_picker_items(
+            session_store.as_ref(),
+            Some(&workspace_str),
+            agent.session_id(),
+        )
+        .await
+        {
+            Ok(items) if !items.is_empty() => {
+                app.session_picker = Some(SessionPicker {
+                    items,
+                    selected: 0,
+                    filter: String::new(),
+                    all_workspaces: false,
+                });
+            }
+            Ok(_) => {
+                app.push_notice(format!(
+                    "No saved sessions for this workspace yet. Started new session {}.",
+                    agent.session_id()
+                ));
+            }
+            Err(e) => {
+                app.push_notice(format!("**Error:** {e:#}"));
+            }
+        }
+    }
+
+    let steering = agent.steering_handle();
+    let native = NativeState {
+        agent: Arc::new(AsyncMutex::new(agent)),
+        steering,
+        provider_cfg,
+        shared_provider,
+        session_store,
+        active_rules,
+        custom_commands,
+        skills,
+    };
+
+    run_unified_tui(
+        app,
+        Some(native),
+        None,
+        false,
+        cli,
+        runtime_cfg,
+        approval_handler,
+        workspace,
+        workspace_str,
+        paths,
+        approval_rx,
+        question_rx,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn run_external(
+    client: Arc<ExternalAgentClient>,
+    cli: Cli,
+    runtime_cfg: RuntimeConfig,
+    approval_handler: Arc<dyn ApprovalHandler>,
+    workspace: PathBuf,
+    workspace_str: String,
+    initial_history: Vec<Message>,
+    startup_notices: Vec<String>,
+    open_session_picker: bool,
+    approval_rx: mpsc::UnboundedReceiver<PendingApproval>,
+    question_rx: mpsc::UnboundedReceiver<PendingQuestion>,
+) -> Result<()> {
+    let paths = AppPaths::resolve();
+    let meta = TuiMeta {
+        provider: client.provider_badge().to_string(),
+        model: client.current_model().await,
+        session_id: client.session_id().await,
+        workspace: workspace_str.clone(),
+        git_branch: detect_git_branch(&workspace),
+        mode: client.mode().await,
+        auto_approve: cli.auto,
+        context_window: client.context_window(),
+    };
+
+    let files = scan_workspace_files(&workspace);
+    let mut app = TuiApp::new(meta, files);
+    if !initial_history.is_empty() {
+        app.replace_entries_from_history(&initial_history);
+    }
+    app.push_notice(format!(
+        "Backend: {}. Use `/model`, `/login`, `/resume`, `/sessions`, `/mode`, `/clear`, or Ctrl+R.",
+        client.backend_desc()
+    ));
+    if let Some(hub_url) = &cli.hub {
+        app.push_notice(format!("Attached manta-hub MCP server at {hub_url}/mcp"));
+    }
+    for note in startup_notices {
+        app.push_notice(note);
+    }
+    if open_session_picker {
+        match load_external_picker_items(&client, false).await {
+            Ok(items) if !items.is_empty() => {
+                app.session_picker = Some(SessionPicker {
+                    items,
+                    selected: 0,
+                    filter: String::new(),
+                    all_workspaces: false,
+                });
+            }
+            Ok(_) => {
+                app.push_notice(format!(
+                    "No saved `{}` sessions for this workspace yet.",
+                    client.backend_label()
+                ));
+            }
+            Err(e) => {
+                app.push_notice(format!("**Error:** {e:#}"));
+            }
+        }
+    }
+
+    run_unified_tui(
+        app,
+        None,
+        Some(client),
+        true,
+        cli,
+        runtime_cfg,
+        approval_handler,
+        workspace,
+        workspace_str,
+        paths,
+        approval_rx,
+        question_rx,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn run_unified_tui(
+    app: TuiApp,
+    native: Option<NativeState>,
+    external: Option<Arc<ExternalAgentClient>>,
+    active_is_external: bool,
+    cli: Cli,
+    runtime_cfg: RuntimeConfig,
+    approval_handler: Arc<dyn ApprovalHandler>,
+    workspace: PathBuf,
+    workspace_str: String,
+    paths: AppPaths,
+    approval_rx: mpsc::UnboundedReceiver<PendingApproval>,
+    question_rx: mpsc::UnboundedReceiver<PendingQuestion>,
+) -> Result<()> {
+    let (action_tx, mut action_rx) = mpsc::unbounded_channel::<UiAction>();
+    let (update_tx, update_rx) = mpsc::unbounded_channel::<UiUpdate>();
+
+    let active_cancel: Arc<AsyncMutex<Option<CancellationToken>>> = Arc::new(AsyncMutex::new(None));
+    let last_external_reply: Arc<AsyncMutex<String>> = Arc::new(AsyncMutex::new(String::new()));
+    let worker_cancel = Arc::clone(&active_cancel);
+    let worker_actions = action_tx.clone();
+    let worker_updates = update_tx.clone();
+    let auto_approve = cli.auto;
+
+    let worker = tokio::spawn(async move {
+        let mut ctx = WorkerCtx {
+            active_auth: None,
+            native,
+            external,
+            active_is_external,
+            cli,
+            runtime_cfg,
+            approval_handler,
+            workspace,
+            workspace_str,
+            paths,
+            auto_approve,
+            worker_cancel,
+            last_external_reply,
+            worker_actions,
+            worker_updates,
+            should_quit: false,
+        };
+        while let Some(action) = action_rx.recv().await {
+            ctx.handle_action(action).await;
+            if ctx.should_quit {
+                break;
+            }
+        }
+    });
+
+    let tui_res = run_tui(app, action_tx, update_rx, approval_rx, question_rx).await;
+    if let Some(c) = active_cancel.lock().await.take() {
+        c.cancel();
+    }
+    worker.abort();
+    tui_res
+}
+
+async fn switch_to_native_model(
+    native: &mut Option<NativeState>,
+    cli: &Cli,
+    runtime_cfg: &RuntimeConfig,
+    approval: &Arc<dyn ApprovalHandler>,
+    paths: &AppPaths,
+    provider_str: &str,
+    model: &str,
+) -> Result<String> {
+    if native.is_none() {
+        let mut native_cli = cli.clone();
+        native_cli.backend = Some("native".into());
+        native_cli.provider = Some(provider_str.to_string());
+        if !model.trim().is_empty() {
+            native_cli.model = Some(model.to_string());
+        }
+        native_cli.resume = None;
+        native_cli.continue_last = false;
+        native_cli.command = None;
+        let rt = build_runtime_with_extra_mcp(&native_cli, true, &[], Some(Arc::clone(approval)))
+            .await?;
+        let steering = rt.agent.steering_handle();
+        *native = Some(NativeState {
+            agent: Arc::new(AsyncMutex::new(rt.agent)),
+            steering,
+            provider_cfg: rt.provider_cfg,
+            shared_provider: rt.shared_provider,
+            session_store: rt.session_store,
+            active_rules: rt.active_rules,
+            custom_commands: rt.custom_commands,
+            skills: rt.skills,
+        });
+    }
+
+    let nat = native.as_mut().unwrap();
+    let is_remora = provider_str.trim().eq_ignore_ascii_case("remora");
+    let kind = if is_remora {
+        ProviderKind::OpenAi
+    } else {
+        ProviderKind::from_str(provider_str)?
+    };
+    let saved_creds = load_saved_credentials(paths);
+    let base_url = if is_remora {
+        Some(REMORA_BASE_URL)
+    } else if kind == nat.provider_cfg.kind && !is_remora_url(&nat.provider_cfg.base_url) {
+        Some(nat.provider_cfg.base_url.as_str())
+    } else {
+        runtime_cfg
+            .default_base_url
+            .as_deref()
+            .filter(|u| !is_remora_url(u))
+    };
+    let remora = if is_remora {
+        match remora_key(&paths.config_dir, Some(REMORA_BASE_URL), &remora_product_name())? {
+            Some(k) => Some(k),
+            None => anyhow::bail!(
+                "Remora is not configured (`~/.config/remora/router.json` not found). Start Remora or check `/doctor`."
+            ),
+        }
+    } else {
+        None
+    };
+
+    let target_model = if model.trim().is_empty() {
+        is_remora.then_some("remora-gate")
+    } else {
+        Some(model)
+    };
+    let mut next_cfg = build_provider_config(
+        kind,
+        target_model,
+        remora.as_deref(),
+        base_url,
+        nat.provider_cfg.prompt_caching,
+    );
+    if !is_remora
+        && next_cfg.api_key.is_empty()
+        && let Some(saved) = saved_creds.get(kind.as_str())
+    {
+        next_cfg.api_key = saved.to_string();
+    }
+
+    nat.provider_cfg = next_cfg;
+    let next_provider = create_provider(nat.provider_cfg.clone());
+    *nat.shared_provider
+        .write()
+        .unwrap_or_else(|e| e.into_inner()) = Arc::clone(&next_provider);
+    let mut ag = nat.agent.lock().await;
+    ag.set_provider(next_provider);
+    Ok(format!(
+        "Switched model to `{}` ({}).",
+        nat.provider_cfg.model,
+        native_provider_badge(&nat.provider_cfg)
+    ))
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn switch_to_external_backend(
+    external: &mut Option<Arc<ExternalAgentClient>>,
+    kind: ExternalBackendKind,
+    model: &str,
+    mode: Option<AgentMode>,
+    handoff_instructions: Option<String>,
+    workspace: &Path,
+    cli: &Cli,
+    runtime_cfg: &RuntimeConfig,
+    approval: &Arc<dyn ApprovalHandler>,
+    updates: &mpsc::UnboundedSender<UiUpdate>,
+) -> Result<String> {
+    if let Some(existing) = external.as_ref()
+        && existing.kind() == kind
+    {
+        if !model.trim().is_empty() {
+            existing.set_model(model).await?;
+        }
+        return Ok(format!(
+            "Switched `{}` model to `{}`.",
+            existing.backend_label(),
+            existing.current_model().await
+        ));
+    }
+
+    let _ = updates.send(UiUpdate::Notice(format!(
+        "Connecting to {}...",
+        kind.display_desc()
+    )));
+
+    let mut specs = runtime_cfg.mcp_servers.clone();
+    if let Some(hub_url) = &cli.hub {
+        let hub_token = cli
+            .hub_token
+            .clone()
+            .or_else(|| std::env::var("RUSTCODE_HUB_TOKEN").ok());
+        specs.push(McpServerSpec::http_bearer(
+            "rustcode_hub",
+            format!("{}/mcp", hub_url.trim_end_matches('/')),
+            hub_token.as_deref(),
+        ));
+    }
+
+    let had_handoff = handoff_instructions.is_some();
+    let cfg = ExternalBackendConfig {
+        kind,
+        cwd: workspace.to_path_buf(),
+        mcp_servers: specs,
+        approval: Arc::clone(approval),
+        auto_approve: cli.auto,
+        model: (!model.trim().is_empty()).then(|| model.to_string()),
+        mode,
+        instructions: handoff_instructions,
+        ephemeral: false,
+    };
+    let client = Arc::new(ExternalAgentClient::connect(cfg).await?);
+    let active_model = client.current_model().await;
+    let label = client.backend_label().to_string();
+    *external = Some(client);
+    if had_handoff {
+        Ok(format!(
+            "Switched to `{label}` (`{active_model}`) with recent conversation context handed off."
+        ))
+    } else {
+        Ok(format!("Switched to `{label}` (`{active_model}`)."))
+    }
+}
+
+async fn send_session_picker(
+    active_is_external: bool,
+    external: Option<&Arc<ExternalAgentClient>>,
+    native: Option<&NativeState>,
+    workspace_str: &str,
+    all_workspaces: bool,
+    updates: &mpsc::UnboundedSender<UiUpdate>,
+) {
+    let res = if active_is_external
+        && let Some(client) = external
+    {
+        load_external_picker_items(client, all_workspaces).await
+    } else if let Some(nat) = native {
+        let current_id = nat.agent.lock().await.session_id().to_string();
+        let ws_filter = (!all_workspaces).then_some(workspace_str);
+        load_picker_items(nat.session_store.as_ref(), ws_filter, &current_id).await
+    } else {
+        Ok(Vec::new())
+    };
+    match res {
+        Ok(items) => {
+            let _ = updates.send(UiUpdate::OpenSessionPicker {
+                items,
+                all_workspaces,
+            });
+        }
+        Err(e) => {
+            let _ = updates.send(UiUpdate::Error(format!("{e:#}")));
+        }
+    }
+}
+
+async fn load_picker_items(
+    session_store: &dyn SessionStore,
+    workspace_filter: Option<&str>,
+    current_id: &str,
+) -> Result<Vec<SessionPickerItem>> {
+    let list = session_store.list_sessions(workspace_filter).await?;
+    Ok(list
+        .into_iter()
+        .take(30)
+        .map(|s| SessionPickerItem {
+            is_current: s.id == current_id,
+            id: s.id,
+            title: s.title,
+            message_count: s.message_count,
+            updated_at_epoch_secs: s.updated_at_epoch_secs,
+            workspace: s.workspace,
+        })
+        .collect())
+}
+
+async fn load_external_picker_items(
+    client: &ExternalAgentClient,
+    all_workspaces: bool,
+) -> Result<Vec<SessionPickerItem>> {
+    let current_id = client.session_id().await;
+    let list = client.list_sessions_scoped(all_workspaces).await?;
+    Ok(list
+        .into_iter()
+        .take(30)
+        .map(|s| SessionPickerItem {
+            is_current: s.id == current_id,
+            id: s.id,
+            title: s.title,
+            message_count: s.message_count,
+            updated_at_epoch_secs: s.updated_at_epoch_secs,
+            workspace: s.workspace,
+        })
+        .collect())
+}
+
+async fn resume_external_in_tui(
+    client: &ExternalAgentClient,
+    id: &str,
+    auto_approve: bool,
+    tx: &mpsc::UnboundedSender<UiUpdate>,
+) {
+    match client.resume_session(id).await {
+        Ok((sid, history)) => {
+            if !history.is_empty() {
+                let _ = tx.send(UiUpdate::ReplaceHistory(history.clone()));
+            }
+            let _ = tx.send(UiUpdate::Notice(format!(
+                "Resumed `{}` session `{sid}` ({} messages).",
+                client.backend_label(),
+                history.len()
+            )));
+        }
+        Err(e) => {
+            let _ = tx.send(UiUpdate::Error(format!("Failed to resume `{id}`: {e:#}")));
+        }
+    }
+    send_external_sync(client, auto_approve, tx).await;
+}
+
+fn spawn_native_turn(
+    agent: Arc<AsyncMutex<Agent>>,
+    prompt: String,
+    provider_cfg: ProviderConfig,
+    upd: mpsc::UnboundedSender<UiUpdate>,
+) -> CancellationToken {
+    let cancel = CancellationToken::new();
+    let cancel_clone = cancel.clone();
+
+    tokio::spawn(async move {
+        let (ev_tx, mut ev_rx) = mpsc::unbounded_channel();
+        let upd_fwd = upd.clone();
+        let fwd = tokio::spawn(async move {
+            while let Some(ev) = ev_rx.recv().await {
+                let _ = upd_fwd.send(UiUpdate::AgentEvent(ev));
+            }
+        });
+
+        let mut ag = agent.lock().await;
+        let res = rustcode_storage::reef::observe_turn(
+            "native",
+            ag.provider().model().to_owned(),
+            ev_tx,
+            |ev_tx| ag.run_turn_cancellable(prompt, ev_tx, cancel_clone),
+        )
+        .await;
+        let _ = fwd.await;
+
+        if let Err(err) = res {
+            let _ = upd.send(UiUpdate::Error(format_turn_error(&err)));
+        }
+        send_sync(&ag, &provider_cfg, &upd);
+        let _ = upd.send(UiUpdate::TurnEnded);
+    });
+
+    cancel
+}
+
+fn spawn_external_turn(
+    client: Arc<ExternalAgentClient>,
+    prompt: String,
+    workspace: PathBuf,
+    auto_approve: bool,
+    last_reply: Arc<AsyncMutex<String>>,
+    upd: mpsc::UnboundedSender<UiUpdate>,
+) -> CancellationToken {
+    let cancel = CancellationToken::new();
+    let cancel_clone = cancel.clone();
+
+    tokio::spawn(async move {
+        let images = extract_image_attachments(&workspace, &prompt);
+        let (ev_tx, mut ev_rx) = mpsc::unbounded_channel();
+        let upd_fwd = upd.clone();
+        let reply_buf = Arc::clone(&last_reply);
+        let fwd = tokio::spawn(async move {
+            let mut collected = String::new();
+            while let Some(ev) = ev_rx.recv().await {
+                if let rustcode_core::AgentEvent::TextDelta(ref chunk) = ev {
+                    collected.push_str(chunk);
+                }
+                let _ = upd_fwd.send(UiUpdate::AgentEvent(ev));
+            }
+            if !collected.trim().is_empty() {
+                *reply_buf.lock().await = collected;
+            }
+        });
+
+        let res = rustcode_storage::reef::observe_turn(
+            client.provider_badge(),
+            client.current_model().await,
+            ev_tx,
+            |ev_tx| client.prompt(&prompt, &images, ev_tx, cancel_clone),
+        )
+        .await;
+        let _ = fwd.await;
+
+        if let Err(err) = res {
+            let _ = upd.send(UiUpdate::Error(format_turn_error(&err)));
+        }
+        send_external_sync(&client, auto_approve, &upd).await;
+        let _ = upd.send(UiUpdate::TurnEnded);
+    });
+
+    cancel
+}
+
+fn start_in_tui_auth(
+    active_auth: &mut Option<(mpsc::UnboundedSender<String>, oneshot::Sender<()>)>,
+    backend: &str,
+    updates: &mpsc::UnboundedSender<UiUpdate>,
+    actions: &mpsc::UnboundedSender<UiAction>,
+) {
+    let Some((cmd, args)) = auth_command_for(backend) else {
+        let _ = updates.send(UiUpdate::Error(format!(
+            "Unsupported sign-in target `{backend}`."
+        )));
+        return;
+    };
+    if let Some((_, prev_cancel)) = active_auth.take() {
+        let _ = prev_cancel.send(());
+    }
+
+    let command_display = format!("{cmd} {}", args.join(" "));
+    let _ = updates.send(UiUpdate::AuthStarted {
+        backend: backend.to_string(),
+        command: command_display,
+    });
+
+    let (stdin_tx, mut stdin_rx) = mpsc::unbounded_channel::<String>();
+    let (cancel_tx, mut cancel_rx) = oneshot::channel::<()>();
+    *active_auth = Some((stdin_tx, cancel_tx));
+
+    let backend_owned = backend.to_string();
+    let cmd_owned = cmd.to_string();
+    let upd = updates.clone();
+    let act = actions.clone();
+
+    tokio::spawn(async move {
+        let mut child = match tokio::process::Command::new(&cmd_owned)
+            .args(&args)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+        {
+            Ok(c) => c,
+            Err(err) => {
+                let _ = upd.send(UiUpdate::AuthClosed);
+                let _ = act.send(UiAction::AuthFinished {
+                    backend: backend_owned.clone(),
+                    success: false,
+                    message: format!(
+                        "Failed to start `{cmd_owned}` for `{backend_owned}` sign-in: {err}"
+                    ),
+                });
+                return;
+            }
+        };
+
+        if let Some(mut child_stdin) = child.stdin.take() {
+            tokio::spawn(async move {
+                while let Some(line) = stdin_rx.recv().await {
+                    if child_stdin.write_all(line.as_bytes()).await.is_err() {
+                        break;
+                    }
+                    if child_stdin.write_all(b"\n").await.is_err() {
+                        break;
+                    }
+                    let _ = child_stdin.flush().await;
+                }
+            });
+        }
+
+        if let Some(stdout) = child.stdout.take() {
+            let tx = upd.clone();
+            tokio::spawn(async move {
+                let mut lines = BufReader::new(stdout).lines();
+                let mut copied_url = false;
+                while let Ok(Some(line)) = lines.next_line().await {
+                    let clean = strip_ansi(&line);
+                    if !clean.trim().is_empty() {
+                        if !copied_url
+                            && let Some(url) = rustcode_tui::extract_first_url(&clean)
+                        {
+                            copied_url = true;
+                            if let Ok(tool) = copy_to_clipboard(&url) {
+                                let _ = tx.send(UiUpdate::AuthStatus(format!(
+                                    "✓ URL 클립보드 자동 복사됨 ({tool}) · 브라우저 주소창에 Ctrl+V"
+                                )));
+                            }
+                        }
+                        let _ = tx.send(UiUpdate::AuthOutput(clean));
+                    }
+                }
+            });
+        }
+
+        if let Some(stderr) = child.stderr.take() {
+            let tx = upd.clone();
+            tokio::spawn(async move {
+                let mut lines = BufReader::new(stderr).lines();
+                let mut copied_url = false;
+                while let Ok(Some(line)) = lines.next_line().await {
+                    let clean = strip_ansi(&line);
+                    if !clean.trim().is_empty() {
+                        if !copied_url
+                            && let Some(url) = rustcode_tui::extract_first_url(&clean)
+                        {
+                            copied_url = true;
+                            if let Ok(tool) = copy_to_clipboard(&url) {
+                                let _ = tx.send(UiUpdate::AuthStatus(format!(
+                                    "✓ URL 클립보드 자동 복사됨 ({tool}) · 브라우저 주소창에 Ctrl+V"
+                                )));
+                            }
+                        }
+                        let _ = tx.send(UiUpdate::AuthOutput(clean));
+                    }
+                }
+            });
+        }
+
+        tokio::select! {
+            _ = &mut cancel_rx => {
+                let _ = child.kill().await;
+            }
+            status_res = child.wait() => {
+                let _ = upd.send(UiUpdate::AuthClosed);
+                let (success, message) = match status_res {
+                    Ok(status) if status.success() => (
+                        true,
+                        format!("Signed in to `{backend_owned}` successfully."),
+                    ),
+                    Ok(status) => (
+                        false,
+                        format!(
+                            "`{cmd_owned}` exited with status {} during `{backend_owned}` sign-in.",
+                            status.code().map(|c| c.to_string()).unwrap_or_else(|| "signal".into())
+                        ),
+                    ),
+                    Err(err) => (false, format!("`{cmd_owned}` wait error: {err}")),
+                };
+                let _ = act.send(UiAction::AuthFinished {
+                    backend: backend_owned,
+                    success,
+                    message,
+                });
+            }
+        }
+    });
+}
+
+fn strip_ansi(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut chars = raw.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\x1b' {
+            if chars.peek() == Some(&'[') {
+                chars.next();
+                for nc in chars.by_ref() {
+                    if ('@'..='~').contains(&nc) {
+                        break;
+                    }
+                }
+            }
+            continue;
+        }
+        if c != '\r' {
+            out.push(c);
+        }
+    }
+    out
+}
+
+fn format_turn_error(err: &anyhow::Error) -> String {
+    let msg = format!("{err:#}");
+    let lower = msg.to_ascii_lowercase();
+    if lower.contains("401")
+        || lower.contains("403")
+        || lower.contains("unauthorized")
+        || lower.contains("api key")
+        || lower.contains("connection refused")
+        || lower.contains("token")
+    {
+        format!("{msg}\nTip: run `/model` or `/login` to sign in or switch provider.")
+    } else {
+        msg
+    }
+}
+
+fn native_provider_badge(cfg: &ProviderConfig) -> String {
+    if is_remora_url(&cfg.base_url) {
+        "remora".to_string()
+    } else {
+        cfg.kind.as_str().to_string()
+    }
+}
+
+fn send_sync(agent: &Agent, provider_cfg: &ProviderConfig, tx: &mpsc::UnboundedSender<UiUpdate>) {
+    let usage = agent.session_usage().clone();
+    let context_window = lookup_model(&provider_cfg.model)
+        .map(|m| m.context_window)
+        .unwrap_or(128_000);
+    let estimated_cost_usd = estimate_usage_cost_usd(&provider_cfg.model, &usage);
+    let _ = tx.send(UiUpdate::SyncState {
+        provider: native_provider_badge(provider_cfg),
+        model: provider_cfg.model.clone(),
+        session_id: agent.session_id().to_string(),
+        mode: agent.mode(),
+        auto_approve: agent.auto_approve(),
+        est_ctx_tokens: estimate_messages_tokens(agent.history()),
+        context_window,
+        checkpoint_count: agent.checkpoint_count(),
+        total_usage: usage,
+        estimated_cost_usd,
+    });
+}
+
+async fn send_external_sync(
+    client: &ExternalAgentClient,
+    auto_approve: bool,
+    tx: &mpsc::UnboundedSender<UiUpdate>,
+) {
+    let _ = tx.send(UiUpdate::SyncState {
+        provider: client.provider_badge().to_string(),
+        model: client.current_model().await,
+        session_id: client.session_id().await,
+        mode: client.mode().await,
+        auto_approve,
+        est_ctx_tokens: client.estimated_ctx_tokens(),
+        context_window: client.context_window(),
+        checkpoint_count: 0,
+        total_usage: client.total_usage().await,
+        estimated_cost_usd: None,
+    });
+}

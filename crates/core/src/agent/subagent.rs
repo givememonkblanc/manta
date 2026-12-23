@@ -36,7 +36,7 @@ impl SubagentSpec {
         Self {
             name: "explore_subagent".to_string(),
             role: "Codebase Explorer".to_string(),
-            system_prompt: "You are a read-only codebase exploration subagent inside rustcode. \
+            system_prompt: "You are a read-only codebase exploration subagent inside Manta. \
                  Use read_file, grep_search, glob_files, and list_dir to investigate thoroughly, \
                  then return a concise, factual summary with exact file paths and line numbers."
                 .to_string(),
@@ -50,7 +50,7 @@ impl SubagentSpec {
             name: "worker_subagent".to_string(),
             role: "Isolated Coding Worker".to_string(),
             system_prompt:
-                "You are an isolated coding worker subagent inside rustcode. \
+                "You are an isolated coding worker subagent inside Manta. \
                  Complete the assigned scoped task cleanly, verify with tests/checks if applicable, \
                  and return a concise summary of changes made."
                     .to_string(),
@@ -229,6 +229,11 @@ impl Tool for SubagentTool {
             .run_turn_cancellable(task, tx, ctx.cancel_token().child_token())
             .await;
         let _ = progress.await;
+        if sub_agent.execution_ledger().outcome == crate::RunOutcome::UnknownEffect {
+            return Ok(ToolOutput::uncertain(
+                "Subagent has an unconfirmed effect. Inspect the target before retrying.",
+            ));
+        }
         run_res?;
 
         if ctx.cancel_token().is_cancelled() {

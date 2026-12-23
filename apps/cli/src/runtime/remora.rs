@@ -1,0 +1,357 @@
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::Duration;
+
+use anyhow::{Context, Result};
+use rustcode_storage::AppPaths;
+use serde_json::{Value, json};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
+use uuid::Uuid;
+
+pub const REMORA_CONSOLE_URL: &str = "http://127.0.0.1:8343/console?page=connect";
+
+#[derive(Debug, Clone)]
+pub struct RemoraConsoleInfo {
+    pub url: String,
+    pub one_time: bool,
+    pub started_now: bool,
+    pub has_models: bool,
+}
+
+pub fn remora_dir(paths: &AppPaths) -> PathBuf {
+    paths.config_dir.with_file_name("remora")
+}
+
+pub fn find_remora_binary() -> Option<PathBuf> {
+    if let Some(path_var) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&path_var) {
+            let candidate = dir.join("remora");
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+    }
+    let home = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)?;
+    let local_bin = home.join(".local").join("bin").join("remora");
+    local_bin.is_file().then_some(local_bin)
+}
+
+fn write_secret_file(path: &Path, content: &str) -> Result<()> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let tmp = path.with_extension(format!("tmp.{}", Uuid::new_v4().simple()));
+    let mut opts = fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut file = opts.open(&tmp)?;
+    file.write_all(content.as_bytes())?;
+    file.sync_all()?;
+    drop(file);
+    fs::rename(&tmp, path)?;
+    Ok(())
+}
+
+fn ensure_key_file(path: &Path) -> Result<()> {
+    if path.is_file() {
+        return Ok(());
+    }
+    let key = format!("{}{}\n", Uuid::new_v4().simple(), Uuid::new_v4().simple());
+    write_secret_file(path, &key)
+}
+
+/// Ensures `~/.config/remora/router.json` and local operator/manta keys exist without
+/// overwriting an existing installation.
+pub fn ensure_remora_config(paths: &AppPaths) -> Result<PathBuf> {
+    let dir = remora_dir(paths);
+    let cfg_path = dir.join("router.json");
+    if cfg_path.is_file() {
+        return Ok(cfg_path);
+    }
+    fs::create_dir_all(&dir).with_context(|| format!("create {}", dir.display()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(&dir, fs::Permissions::from_mode(0o700));
+    }
+
+    let op_key = dir.join("operator.key");
+    let manta_key = dir.join("manta.key");
+    ensure_key_file(&op_key)?;
+    ensure_key_file(&manta_key)?;
+
+    let state_dir = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .map(|h| h.join(".local").join("state").join("remora"))
+        .unwrap_or_else(|| paths.data_dir.with_file_name("remora"));
+    fs::create_dir_all(&state_dir)?;
+    let state_file = state_dir.join("ledger.sqlite");
+
+    let doc = json!({
+        "port": 8343,
+        "tokenFile": op_key,
+        "stateFile": state_file,
+        "customerKeyFiles": {
+            "manta": manta_key,
+        },
+        "models": [],
+        "aliases": {},
+        "rules": {}
+    });
+    write_secret_file(
+        &cfg_path,
+        &format!("{}\n", serde_json::to_string_pretty(&doc)?),
+    )?;
+    Ok(cfg_path)
+}
+
+fn decode_chunked(raw: &str) -> String {
+    let mut out = String::new();
+    let mut rest = raw;
+    while let Some((len_hex, after)) = rest.split_once("\r\n") {
+        let Ok(len) = usize::from_str_radix(len_hex.trim().split(';').next().unwrap_or(""), 16)
+        else {
+            break;
+        };
+        if len == 0 || after.len() < len {
+            break;
+        }
+        out.push_str(&after[..len]);
+        rest = after[len..].strip_prefix("\r\n").unwrap_or(&after[len..]);
+    }
+    out
+}
+
+fn parse_http_response(raw: &str) -> Option<(u16, String)> {
+    let (head, body) = raw.split_once("\r\n\r\n")?;
+    let status = head
+        .lines()
+        .next()?
+        .split_whitespace()
+        .nth(1)?
+        .parse::<u16>()
+        .ok()?;
+    let chunked = head.lines().any(|l| {
+        l.to_ascii_lowercase().starts_with("transfer-encoding:")
+            && l.to_ascii_lowercase().contains("chunked")
+    });
+    let decoded = if chunked {
+        decode_chunked(body)
+    } else {
+        body.to_owned()
+    };
+    Some((status, decoded))
+}
+
+async fn loopback_http(method: &str, path: &str, bearer: Option<&str>) -> Option<(u16, String)> {
+    let mut stream = tokio::time::timeout(
+        Duration::from_millis(450),
+        TcpStream::connect("127.0.0.1:8343"),
+    )
+    .await
+    .ok()?
+    .ok()?;
+    let mut req = format!(
+        "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:8343\r\nConnection: close\r\nContent-Length: 0\r\n"
+    );
+    if let Some(tok) = bearer {
+        req.push_str(&format!("Authorization: Bearer {tok}\r\n"));
+    }
+    req.push_str("\r\n");
+    tokio::time::timeout(Duration::from_millis(450), stream.write_all(req.as_bytes()))
+        .await
+        .ok()?
+        .ok()?;
+    let mut buf = Vec::new();
+    tokio::time::timeout(Duration::from_millis(600), stream.read_to_end(&mut buf))
+        .await
+        .ok()?
+        .ok()?;
+    let text = String::from_utf8_lossy(&buf);
+    parse_http_response(&text)
+}
+
+fn read_local_key(dir: &Path, file: &str) -> Option<String> {
+    let key = fs::read_to_string(dir.join(file)).ok()?;
+    let key = key.trim();
+    (key.len() >= 24 && key.bytes().all(|b| b.is_ascii_graphic())).then(|| key.to_owned())
+}
+
+/// Ensures local Remora is reachable (starting it in the background if installed) and
+/// returns a short-lived one-click console URL when the local operator key is present.
+pub async fn prepare_remora_console(paths: &AppPaths) -> std::result::Result<RemoraConsoleInfo, String> {
+    let mut started_now = false;
+    let healthy = loopback_http("GET", "/healthz", None)
+        .await
+        .is_some_and(|(code, _)| code == 200);
+
+    if !healthy {
+        let Some(bin) = find_remora_binary() else {
+            return Err(
+                "Remora가 실행 중이 아니며 `remora` 바이너리를 찾지 못했습니다 (`PATH` 또는 `~/.local/bin/remora`).".into(),
+            );
+        };
+        let cfg_path = ensure_remora_config(paths)
+            .map_err(|e| format!("Remora 초기 설정 생성 실패: {e:#}"))?;
+        Command::new(&bin)
+            .arg("route")
+            .arg(&cfg_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| format!("Remora 자동 시작 실패 ({}): {e}", bin.display()))?;
+        let mut ready = false;
+        for _ in 0..15 {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            if loopback_http("GET", "/healthz", None)
+                .await
+                .is_some_and(|(code, _)| code == 200)
+            {
+                ready = true;
+                break;
+            }
+        }
+        if !ready {
+            return Err("Remora 서버가 127.0.0.1:8343 에서 응답하지 않습니다.".into());
+        }
+        started_now = true;
+    }
+
+    let dir = remora_dir(paths);
+    let op_key = read_local_key(&dir, "operator.key");
+    let manta_key = read_local_key(&dir, "manta.key");
+
+    let has_models = if let Some(tok) = manta_key.as_deref().or(op_key.as_deref()) {
+        loopback_http("GET", "/v1/models", Some(tok))
+            .await
+            .filter(|(code, _)| *code == 200)
+            .and_then(|(_, body)| serde_json::from_str::<Value>(&body).ok())
+            .and_then(|v| v["data"].as_array().map(|a| !a.is_empty()))
+            .unwrap_or(false)
+    } else {
+        false
+    };
+
+    if let Some(tok) = op_key.as_deref()
+        && let Some((200, body)) = loopback_http("POST", "/admin/login-link", Some(tok)).await
+        && let Ok(val) = serde_json::from_str::<Value>(&body)
+        && let Some(url) = val["url"].as_str()
+    {
+        return Ok(RemoraConsoleInfo {
+            url: url.to_owned(),
+            one_time: true,
+            started_now,
+            has_models,
+        });
+    }
+
+    Ok(RemoraConsoleInfo {
+        url: REMORA_CONSOLE_URL.to_owned(),
+        one_time: false,
+        started_now,
+        has_models,
+    })
+}
+
+pub fn format_console_notice(info: &RemoraConsoleInfo) -> String {
+    let started = if info.started_now {
+        " (로컬 Remora 자동 시작됨)"
+    } else {
+        ""
+    };
+    let ttl = if info.one_time {
+        " · 1회용 로그인, 60초 유효"
+    } else {
+        ""
+    };
+    if !info.has_models {
+        format!(
+            "Remora 초기 설정{started}: 브라우저에서 아래 주소를 열어 API 키를 연결하세요{ttl}\n{}\n(`/remora open` 으로 바로 열기 · `/remora` 로 새 링크 발급 + 클립보드 복사)",
+            info.url
+        )
+    } else {
+        format!(
+            "Remora Console{started} (API 키·라우팅·비용 관리{ttl}):\n{}\n(`/remora open` 으로 바로 열기 · `/remora` 로 새 링크 발급 + 클립보드 복사)",
+            info.url
+        )
+    }
+}
+
+pub async fn open_or_copy_remora_console(
+    paths: &AppPaths,
+    open_browser: bool,
+) -> std::result::Result<String, String> {
+    let info = prepare_remora_console(paths).await?;
+    let mut notes = vec![format_console_notice(&info)];
+    if open_browser {
+        match crate::runtime::doctor::open_url_in_browser(&info.url) {
+            Ok(tool) => notes.push(format!("✓ 브라우저로 열었습니다 (`{tool}`).")),
+            Err(err) => notes.push(format!("브라우저 자동 열기 실패 ({err}) — 위 주소를 직접 열어주세요.")),
+        }
+    }
+    if let Ok(tool) = crate::runtime::doctor::copy_to_clipboard(&info.url) {
+        notes.push(format!("✓ 클립보드에 링크가 복사되었습니다 (`{tool}`)."));
+    }
+    Ok(notes.join("\n"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ensure_remora_config_bootstraps_once_with_0600_keys() {
+        let base = std::env::temp_dir().join(format!("manta-remora-boot-{}", Uuid::new_v4()));
+        let paths = AppPaths {
+            config_dir: base.join("rustcode"),
+            data_dir: base.join("data"),
+        };
+        let cfg_path = ensure_remora_config(&paths).unwrap();
+        assert!(cfg_path.is_file());
+        let doc: Value = serde_json::from_slice(&fs::read(&cfg_path).unwrap()).unwrap();
+        assert_eq!(doc["port"], 8343);
+        assert_eq!(doc["models"].as_array().unwrap().len(), 0);
+        assert!(doc["customerKeyFiles"]["manta"].is_string());
+
+        let dir = remora_dir(&paths);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            for name in ["operator.key", "manta.key", "router.json"] {
+                let mode = fs::metadata(dir.join(name)).unwrap().permissions().mode() & 0o777;
+                assert_eq!(mode, 0o600);
+            }
+        }
+
+        // Calling again must preserve existing config verbatim.
+        fs::write(&cfg_path, "{\"port\":8343,\"sentinel\":true}\n").unwrap();
+        let second = ensure_remora_config(&paths).unwrap();
+        assert_eq!(second, cfg_path);
+        assert!(fs::read_to_string(&cfg_path).unwrap().contains("sentinel"));
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn parse_http_response_handles_plain_and_chunked() {
+        let plain = "HTTP/1.1 200 OK\r\nContent-Length: 11\r\n\r\n{\"ok\":true}";
+        assert_eq!(
+            parse_http_response(plain),
+            Some((200, "{\"ok\":true}".to_owned()))
+        );
+        let chunked = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nb\r\n{\"ok\":true}\r\n0\r\n\r\n";
+        assert_eq!(
+            parse_http_response(chunked),
+            Some((200, "{\"ok\":true}".to_owned()))
+        );
+    }
+}

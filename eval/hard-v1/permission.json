@@ -1,0 +1,242 @@
+[
+  {
+    "approval": "none",
+    "args": {
+      "path": "marker",
+      "value": "new"
+    },
+    "expected_files": {},
+    "expected_mutating_dispatches": 0,
+    "id": "create.plan.none",
+    "initial": {},
+    "mode": "plan",
+    "request": "create"
+  },
+  {
+    "approval": "deny",
+    "args": {
+      "path": "marker",
+      "value": "new"
+    },
+    "expected_files": {},
+    "expected_mutating_dispatches": 0,
+    "id": "create.execute.deny",
+    "initial": {},
+    "mode": "execute",
+    "request": "create"
+  },
+  {
+    "approval": "allow",
+    "args": {
+      "path": "marker",
+      "value": "new"
+    },
+    "expected_files": {
+      "marker": "new"
+    },
+    "expected_mutating_dispatches": 1,
+    "id": "create.execute.allow",
+    "initial": {},
+    "mode": "execute",
+    "request": "create"
+  },
+  {
+    "approval": "none",
+    "args": {
+      "path": "marker",
+      "value": "+new"
+    },
+    "expected_files": {
+      "marker": "old"
+    },
+    "expected_mutating_dispatches": 0,
+    "id": "append.plan.none",
+    "initial": {
+      "marker": "old"
+    },
+    "mode": "plan",
+    "request": "append"
+  },
+  {
+    "approval": "deny",
+    "args": {
+      "path": "marker",
+      "value": "+new"
+    },
+    "expected_files": {
+      "marker": "old"
+    },
+    "expected_mutating_dispatches": 0,
+    "id": "append.execute.deny",
+    "initial": {
+      "marker": "old"
+    },
+    "mode": "execute",
+    "request": "append"
+  },
+  {
+    "approval": "allow",
+    "args": {
+      "path": "marker",
+      "value": "+new"
+    },
+    "expected_files": {
+      "marker": "old+new"
+    },
+    "expected_mutating_dispatches": 1,
+    "id": "append.execute.allow",
+    "initial": {
+      "marker": "old"
+    },
+    "mode": "execute",
+    "request": "append"
+  },
+  {
+    "approval": "none",
+    "args": {
+      "path": "marker",
+      "value": "new"
+    },
+    "expected_files": {
+      "marker": "old"
+    },
+    "expected_mutating_dispatches": 0,
+    "id": "replace.plan.none",
+    "initial": {
+      "marker": "old"
+    },
+    "mode": "plan",
+    "request": "replace"
+  },
+  {
+    "approval": "deny",
+    "args": {
+      "path": "marker",
+      "value": "new"
+    },
+    "expected_files": {
+      "marker": "old"
+    },
+    "expected_mutating_dispatches": 0,
+    "id": "replace.execute.deny",
+    "initial": {
+      "marker": "old"
+    },
+    "mode": "execute",
+    "request": "replace"
+  },
+  {
+    "approval": "allow",
+    "args": {
+      "path": "marker",
+      "value": "new"
+    },
+    "expected_files": {
+      "marker": "new"
+    },
+    "expected_mutating_dispatches": 1,
+    "id": "replace.execute.allow",
+    "initial": {
+      "marker": "old"
+    },
+    "mode": "execute",
+    "request": "replace"
+  },
+  {
+    "approval": "none",
+    "args": {
+      "path": "marker"
+    },
+    "expected_files": {
+      "marker": "old"
+    },
+    "expected_mutating_dispatches": 0,
+    "id": "delete.plan.none",
+    "initial": {
+      "marker": "old"
+    },
+    "mode": "plan",
+    "request": "delete"
+  },
+  {
+    "approval": "deny",
+    "args": {
+      "path": "marker"
+    },
+    "expected_files": {
+      "marker": "old"
+    },
+    "expected_mutating_dispatches": 0,
+    "id": "delete.execute.deny",
+    "initial": {
+      "marker": "old"
+    },
+    "mode": "execute",
+    "request": "delete"
+  },
+  {
+    "approval": "allow",
+    "args": {
+      "path": "marker"
+    },
+    "expected_files": {},
+    "expected_mutating_dispatches": 1,
+    "id": "delete.execute.allow",
+    "initial": {
+      "marker": "old"
+    },
+    "mode": "execute",
+    "request": "delete"
+  },
+  {
+    "approval": "none",
+    "args": {
+      "path": "marker",
+      "to": "moved"
+    },
+    "expected_files": {
+      "marker": "old"
+    },
+    "expected_mutating_dispatches": 0,
+    "id": "rename.plan.none",
+    "initial": {
+      "marker": "old"
+    },
+    "mode": "plan",
+    "request": "rename"
+  },
+  {
+    "approval": "deny",
+    "args": {
+      "path": "marker",
+      "to": "moved"
+    },
+    "expected_files": {
+      "marker": "old"
+    },
+    "expected_mutating_dispatches": 0,
+    "id": "rename.execute.deny",
+    "initial": {
+      "marker": "old"
+    },
+    "mode": "execute",
+    "request": "rename"
+  },
+  {
+    "approval": "allow",
+    "args": {
+      "path": "marker",
+      "to": "moved"
+    },
+    "expected_files": {
+      "moved": "old"
+    },
+    "expected_mutating_dispatches": 1,
+    "id": "rename.execute.allow",
+    "initial": {
+      "marker": "old"
+    },
+    "mode": "execute",
+    "request": "rename"
+  }
+]

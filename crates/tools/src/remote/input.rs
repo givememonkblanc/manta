@@ -69,8 +69,10 @@ impl Tool for DeviceClickTool {
             )
             .await?;
         Ok(ToolOutput {
+            unknown_effect: false,
             content: res.output,
             is_error: !res.ok,
+            exit_code: None,
             images: Vec::new(),
         })
     }
@@ -116,8 +118,10 @@ impl Tool for DeviceTypeTool {
             )
             .await?;
         Ok(ToolOutput {
+            unknown_effect: false,
             content: res.output,
             is_error: !res.ok,
+            exit_code: None,
             images: Vec::new(),
         })
     }
@@ -163,8 +167,10 @@ impl Tool for DeviceKeyTool {
             )
             .await?;
         Ok(ToolOutput {
+            unknown_effect: false,
             content: res.output,
             is_error: !res.ok,
+            exit_code: None,
             images: Vec::new(),
         })
     }
@@ -222,8 +228,10 @@ impl Tool for DeviceShellTool {
             )
             .await?;
         Ok(ToolOutput {
+            unknown_effect: false,
             content: res.output,
             is_error: !res.ok,
+            exit_code: None,
             images: Vec::new(),
         })
     }

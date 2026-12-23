@@ -56,6 +56,16 @@ impl Tool for ReadFileTool {
             .await
             .with_context(|| format!("Failed to read '{}'", path.display()))?;
 
+        if let Some(expected) = input.get("expected_sha256") {
+            let expected: [u8; 32] = serde_json::from_value(expected.clone())?;
+            if content.len() > 4 * 1024 * 1024
+                || rustcode_core::ExpectedFile::new(path, content.as_bytes()).sha256 != expected
+            {
+                return Ok(ToolOutput::err(
+                    "Artifact changed since production. Replan affected descendants.",
+                ));
+            }
+        }
         let lines: Vec<&str> = content.lines().collect();
         let total_lines = lines.len();
         let start = input

@@ -1,5 +1,5 @@
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::IntoResponse;
 use rustcode_protocol::{HubUiEvent, NodeCommand};
@@ -7,6 +7,11 @@ use serde::Deserialize;
 use serde_json::json;
 
 use super::HubState;
+
+#[derive(Deserialize)]
+pub struct LeaseQuery {
+    pub owner: Option<String>,
+}
 
 #[derive(Deserialize)]
 pub struct LeasePayload {
@@ -66,9 +71,14 @@ pub async fn release_device(
 pub async fn device_command(
     Path(id): Path<String>,
     State(state): State<HubState>,
+    Query(lease): Query<LeaseQuery>,
     Json(command): Json<NodeCommand>,
 ) -> impl IntoResponse {
-    match state.pool.send_command(&id, command).await {
+    match state
+        .pool
+        .send_as(&id, command, lease.owner.as_deref())
+        .await
+    {
         Ok(res) => (StatusCode::OK, Json(json!(res))),
         Err(err) => (
             StatusCode::BAD_GATEWAY,
@@ -219,5 +229,26 @@ pub async fn post_chat(
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(json!({ "error": format!("{e:#}") })),
         ),
+    }
+}
+
+pub async fn approvals(State(state): State<HubState>) -> impl IntoResponse {
+    (
+        [(header::CACHE_CONTROL, "no-store")],
+        Json(state.chat.approvals.list()),
+    )
+}
+
+#[derive(Deserialize)]
+pub struct Decision {
+    id: String,
+    allow: bool,
+}
+
+pub async fn decide(State(state): State<HubState>, Json(answer): Json<Decision>) -> StatusCode {
+    if state.chat.approvals.answer(&answer.id, answer.allow) {
+        StatusCode::NO_CONTENT
+    } else {
+        StatusCode::CONFLICT
     }
 }

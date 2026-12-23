@@ -3,8 +3,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use rustcode_core::{
-    AgentEvent, ApprovalDecision, ApprovalHandler, McpServerSpec, McpTransportSpec, RiskLevel,
-    TokenUsage, ToolCall, ToolResult,
+    AgentEvent, ApprovalDecision, ApprovalHandler, McpServerSpec, McpTransportSpec, Message,
+    RiskLevel, Role, TokenUsage, ToolCall, ToolResult,
 };
 use serde_json::{Value, json};
 use tokio::sync::{Mutex, mpsc};
@@ -43,9 +43,27 @@ pub fn mcp_specs_to_acp_json(specs: &[McpServerSpec]) -> Vec<Value> {
 
 pub struct AcpUpdateCtx {
     pub sink: Arc<Mutex<Option<mpsc::UnboundedSender<AgentEvent>>>>,
+    pub history_collector: Arc<Mutex<Option<Vec<Message>>>>,
     pub ctx_window: Arc<AtomicUsize>,
     pub ctx_used: Arc<AtomicUsize>,
     pub tool_names: HashMap<String, String>,
+}
+
+fn push_replay_chunk(history: &mut Vec<Message>, role: Role, text: &str) {
+    if text.is_empty() {
+        return;
+    }
+    if let Some(last) = history.last_mut()
+        && last.role == role
+    {
+        last.content.push_str(text);
+        return;
+    }
+    match role {
+        Role::User => history.push(Message::user(text)),
+        Role::Assistant => history.push(Message::assistant(text, Vec::new())),
+        _ => {}
+    }
 }
 
 impl AcpUpdateCtx {
@@ -66,12 +84,24 @@ impl AcpUpdateCtx {
                     self.ctx_used.store(used as usize, Ordering::SeqCst);
                 }
             }
+            "user_message_chunk" => {
+                if let Some(text) = update.pointer("/content/text").and_then(|v| v.as_str())
+                    && !text.is_empty()
+                    && let Some(hist) = self.history_collector.lock().await.as_mut()
+                {
+                    push_replay_chunk(hist, Role::User, text);
+                }
+            }
             "agent_message_chunk" => {
                 if let Some(text) = update.pointer("/content/text").and_then(|v| v.as_str())
                     && !text.is_empty()
-                    && let Some(tx) = self.sink.lock().await.as_ref()
                 {
-                    let _ = tx.send(AgentEvent::TextDelta(text.to_string()));
+                    if let Some(hist) = self.history_collector.lock().await.as_mut() {
+                        push_replay_chunk(hist, Role::Assistant, text);
+                    }
+                    if let Some(tx) = self.sink.lock().await.as_ref() {
+                        let _ = tx.send(AgentEvent::TextDelta(text.to_string()));
+                    }
                 }
             }
             "tool_call" => {
@@ -123,6 +153,7 @@ impl AcpUpdateCtx {
                                     tool_name: name,
                                     output: text_out,
                                     is_error: status != "completed",
+                                    exit_code: None,
                                     images: Vec::new(),
                                 },
                             });
@@ -313,6 +344,7 @@ mod tests {
         let (tx, mut rx) = mpsc::unbounded_channel();
         let mut ctx = AcpUpdateCtx {
             sink: Arc::new(Mutex::new(Some(tx))),
+            history_collector: Arc::new(Mutex::new(None)),
             ctx_window: Arc::new(AtomicUsize::new(0)),
             ctx_used: Arc::new(AtomicUsize::new(0)),
             tool_names: HashMap::new(),

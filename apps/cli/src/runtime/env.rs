@@ -105,6 +105,18 @@ pub fn detect_git_branch(workspace: &Path) -> Option<String> {
     }
 }
 
+pub async fn resume_latest_session(
+    agent: &mut Agent,
+    store: &dyn SessionStore,
+    workspace: &str,
+) -> Result<Option<String>> {
+    let sessions = store.list_sessions(Some(workspace)).await?;
+    let Some(latest) = sessions.first() else {
+        return Ok(None);
+    };
+    resume_session_by_prefix(agent, store, workspace, &latest.id).await
+}
+
 pub async fn resume_session_by_prefix(
     agent: &mut Agent,
     store: &dyn SessionStore,
@@ -146,4 +158,182 @@ pub async fn resume_session_by_prefix(
         )));
     }
     Ok(None)
+}
+
+pub const REMORA_BASE_URL: &str = "http://127.0.0.1:8343/v1";
+
+pub fn is_remora_url(url: &str) -> bool {
+    url.trim_end_matches('/') == REMORA_BASE_URL
+}
+
+pub fn remora_product_name() -> String {
+    std::env::var("MANTA_REMORA_CLIENT")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "manta".to_string())
+}
+
+/// Only a configured loopback Remora endpoint can receive a product credential.
+/// The launcher supplies a product name, never a key or an arbitrary filename.
+pub fn remora_key(config_dir: &Path, url: Option<&str>, product: &str) -> Result<Option<String>> {
+    if url.map(|s| s.trim_end_matches('/')) != Some(REMORA_BASE_URL) {
+        return Ok(None);
+    }
+    let dir = config_dir.with_file_name("remora");
+    if !dir.join("router.json").is_file() {
+        return Ok(None);
+    }
+    if !matches!(product, "manta" | "ide" | "fin") {
+        bail!("Unknown Remora client");
+    }
+    let key = std::fs::read_to_string(dir.join(format!("{product}.key")))?;
+    let key = key.trim();
+    if key.len() < 24 || !key.bytes().all(|b| b.is_ascii_graphic()) {
+        bail!("Invalid Remora client credential");
+    }
+    Ok(Some(key.to_owned()))
+}
+
+#[cfg(test)]
+mod resume_tests {
+    use std::sync::Arc;
+
+    use rustcode_core::{
+        AgentConfig, AutoApproveHandler, ChatResponse, LlmProvider, Message, ProviderKind,
+        TokenUsage, ToolContext, ToolDefinition, ToolRegistry,
+    };
+    use rustcode_storage::FileSessionStore;
+    use tokio::sync::mpsc;
+
+    use super::*;
+
+    struct DummyProvider;
+
+    #[async_trait::async_trait]
+    impl LlmProvider for DummyProvider {
+        fn kind(&self) -> ProviderKind {
+            ProviderKind::OpenAi
+        }
+
+        fn model(&self) -> &str {
+            "dummy"
+        }
+
+        async fn stream_chat(
+            &self,
+            _system_prompt: &str,
+            _messages: &[Message],
+            _tools: &[ToolDefinition],
+            _delta_tx: mpsc::UnboundedSender<String>,
+        ) -> Result<ChatResponse> {
+            Ok(ChatResponse {
+                content: String::new(),
+                tool_calls: vec![],
+                usage: TokenUsage::default(),
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn resume_latest_session_loads_most_recent_for_workspace() {
+        let root = std::env::temp_dir().join(format!("manta-resume-latest-{}", uuid::Uuid::new_v4()));
+        let store = FileSessionStore::new(root.clone());
+        let ws = root.display().to_string();
+
+        let mut agent = Agent::new(
+            Arc::new(DummyProvider),
+            Arc::new(ToolRegistry::new()),
+            Arc::new(AutoApproveHandler),
+            ToolContext::new(root.clone()),
+            AgentConfig::default(),
+        );
+
+        assert!(
+            resume_latest_session(&mut agent, &store, &ws)
+                .await
+                .unwrap()
+                .is_none()
+        );
+
+        // Save older and newer sessions with explicit timestamps to avoid same-second ties.
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(
+            root.join("older111.json"),
+            serde_json::json!({
+                "id": "older111",
+                "workspace": ws,
+                "title": "old task",
+                "updated_at_epoch_secs": 100,
+                "messages": [{"role": "user", "content": "old"}]
+            })
+            .to_string(),
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("newer222.json"),
+            serde_json::json!({
+                "id": "newer222",
+                "workspace": ws,
+                "title": "latest task",
+                "updated_at_epoch_secs": 200,
+                "messages": [
+                    {"role": "user", "content": "hi"},
+                    {"role": "assistant", "content": "hello"}
+                ]
+            })
+            .to_string(),
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("other333.json"),
+            serde_json::json!({
+                "id": "other333",
+                "workspace": "/some/other/workspace",
+                "title": "other ws",
+                "updated_at_epoch_secs": 999,
+                "messages": [{"role": "user", "content": "wrong ws"}]
+            })
+            .to_string(),
+        )
+        .unwrap();
+
+        let msg = resume_latest_session(&mut agent, &store, &ws)
+            .await
+            .unwrap()
+            .expect("should resume latest session");
+        assert!(msg.contains("newer222"));
+        assert_eq!(agent.session_id(), "newer222");
+        assert_eq!(agent.history_len(), 2);
+
+        let _ = std::fs::remove_dir_all(root);
+    }
+}
+
+#[cfg(test)]
+mod remora_tests {
+    use super::*;
+    #[test]
+    fn remora_is_endpoint_bound_and_missing_client_keys_fail_closed() {
+        let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let dir = root.join("remora");
+        std::fs::create_dir_all(&dir).unwrap();
+        let config = root.join("rustcode");
+        let url = Some("http://127.0.0.1:8343/v1");
+        assert!(remora_key(&config, url, "ide").unwrap().is_none());
+        std::fs::write(dir.join("router.json"), "{}").unwrap();
+        std::fs::write(dir.join("ide.key"), "x".repeat(32)).unwrap();
+        assert_eq!(
+            remora_key(&config, url, "ide").unwrap(),
+            Some("x".repeat(32))
+        );
+        assert!(remora_key(&config, url, "fin").is_err());
+        assert!(remora_key(&config, url, "operator").is_err());
+        assert!(
+            remora_key(&config, Some("https://example.org/v1"), "ide")
+                .unwrap()
+                .is_none()
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
 }

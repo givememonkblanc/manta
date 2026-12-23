@@ -41,6 +41,7 @@ pub fn build_router(state: HubState) -> Router {
         )
         .route("/api/files", get(api::list_files))
         .route("/api/files/{name}", get(api::get_file).put(api::put_file))
+        .route("/api/chat/approvals", get(api::approvals).post(api::decide))
         .route("/api/chat", get(api::get_chat).post(api::post_chat))
         .route(
             "/mcp",

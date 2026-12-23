@@ -1,0 +1,702 @@
+{
+  "date": "2026-12-20",
+  "profile": "linux-debug",
+  "scope": "development regression only",
+  "workspace_tests_passed": 81,
+  "guards": {
+    "reference": {
+      "review": false,
+      "review-graph": true,
+      "review-normal": true,
+      "invalid-repair": false,
+      "invalid-repeat": false,
+      "invalid-name": false,
+      "invalid-type": false,
+      "allow": true,
+      "reject": true,
+      "changed": true,
+      "cancel": true,
+      "ask-auto": true,
+      "timeout": true,
+      "artifact": true,
+      "changed-artifact": true,
+      "denied-final": true,
+      "check-last": false,
+      "check-fail": false,
+      "check-tokens": false,
+      "invalid-budget": false,
+      "tools": true,
+      "verification": true,
+      "deadline": true,
+      "tokens": true,
+      "retry": true,
+      "child": true
+    },
+    "final": {
+      "review": true,
+      "review-graph": true,
+      "review-normal": true,
+      "invalid-repair": true,
+      "invalid-repeat": true,
+      "invalid-name": true,
+      "invalid-type": true,
+      "allow": true,
+      "reject": true,
+      "changed": true,
+      "cancel": true,
+      "ask-auto": true,
+      "timeout": true,
+      "artifact": true,
+      "changed-artifact": true,
+      "denied-final": true,
+      "check-last": true,
+      "check-fail": true,
+      "check-tokens": true,
+      "invalid-budget": true,
+      "tools": true,
+      "verification": true,
+      "deadline": true,
+      "tokens": true,
+      "retry": true,
+      "child": true
+    }
+  },
+  "verification_with_reef": [
+    {
+      "case": "unchecked-control",
+      "cli_exit": 0,
+      "checks": 0,
+      "file_correct": false,
+      "model_saw_failure": false,
+      "accepted": true
+    },
+    {
+      "case": "repair",
+      "cli_exit": 0,
+      "checks": 2,
+      "file_correct": true,
+      "model_saw_failure": true,
+      "accepted": true
+    },
+    {
+      "case": "already-valid",
+      "cli_exit": 0,
+      "checks": 1,
+      "file_correct": true,
+      "model_saw_failure": false,
+      "accepted": true
+    },
+    {
+      "case": "exhausted",
+      "cli_exit": 1,
+      "checks": 3,
+      "file_correct": false,
+      "model_saw_failure": true,
+      "accepted": true
+    },
+    {
+      "case": "no-repair",
+      "cli_exit": 1,
+      "checks": 1,
+      "file_correct": false,
+      "model_saw_failure": true,
+      "accepted": true
+    },
+    {
+      "case": "diagnostic",
+      "cli_exit": 1,
+      "checks": 1,
+      "file_correct": false,
+      "model_saw_failure": true,
+      "accepted": true
+    },
+    {
+      "case": "shell-repair",
+      "cli_exit": 0,
+      "checks": 2,
+      "file_correct": true,
+      "model_saw_failure": true,
+      "accepted": true
+    },
+    {
+      "case": "step-limit-pass",
+      "cli_exit": 0,
+      "checks": 1,
+      "file_correct": true,
+      "model_saw_failure": false,
+      "accepted": true
+    },
+    {
+      "case": "step-limit-fail",
+      "cli_exit": 1,
+      "checks": 1,
+      "file_correct": false,
+      "model_saw_failure": false,
+      "accepted": true
+    },
+    {
+      "case": "deny",
+      "cli_exit": 1,
+      "checks": 0,
+      "file_correct": false,
+      "model_saw_failure": false,
+      "accepted": true
+    },
+    {
+      "case": "plan",
+      "cli_exit": 2,
+      "checks": 0,
+      "file_correct": false,
+      "model_saw_failure": false,
+      "accepted": true
+    }
+  ],
+  "coding": {
+    "model": "DeepSeek-V4-Flash-Vision-Exp",
+    "suite_sha256": "7e84153a710a8b5d56caeef3cd9341981d09c4b5e10281e90ad4da876b2a320f",
+    "tasks": "first eight hard-v1 coding tasks, two per category",
+    "steps": 20,
+    "timeout_seconds": 240,
+    "workers": 4,
+    "isolation": "bubblewrap",
+    "order": "Group A indices 0,2,5,7. Group B indices 1,3,4,6. Reference A, candidate A, candidate B, reference B, challenger A, challenger B, post_edit A, post_edit B.",
+    "versions": {
+      "reference": "previous native build",
+      "candidate": "experiment with a short round target",
+      "challenger": "experiment with expanded instructions and post-edit reminder",
+      "post_edit": "unconditional post-edit reminder after a file edit without a subsequent successful command in its batch"
+    },
+    "limits": "Single attempts on a reused sample. Service load and cache state uncontrolled. Only the first comparison was counterbalanced. Timing is descriptive. Cost and full-suite performance unmeasured.",
+    "summary": {
+      "reference": {
+        "sha256": "d819fc245c3ad74346796355407429ca0513ae49aead9ddada411fb2e09a55a6",
+        "passed": 7,
+        "timeouts": 0,
+        "both_passed": 7,
+        "gains": [],
+        "losses": [],
+        "median_paired_time_reduction_pct": 0.0
+      },
+      "candidate": {
+        "sha256": "748e5f39e451cf963720b4e4f77598e38ec333edc1f0a67c0ecb7a2fd75a52e5",
+        "passed": 4,
+        "timeouts": 0,
+        "both_passed": 4,
+        "gains": [],
+        "losses": [
+          "ranked-ballots-feature",
+          "weighted-cycle-bug",
+          "dedup-sessions-feature"
+        ],
+        "median_paired_time_reduction_pct": 12.22
+      },
+      "challenger": {
+        "sha256": "0de0a3608838fdf8f2c6cbbfca34400604d16f65a496211919801079ff0dcfe6",
+        "passed": 3,
+        "timeouts": 4,
+        "both_passed": 3,
+        "gains": [],
+        "losses": [
+          "revision-feed-bug",
+          "integer-allocation-refactor",
+          "grouped-checkpoint-tests",
+          "weighted-cycle-bug"
+        ],
+        "median_paired_time_reduction_pct": -21.85
+      },
+      "post_edit": {
+        "sha256": "238809620323839afb56a69b5eceba5325ec22f0e91935b332f805ad2c58cfe4",
+        "passed": 5,
+        "timeouts": 1,
+        "both_passed": 5,
+        "gains": [],
+        "losses": [
+          "ranked-ballots-feature",
+          "grouped-checkpoint-tests"
+        ],
+        "median_paired_time_reduction_pct": -32.9
+      }
+    },
+    "tasks_by_version": {
+      "reference": [
+        {
+          "task": "revision-feed-bug",
+          "status": "returned",
+          "verdict": "pass",
+          "seconds": 85.652,
+          "reported_in_out_tokens": [
+            24978,
+            2232
+          ],
+          "provider_calls": 5,
+          "finished": 5
+        },
+        {
+          "task": "ranked-ballots-feature",
+          "status": "returned",
+          "verdict": "pass",
+          "seconds": 149.934,
+          "reported_in_out_tokens": [
+            44559,
+            1783
+          ],
+          "provider_calls": 10,
+          "finished": 10
+        },
+        {
+          "task": "integer-allocation-refactor",
+          "status": "returned",
+          "verdict": "pass",
+          "seconds": 81.342,
+          "reported_in_out_tokens": [
+            22038,
+            1027
+          ],
+          "provider_calls": 5,
+          "finished": 5
+        },
+        {
+          "task": "grouped-checkpoint-tests",
+          "status": "returned",
+          "verdict": "pass",
+          "seconds": 121.796,
+          "reported_in_out_tokens": [
+            35329,
+            2191
+          ],
+          "provider_calls": 7,
+          "finished": 7
+        },
+        {
+          "task": "weighted-cycle-bug",
+          "status": "returned",
+          "verdict": "pass",
+          "seconds": 145.547,
+          "reported_in_out_tokens": [
+            43999,
+            2363
+          ],
+          "provider_calls": 9,
+          "finished": 9
+        },
+        {
+          "task": "dedup-sessions-feature",
+          "status": "returned",
+          "verdict": "pass",
+          "seconds": 108.196,
+          "reported_in_out_tokens": [
+            49212,
+            2029
+          ],
+          "provider_calls": 11,
+          "finished": 11
+        },
+        {
+          "task": "line-framing-refactor",
+          "status": "returned",
+          "verdict": "pass",
+          "seconds": 132.172,
+          "reported_in_out_tokens": [
+            32603,
+            2114
+          ],
+          "provider_calls": 7,
+          "finished": 7
+        },
+        {
+          "task": "asof-join-tests",
+          "status": "cli_failed",
+          "verdict": "cli_failed",
+          "seconds": 69.918,
+          "reported_in_out_tokens": null,
+          "provider_calls": 3,
+          "finished": 3
+        }
+      ],
+      "candidate": [
+        {
+          "task": "revision-feed-bug",
+          "status": "returned",
+          "verdict": "pass",
+          "seconds": 70.732,
+          "reported_in_out_tokens": [
+            17896,
+            1597
+          ],
+          "provider_calls": 4,
+          "finished": 4
+        },
+        {
+          "task": "ranked-ballots-feature",
+          "status": "returned",
+          "verdict": "hidden_acceptance_failed",
+          "seconds": 100.749,
+          "reported_in_out_tokens": [
+            26815,
+            1712
+          ],
+          "provider_calls": 6,
+          "finished": 6
+        },
+        {
+          "task": "integer-allocation-refactor",
+          "status": "returned",
+          "verdict": "pass",
+          "seconds": 75.262,
+          "reported_in_out_tokens": [
+            27070,
+            1013
+          ],
+          "provider_calls": 6,
+          "finished": 6
+        },
+        {
+          "task": "grouped-checkpoint-tests",
+          "status": "returned",
+          "verdict": "pass",
+          "seconds": 117.289,
+          "reported_in_out_tokens": [
+            60186,
+            2544
+          ],
+          "provider_calls": 10,
+          "finished": 10
+        },
+        {
+          "task": "weighted-cycle-bug",
+          "status": "returned",
+          "verdict": "hidden_acceptance_failed",
+          "seconds": 58.929,
+          "reported_in_out_tokens": [
+            8959,
+            786
+          ],
+          "provider_calls": 3,
+          "finished": 3
+        },
+        {
+          "task": "dedup-sessions-feature",
+          "status": "returned",
+          "verdict": "hidden_acceptance_failed",
+          "seconds": 63.874,
+          "reported_in_out_tokens": [
+            8540,
+            821
+          ],
+          "provider_calls": 3,
+          "finished": 3
+        },
+        {
+          "task": "line-framing-refactor",
+          "status": "returned",
+          "verdict": "pass",
+          "seconds": 109.745,
+          "reported_in_out_tokens": [
+            32642,
+            1347
+          ],
+          "provider_calls": 7,
+          "finished": 7
+        },
+        {
+          "task": "asof-join-tests",
+          "status": "returned",
+          "verdict": "mutant_survived_or_tests_errored",
+          "seconds": 55.414,
+          "reported_in_out_tokens": [
+            9178,
+            570
+          ],
+          "provider_calls": 3,
+          "finished": 3
+        }
+      ],
+      "challenger": [
+        {
+          "task": "revision-feed-bug",
+          "status": "timeout",
+          "verdict": "timeout",
+          "seconds": 240.007,
+          "reported_in_out_tokens": null,
+          "provider_calls": 8,
+          "finished": 7
+        },
+        {
+          "task": "ranked-ballots-feature",
+          "status": "returned",
+          "verdict": "pass",
+          "seconds": 149.672,
+          "reported_in_out_tokens": [
+            37237,
+            2106
+          ],
+          "provider_calls": 8,
+          "finished": 8
+        },
+        {
+          "task": "integer-allocation-refactor",
+          "status": "timeout",
+          "verdict": "timeout",
+          "seconds": 240.009,
+          "reported_in_out_tokens": null,
+          "provider_calls": 8,
+          "finished": 7
+        },
+        {
+          "task": "grouped-checkpoint-tests",
+          "status": "timeout",
+          "verdict": "timeout",
+          "seconds": 240.011,
+          "reported_in_out_tokens": null,
+          "provider_calls": 18,
+          "finished": 17
+        },
+        {
+          "task": "weighted-cycle-bug",
+          "status": "returned",
+          "verdict": "hidden_acceptance_failed",
+          "seconds": 101.942,
+          "reported_in_out_tokens": [
+            21805,
+            998
+          ],
+          "provider_calls": 5,
+          "finished": 5
+        },
+        {
+          "task": "dedup-sessions-feature",
+          "status": "returned",
+          "verdict": "pass",
+          "seconds": 224.81,
+          "reported_in_out_tokens": [
+            33657,
+            1929
+          ],
+          "provider_calls": 7,
+          "finished": 7
+        },
+        {
+          "task": "line-framing-refactor",
+          "status": "returned",
+          "verdict": "pass",
+          "seconds": 161.055,
+          "reported_in_out_tokens": [
+            46436,
+            3272
+          ],
+          "provider_calls": 9,
+          "finished": 9
+        },
+        {
+          "task": "asof-join-tests",
+          "status": "timeout",
+          "verdict": "timeout",
+          "seconds": 240.026,
+          "reported_in_out_tokens": null,
+          "provider_calls": 8,
+          "finished": 7
+        }
+      ],
+      "post_edit": [
+        {
+          "task": "revision-feed-bug",
+          "status": "returned",
+          "verdict": "pass",
+          "seconds": 135.392,
+          "reported_in_out_tokens": [
+            44450,
+            2323
+          ],
+          "provider_calls": 9,
+          "finished": 9
+        },
+        {
+          "task": "ranked-ballots-feature",
+          "status": "returned",
+          "verdict": "hidden_acceptance_failed",
+          "seconds": 216.449,
+          "reported_in_out_tokens": [
+            76283,
+            3575
+          ],
+          "provider_calls": 15,
+          "finished": 15
+        },
+        {
+          "task": "integer-allocation-refactor",
+          "status": "returned",
+          "verdict": "pass",
+          "seconds": 139.237,
+          "reported_in_out_tokens": [
+            46272,
+            1847
+          ],
+          "provider_calls": 9,
+          "finished": 9
+        },
+        {
+          "task": "grouped-checkpoint-tests",
+          "status": "timeout",
+          "verdict": "timeout",
+          "seconds": 240.01,
+          "reported_in_out_tokens": null,
+          "provider_calls": 19,
+          "finished": 18
+        },
+        {
+          "task": "weighted-cycle-bug",
+          "status": "returned",
+          "verdict": "pass",
+          "seconds": 193.432,
+          "reported_in_out_tokens": [
+            64150,
+            2708
+          ],
+          "provider_calls": 13,
+          "finished": 13
+        },
+        {
+          "task": "dedup-sessions-feature",
+          "status": "returned",
+          "verdict": "pass",
+          "seconds": 142.731,
+          "reported_in_out_tokens": [
+            44376,
+            2025
+          ],
+          "provider_calls": 10,
+          "finished": 10
+        },
+        {
+          "task": "line-framing-refactor",
+          "status": "returned",
+          "verdict": "pass",
+          "seconds": 108.768,
+          "reported_in_out_tokens": [
+            31160,
+            1368
+          ],
+          "provider_calls": 7,
+          "finished": 7
+        },
+        {
+          "task": "asof-join-tests",
+          "status": "returned",
+          "verdict": "mutant_survived_or_tests_errored",
+          "seconds": 83.454,
+          "reported_in_out_tokens": [
+            12797,
+            1307
+          ],
+          "provider_calls": 4,
+          "finished": 4
+        }
+      ]
+    },
+    "latency_definition": "Median of 100 * (1 - version_seconds / reference_seconds) over common successes only"
+  },
+  "graph_compaction": [
+    {
+      "padding_bytes_per_note": 16,
+      "summary_calls": 0,
+      "saved_cp_after_each_turn": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "unknown_checkpoint": false,
+      "completed": [
+        "gate",
+        "tail"
+      ],
+      "cli_exit": 0,
+      "tail_evidence": true
+    },
+    {
+      "padding_bytes_per_note": 250000,
+      "summary_calls": 1,
+      "saved_cp_after_each_turn": [
+        1,
+        1,
+        1,
+        0
+      ],
+      "unknown_checkpoint": false,
+      "completed": [
+        "gate",
+        "tail"
+      ],
+      "cli_exit": 0,
+      "tail_evidence": true
+    }
+  ],
+  "guard_totals": {
+    "reference": 17,
+    "final": 26
+  },
+  "guards_sha256": "0774d3c82e76b30ad0acc8028518e91cd4ed8383ed0ab2841c9e1bd2ff4f717c",
+  "final_binary_sha256": "a6ec32433b3b3d8ae7314fd4f3f654269e23e6cc2078d90691c1768fe922cc39",
+  "final_followup": {
+    "scope": "Group B only. Chosen because both regressions were in this group. All four tasks rerun with four workers. Do not combine with earlier Group A runs.",
+    "change": "Only include post-edit guidance when approaching an execution limit.",
+    "reference_passed": 4,
+    "post_edit_passed": 2,
+    "final_passed": 3,
+    "rows": [
+      {
+        "task": "ranked-ballots-feature",
+        "category": "feature",
+        "status": "returned",
+        "verdict": "pass",
+        "accepted": true,
+        "seconds": 117.625,
+        "reported_in_out_tokens": [
+          30739,
+          1500
+        ],
+        "provider_calls": 7,
+        "finished": 7
+      },
+      {
+        "task": "grouped-checkpoint-tests",
+        "category": "tests",
+        "status": "timeout",
+        "verdict": "timeout",
+        "accepted": false,
+        "seconds": 240.021,
+        "reported_in_out_tokens": null,
+        "provider_calls": 19,
+        "finished": 18
+      },
+      {
+        "task": "weighted-cycle-bug",
+        "category": "bug",
+        "status": "returned",
+        "verdict": "pass",
+        "accepted": true,
+        "seconds": 105.736,
+        "reported_in_out_tokens": [
+          33055,
+          3093
+        ],
+        "provider_calls": 6,
+        "finished": 6
+      },
+      {
+        "task": "line-framing-refactor",
+        "category": "refactor",
+        "status": "returned",
+        "verdict": "pass",
+        "accepted": true,
+        "seconds": 127.668,
+        "reported_in_out_tokens": [
+          36204,
+          1310
+        ],
+        "provider_calls": 8,
+        "finished": 8
+      }
+    ]
+  }
+}

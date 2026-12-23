@@ -105,7 +105,13 @@ pub fn draw_input_box(frame: &mut Frame, app: &TuiApp, area: Rect) {
             Style::default().fg(Color::DarkGray),
         ))
     } else {
-        Paragraph::new(app.input.text.as_str()).wrap(Wrap { trim: false })
+        let styled_lines: Vec<Line<'static>> = app
+            .input
+            .text
+            .split('\n')
+            .map(highlight_paste_pills)
+            .collect();
+        Paragraph::new(styled_lines).wrap(Wrap { trim: false })
     };
 
     let widget = display.block(
@@ -118,21 +124,56 @@ pub fn draw_input_box(frame: &mut Frame, app: &TuiApp, area: Rect) {
 
     let any_modal_open = app.pending_approval.is_some()
         || app.pending_question.is_some()
-        || app.session_picker.is_some();
+        || app.session_picker.is_some()
+        || app.model_picker.is_some()
+        || app.api_key_prompt.is_some()
+        || app.auth_modal.is_some()
+        || app.selected_entry.is_some();
     if !any_modal_open {
-        let (row, col) = app.input.cursor_row_col();
+        let usable_width = area.width.saturating_sub(2) as usize;
+        let (row, col) = app.input.cursor_row_col(usable_width);
         let x = (area.x + 1 + col).min(area.x + area.width.saturating_sub(2));
         let y = (area.y + 1 + row).min(area.y + area.height.saturating_sub(2));
         frame.set_cursor_position((x, y));
     }
 }
 
-pub fn draw_footer(frame: &mut Frame, _app: &TuiApp, area: Rect) {
+pub fn draw_footer(frame: &mut Frame, app: &TuiApp, area: Rect) {
+    if let Some((msg, _)) = &app.copy_flash {
+        let notice = Line::from(vec![
+            Span::styled(
+                format!(" ✓ {msg} "),
+                Style::default()
+                    .fg(Color::Black)
+                    .bg(Color::Green)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled("  Drag any text to copy", Style::default().fg(Color::DarkGray)),
+        ]);
+        frame.render_widget(Paragraph::new(notice), area);
+        return;
+    }
+    if app.selected_entry.is_some() {
+        let sel_hints = Line::from(vec![
+            Span::styled(" ↑/↓", Style::default().fg(Color::Cyan)),
+            Span::styled(" Block  ", Style::default().fg(Color::DarkGray)),
+            Span::styled("Space/Enter", Style::default().fg(Color::Cyan)),
+            Span::styled(" Expand  ", Style::default().fg(Color::DarkGray)),
+            Span::styled("c", Style::default().fg(Color::Cyan)),
+            Span::styled(" Copy Block  ", Style::default().fg(Color::DarkGray)),
+            Span::styled("b", Style::default().fg(Color::Cyan)),
+            Span::styled(" Copy Code  ", Style::default().fg(Color::DarkGray)),
+            Span::styled("Esc", Style::default().fg(Color::Cyan)),
+            Span::styled(" Back to Prompt", Style::default().fg(Color::DarkGray)),
+        ]);
+        frame.render_widget(Paragraph::new(sel_hints), area);
+        return;
+    }
     let hints = Line::from(vec![
         Span::styled(" Enter", Style::default().fg(Color::Cyan)),
         Span::styled(" Send  ", Style::default().fg(Color::DarkGray)),
-        Span::styled("Alt+Enter", Style::default().fg(Color::Cyan)),
-        Span::styled(" Newline  ", Style::default().fg(Color::DarkGray)),
+        Span::styled("Ctrl+E", Style::default().fg(Color::Cyan)),
+        Span::styled(" Select Block  ", Style::default().fg(Color::DarkGray)),
         Span::styled("Tab", Style::default().fg(Color::Cyan)),
         Span::styled(" Plan/Build  ", Style::default().fg(Color::DarkGray)),
         Span::styled("Ctrl+O", Style::default().fg(Color::Cyan)),
@@ -145,4 +186,33 @@ pub fn draw_footer(frame: &mut Frame, _app: &TuiApp, area: Rect) {
         Span::styled(" Quit", Style::default().fg(Color::DarkGray)),
     ]);
     frame.render_widget(Paragraph::new(hints), area);
+}
+
+fn highlight_paste_pills(line: &str) -> Line<'static> {
+    let mut spans: Vec<Span<'static>> = Vec::new();
+    let mut rest = line;
+    while let Some(start) = rest.find("[Pasted #") {
+        if start > 0 {
+            spans.push(Span::raw(rest[..start].to_string()));
+        }
+        let after = &rest[start..];
+        if let Some(end) = after.find(']') {
+            spans.push(Span::styled(
+                after[..=end].to_string(),
+                Style::default()
+                    .fg(Color::Black)
+                    .bg(Color::Yellow)
+                    .add_modifier(Modifier::BOLD),
+            ));
+            rest = &after[end + 1..];
+        } else {
+            spans.push(Span::raw(after.to_string()));
+            rest = "";
+            break;
+        }
+    }
+    if !rest.is_empty() || spans.is_empty() {
+        spans.push(Span::raw(rest.to_string()));
+    }
+    Line::from(spans)
 }

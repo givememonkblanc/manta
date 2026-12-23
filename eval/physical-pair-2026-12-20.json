@@ -1,0 +1,30 @@
+{
+  "status": "expired",
+  "connected": [],
+  "devices": {
+    "ryzen": {
+      "os": "linux",
+      "arch": "x86_64",
+      "peer": "100.64.0.1"
+    }
+  },
+  "rounds": [],
+  "tests": [
+    "agent::tests::agent_auto_compacts_and_forks_session",
+    "agent::tests::agent_compacts_history",
+    "agent::tests::agent_executes_tool_and_finishes_turn",
+    "agent::tests::agent_folds_mid_turn_steering_and_builds_repo_map",
+    "agent::tests::agent_runs_multiple_readonly_tools_in_parallel",
+    "agent::tests::agent_synthesizes_final_answer_when_reaching_max_steps",
+    "agent::tests::compact_preserves_recent_verbatim_tail",
+    "agent::tests::empty_first_response_is_retried_once_and_charged_to_usage",
+    "agent::tests::mixed_calls_parallelize_adjacent_reads_and_finish_before_the_barrier",
+    "agent::tests::stale_tool_outputs_are_pruned_while_recent_turns_stay_intact"
+  ],
+  "bundle_sha256": {
+    "ryzen": "6e00273b578fdb5152e5a95107ee5fd94d1b78a17f7527eb497b36694ee12b8e",
+    "windows": "2554465e0e00d82a4389b899eabb606ec8e1a5df6edbc3697d09a785874734da"
+  },
+  "scope": "Manta core regression jobs; physical nodes; no LLM calls",
+  "expires_at": "2026-12-20T02:33:27.310113+00:00"
+}

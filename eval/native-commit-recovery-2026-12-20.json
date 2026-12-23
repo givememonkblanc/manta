@@ -1,0 +1,32 @@
+{
+  "binary_sha256": "77420b9590e72ea9d7dd64b2a28ee2a5b3e357d8c7acba31d444cd0d96556f39",
+  "cases": [
+    {
+      "case": "committed",
+      "first_exit": -9,
+      "resume_exit": 0,
+      "applications": 1,
+      "verified": true,
+      "next_step": true,
+      "accepted": true
+    },
+    {
+      "case": "missing",
+      "first_exit": -9,
+      "resume_exit": 0,
+      "applications": 1,
+      "verified": false,
+      "next_step": false,
+      "accepted": true
+    },
+    {
+      "case": "wrong-token",
+      "first_exit": -9,
+      "resume_exit": 0,
+      "applications": 1,
+      "verified": false,
+      "next_step": false,
+      "accepted": true
+    }
+  ]
+}

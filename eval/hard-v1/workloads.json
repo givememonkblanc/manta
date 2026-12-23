@@ -1,0 +1,1936 @@
+{
+  "paired": [
+    {
+      "first": "reference",
+      "task": "revision-feed-bug"
+    },
+    {
+      "first": "candidate",
+      "task": "ranked-ballots-feature"
+    },
+    {
+      "first": "reference",
+      "task": "integer-allocation-refactor"
+    },
+    {
+      "first": "candidate",
+      "task": "grouped-checkpoint-tests"
+    },
+    {
+      "first": "reference",
+      "task": "weighted-cycle-bug"
+    },
+    {
+      "first": "candidate",
+      "task": "dedup-sessions-feature"
+    },
+    {
+      "first": "reference",
+      "task": "line-framing-refactor"
+    },
+    {
+      "first": "candidate",
+      "task": "asof-join-tests"
+    },
+    {
+      "first": "reference",
+      "task": "batch-packing-bug"
+    },
+    {
+      "first": "candidate",
+      "task": "rolling-quota-feature"
+    },
+    {
+      "first": "reference",
+      "task": "path-routing-refactor"
+    },
+    {
+      "first": "candidate",
+      "task": "calendar-capacity-tests"
+    },
+    {
+      "first": "reference",
+      "task": "blackout-gaps-bug"
+    },
+    {
+      "first": "candidate",
+      "task": "savepoint-stack-feature"
+    },
+    {
+      "first": "reference",
+      "task": "lease-timeline-refactor"
+    },
+    {
+      "first": "candidate",
+      "task": "cursor-page-tests"
+    },
+    {
+      "first": "reference",
+      "task": "shard-reconciliation-bug"
+    },
+    {
+      "first": "candidate",
+      "task": "relative-splices-feature"
+    },
+    {
+      "first": "reference",
+      "task": "alias-resolution-refactor"
+    },
+    {
+      "first": "candidate",
+      "task": "revision-feed-tests"
+    },
+    {
+      "first": "reference",
+      "task": "sparse-chunks-bug"
+    },
+    {
+      "first": "candidate",
+      "task": "weighted-cache-feature"
+    },
+    {
+      "first": "reference",
+      "task": "overlay-config-refactor"
+    },
+    {
+      "first": "candidate",
+      "task": "weighted-cycle-tests"
+    },
+    {
+      "first": "reference",
+      "task": "rle-window-bug"
+    },
+    {
+      "first": "candidate",
+      "task": "dependency-waves-feature"
+    },
+    {
+      "first": "reference",
+      "task": "fifo-lots-refactor"
+    },
+    {
+      "first": "candidate",
+      "task": "batch-packing-tests"
+    },
+    {
+      "first": "reference",
+      "task": "ranked-ballots-bug"
+    },
+    {
+      "first": "candidate",
+      "task": "integer-allocation-feature"
+    },
+    {
+      "first": "reference",
+      "task": "grouped-checkpoint-refactor"
+    },
+    {
+      "first": "candidate",
+      "task": "blackout-gaps-tests"
+    },
+    {
+      "first": "reference",
+      "task": "dedup-sessions-bug"
+    },
+    {
+      "first": "candidate",
+      "task": "line-framing-feature"
+    },
+    {
+      "first": "reference",
+      "task": "asof-join-refactor"
+    },
+    {
+      "first": "candidate",
+      "task": "shard-reconciliation-tests"
+    },
+    {
+      "first": "reference",
+      "task": "rolling-quota-bug"
+    },
+    {
+      "first": "candidate",
+      "task": "path-routing-feature"
+    },
+    {
+      "first": "reference",
+      "task": "calendar-capacity-refactor"
+    },
+    {
+      "first": "candidate",
+      "task": "sparse-chunks-tests"
+    },
+    {
+      "first": "reference",
+      "task": "savepoint-stack-bug"
+    },
+    {
+      "first": "candidate",
+      "task": "lease-timeline-feature"
+    },
+    {
+      "first": "reference",
+      "task": "cursor-page-refactor"
+    },
+    {
+      "first": "candidate",
+      "task": "rle-window-tests"
+    },
+    {
+      "first": "reference",
+      "task": "relative-splices-bug"
+    },
+    {
+      "first": "candidate",
+      "task": "alias-resolution-feature"
+    },
+    {
+      "first": "reference",
+      "task": "revision-feed-refactor"
+    },
+    {
+      "first": "candidate",
+      "task": "ranked-ballots-tests"
+    },
+    {
+      "first": "reference",
+      "task": "weighted-cache-bug"
+    },
+    {
+      "first": "candidate",
+      "task": "overlay-config-feature"
+    },
+    {
+      "first": "reference",
+      "task": "weighted-cycle-refactor"
+    },
+    {
+      "first": "candidate",
+      "task": "dedup-sessions-tests"
+    },
+    {
+      "first": "reference",
+      "task": "dependency-waves-bug"
+    },
+    {
+      "first": "candidate",
+      "task": "fifo-lots-feature"
+    },
+    {
+      "first": "reference",
+      "task": "batch-packing-refactor"
+    },
+    {
+      "first": "candidate",
+      "task": "rolling-quota-tests"
+    },
+    {
+      "first": "reference",
+      "task": "integer-allocation-bug"
+    },
+    {
+      "first": "candidate",
+      "task": "grouped-checkpoint-feature"
+    },
+    {
+      "first": "reference",
+      "task": "blackout-gaps-refactor"
+    },
+    {
+      "first": "candidate",
+      "task": "savepoint-stack-tests"
+    },
+    {
+      "first": "reference",
+      "task": "line-framing-bug"
+    },
+    {
+      "first": "candidate",
+      "task": "asof-join-feature"
+    },
+    {
+      "first": "reference",
+      "task": "shard-reconciliation-refactor"
+    },
+    {
+      "first": "candidate",
+      "task": "relative-splices-tests"
+    },
+    {
+      "first": "reference",
+      "task": "path-routing-bug"
+    },
+    {
+      "first": "candidate",
+      "task": "calendar-capacity-feature"
+    },
+    {
+      "first": "reference",
+      "task": "sparse-chunks-refactor"
+    },
+    {
+      "first": "candidate",
+      "task": "weighted-cache-tests"
+    },
+    {
+      "first": "reference",
+      "task": "lease-timeline-bug"
+    },
+    {
+      "first": "candidate",
+      "task": "cursor-page-feature"
+    },
+    {
+      "first": "reference",
+      "task": "rle-window-refactor"
+    },
+    {
+      "first": "candidate",
+      "task": "dependency-waves-tests"
+    },
+    {
+      "first": "reference",
+      "task": "alias-resolution-bug"
+    },
+    {
+      "first": "candidate",
+      "task": "revision-feed-feature"
+    },
+    {
+      "first": "reference",
+      "task": "ranked-ballots-refactor"
+    },
+    {
+      "first": "candidate",
+      "task": "integer-allocation-tests"
+    },
+    {
+      "first": "reference",
+      "task": "overlay-config-bug"
+    },
+    {
+      "first": "candidate",
+      "task": "weighted-cycle-feature"
+    },
+    {
+      "first": "reference",
+      "task": "dedup-sessions-refactor"
+    },
+    {
+      "first": "candidate",
+      "task": "line-framing-tests"
+    },
+    {
+      "first": "reference",
+      "task": "fifo-lots-bug"
+    },
+    {
+      "first": "candidate",
+      "task": "batch-packing-feature"
+    },
+    {
+      "first": "reference",
+      "task": "rolling-quota-refactor"
+    },
+    {
+      "first": "candidate",
+      "task": "path-routing-tests"
+    },
+    {
+      "first": "reference",
+      "task": "grouped-checkpoint-bug"
+    },
+    {
+      "first": "candidate",
+      "task": "blackout-gaps-feature"
+    },
+    {
+      "first": "reference",
+      "task": "savepoint-stack-refactor"
+    },
+    {
+      "first": "candidate",
+      "task": "lease-timeline-tests"
+    },
+    {
+      "first": "reference",
+      "task": "asof-join-bug"
+    },
+    {
+      "first": "candidate",
+      "task": "shard-reconciliation-feature"
+    },
+    {
+      "first": "reference",
+      "task": "relative-splices-refactor"
+    },
+    {
+      "first": "candidate",
+      "task": "alias-resolution-tests"
+    },
+    {
+      "first": "reference",
+      "task": "calendar-capacity-bug"
+    },
+    {
+      "first": "candidate",
+      "task": "sparse-chunks-feature"
+    },
+    {
+      "first": "reference",
+      "task": "weighted-cache-refactor"
+    },
+    {
+      "first": "candidate",
+      "task": "overlay-config-tests"
+    },
+    {
+      "first": "reference",
+      "task": "cursor-page-bug"
+    },
+    {
+      "first": "candidate",
+      "task": "rle-window-feature"
+    },
+    {
+      "first": "reference",
+      "task": "dependency-waves-refactor"
+    },
+    {
+      "first": "candidate",
+      "task": "fifo-lots-tests"
+    }
+  ],
+  "protocol": {
+    "attempts_per_build": 1,
+    "cost_reduction_pct": 25,
+    "global_concurrent_model_calls": 4,
+    "max_steps": 20,
+    "maximum_success_drop_pp": 2,
+    "median_time_reduction_pct": 30,
+    "minimum_throughput_ratio": 3,
+    "physical_node_counts": [
+      1,
+      4
+    ],
+    "required_successes": 70,
+    "timeout_seconds": 240
+  },
+  "queues": [
+    {
+      "id": "burst",
+      "jobs": [
+        {
+          "id": "burst-000",
+          "release_ms": 0,
+          "task": "revision-feed-bug"
+        },
+        {
+          "id": "burst-001",
+          "release_ms": 0,
+          "task": "ranked-ballots-feature"
+        },
+        {
+          "id": "burst-002",
+          "release_ms": 0,
+          "task": "integer-allocation-refactor"
+        },
+        {
+          "id": "burst-003",
+          "release_ms": 0,
+          "task": "grouped-checkpoint-tests"
+        },
+        {
+          "id": "burst-004",
+          "release_ms": 0,
+          "task": "weighted-cycle-bug"
+        },
+        {
+          "id": "burst-005",
+          "release_ms": 0,
+          "task": "dedup-sessions-feature"
+        },
+        {
+          "id": "burst-006",
+          "release_ms": 0,
+          "task": "line-framing-refactor"
+        },
+        {
+          "id": "burst-007",
+          "release_ms": 0,
+          "task": "asof-join-tests"
+        },
+        {
+          "id": "burst-008",
+          "release_ms": 0,
+          "task": "batch-packing-bug"
+        },
+        {
+          "id": "burst-009",
+          "release_ms": 0,
+          "task": "rolling-quota-feature"
+        },
+        {
+          "id": "burst-010",
+          "release_ms": 0,
+          "task": "path-routing-refactor"
+        },
+        {
+          "id": "burst-011",
+          "release_ms": 0,
+          "task": "calendar-capacity-tests"
+        },
+        {
+          "id": "burst-012",
+          "release_ms": 0,
+          "task": "blackout-gaps-bug"
+        },
+        {
+          "id": "burst-013",
+          "release_ms": 0,
+          "task": "savepoint-stack-feature"
+        },
+        {
+          "id": "burst-014",
+          "release_ms": 0,
+          "task": "lease-timeline-refactor"
+        },
+        {
+          "id": "burst-015",
+          "release_ms": 0,
+          "task": "cursor-page-tests"
+        },
+        {
+          "id": "burst-016",
+          "release_ms": 0,
+          "task": "shard-reconciliation-bug"
+        },
+        {
+          "id": "burst-017",
+          "release_ms": 0,
+          "task": "relative-splices-feature"
+        },
+        {
+          "id": "burst-018",
+          "release_ms": 0,
+          "task": "alias-resolution-refactor"
+        },
+        {
+          "id": "burst-019",
+          "release_ms": 0,
+          "task": "revision-feed-tests"
+        },
+        {
+          "id": "burst-020",
+          "release_ms": 0,
+          "task": "sparse-chunks-bug"
+        },
+        {
+          "id": "burst-021",
+          "release_ms": 0,
+          "task": "weighted-cache-feature"
+        },
+        {
+          "id": "burst-022",
+          "release_ms": 0,
+          "task": "overlay-config-refactor"
+        },
+        {
+          "id": "burst-023",
+          "release_ms": 0,
+          "task": "weighted-cycle-tests"
+        },
+        {
+          "id": "burst-024",
+          "release_ms": 0,
+          "task": "rle-window-bug"
+        },
+        {
+          "id": "burst-025",
+          "release_ms": 0,
+          "task": "dependency-waves-feature"
+        },
+        {
+          "id": "burst-026",
+          "release_ms": 0,
+          "task": "fifo-lots-refactor"
+        },
+        {
+          "id": "burst-027",
+          "release_ms": 0,
+          "task": "batch-packing-tests"
+        },
+        {
+          "id": "burst-028",
+          "release_ms": 0,
+          "task": "ranked-ballots-bug"
+        },
+        {
+          "id": "burst-029",
+          "release_ms": 0,
+          "task": "integer-allocation-feature"
+        },
+        {
+          "id": "burst-030",
+          "release_ms": 0,
+          "task": "grouped-checkpoint-refactor"
+        },
+        {
+          "id": "burst-031",
+          "release_ms": 0,
+          "task": "blackout-gaps-tests"
+        },
+        {
+          "id": "burst-032",
+          "release_ms": 0,
+          "task": "dedup-sessions-bug"
+        },
+        {
+          "id": "burst-033",
+          "release_ms": 0,
+          "task": "line-framing-feature"
+        },
+        {
+          "id": "burst-034",
+          "release_ms": 0,
+          "task": "asof-join-refactor"
+        },
+        {
+          "id": "burst-035",
+          "release_ms": 0,
+          "task": "shard-reconciliation-tests"
+        },
+        {
+          "id": "burst-036",
+          "release_ms": 0,
+          "task": "rolling-quota-bug"
+        },
+        {
+          "id": "burst-037",
+          "release_ms": 0,
+          "task": "path-routing-feature"
+        },
+        {
+          "id": "burst-038",
+          "release_ms": 0,
+          "task": "calendar-capacity-refactor"
+        },
+        {
+          "id": "burst-039",
+          "release_ms": 0,
+          "task": "sparse-chunks-tests"
+        },
+        {
+          "id": "burst-040",
+          "release_ms": 0,
+          "task": "savepoint-stack-bug"
+        },
+        {
+          "id": "burst-041",
+          "release_ms": 0,
+          "task": "lease-timeline-feature"
+        },
+        {
+          "id": "burst-042",
+          "release_ms": 0,
+          "task": "cursor-page-refactor"
+        },
+        {
+          "id": "burst-043",
+          "release_ms": 0,
+          "task": "rle-window-tests"
+        },
+        {
+          "id": "burst-044",
+          "release_ms": 0,
+          "task": "relative-splices-bug"
+        },
+        {
+          "id": "burst-045",
+          "release_ms": 0,
+          "task": "alias-resolution-feature"
+        },
+        {
+          "id": "burst-046",
+          "release_ms": 0,
+          "task": "revision-feed-refactor"
+        },
+        {
+          "id": "burst-047",
+          "release_ms": 0,
+          "task": "ranked-ballots-tests"
+        },
+        {
+          "id": "burst-048",
+          "release_ms": 0,
+          "task": "weighted-cache-bug"
+        },
+        {
+          "id": "burst-049",
+          "release_ms": 0,
+          "task": "overlay-config-feature"
+        },
+        {
+          "id": "burst-050",
+          "release_ms": 0,
+          "task": "weighted-cycle-refactor"
+        },
+        {
+          "id": "burst-051",
+          "release_ms": 0,
+          "task": "dedup-sessions-tests"
+        },
+        {
+          "id": "burst-052",
+          "release_ms": 0,
+          "task": "dependency-waves-bug"
+        },
+        {
+          "id": "burst-053",
+          "release_ms": 0,
+          "task": "fifo-lots-feature"
+        },
+        {
+          "id": "burst-054",
+          "release_ms": 0,
+          "task": "batch-packing-refactor"
+        },
+        {
+          "id": "burst-055",
+          "release_ms": 0,
+          "task": "rolling-quota-tests"
+        },
+        {
+          "id": "burst-056",
+          "release_ms": 0,
+          "task": "integer-allocation-bug"
+        },
+        {
+          "id": "burst-057",
+          "release_ms": 0,
+          "task": "grouped-checkpoint-feature"
+        },
+        {
+          "id": "burst-058",
+          "release_ms": 0,
+          "task": "blackout-gaps-refactor"
+        },
+        {
+          "id": "burst-059",
+          "release_ms": 0,
+          "task": "savepoint-stack-tests"
+        },
+        {
+          "id": "burst-060",
+          "release_ms": 0,
+          "task": "line-framing-bug"
+        },
+        {
+          "id": "burst-061",
+          "release_ms": 0,
+          "task": "asof-join-feature"
+        },
+        {
+          "id": "burst-062",
+          "release_ms": 0,
+          "task": "shard-reconciliation-refactor"
+        },
+        {
+          "id": "burst-063",
+          "release_ms": 0,
+          "task": "relative-splices-tests"
+        },
+        {
+          "id": "burst-064",
+          "release_ms": 0,
+          "task": "path-routing-bug"
+        },
+        {
+          "id": "burst-065",
+          "release_ms": 0,
+          "task": "calendar-capacity-feature"
+        },
+        {
+          "id": "burst-066",
+          "release_ms": 0,
+          "task": "sparse-chunks-refactor"
+        },
+        {
+          "id": "burst-067",
+          "release_ms": 0,
+          "task": "weighted-cache-tests"
+        },
+        {
+          "id": "burst-068",
+          "release_ms": 0,
+          "task": "lease-timeline-bug"
+        },
+        {
+          "id": "burst-069",
+          "release_ms": 0,
+          "task": "cursor-page-feature"
+        },
+        {
+          "id": "burst-070",
+          "release_ms": 0,
+          "task": "rle-window-refactor"
+        },
+        {
+          "id": "burst-071",
+          "release_ms": 0,
+          "task": "dependency-waves-tests"
+        },
+        {
+          "id": "burst-072",
+          "release_ms": 0,
+          "task": "alias-resolution-bug"
+        },
+        {
+          "id": "burst-073",
+          "release_ms": 0,
+          "task": "revision-feed-feature"
+        },
+        {
+          "id": "burst-074",
+          "release_ms": 0,
+          "task": "ranked-ballots-refactor"
+        },
+        {
+          "id": "burst-075",
+          "release_ms": 0,
+          "task": "integer-allocation-tests"
+        },
+        {
+          "id": "burst-076",
+          "release_ms": 0,
+          "task": "overlay-config-bug"
+        },
+        {
+          "id": "burst-077",
+          "release_ms": 0,
+          "task": "weighted-cycle-feature"
+        },
+        {
+          "id": "burst-078",
+          "release_ms": 0,
+          "task": "dedup-sessions-refactor"
+        },
+        {
+          "id": "burst-079",
+          "release_ms": 0,
+          "task": "line-framing-tests"
+        },
+        {
+          "id": "burst-080",
+          "release_ms": 0,
+          "task": "fifo-lots-bug"
+        },
+        {
+          "id": "burst-081",
+          "release_ms": 0,
+          "task": "batch-packing-feature"
+        },
+        {
+          "id": "burst-082",
+          "release_ms": 0,
+          "task": "rolling-quota-refactor"
+        },
+        {
+          "id": "burst-083",
+          "release_ms": 0,
+          "task": "path-routing-tests"
+        },
+        {
+          "id": "burst-084",
+          "release_ms": 0,
+          "task": "grouped-checkpoint-bug"
+        },
+        {
+          "id": "burst-085",
+          "release_ms": 0,
+          "task": "blackout-gaps-feature"
+        },
+        {
+          "id": "burst-086",
+          "release_ms": 0,
+          "task": "savepoint-stack-refactor"
+        },
+        {
+          "id": "burst-087",
+          "release_ms": 0,
+          "task": "lease-timeline-tests"
+        },
+        {
+          "id": "burst-088",
+          "release_ms": 0,
+          "task": "asof-join-bug"
+        },
+        {
+          "id": "burst-089",
+          "release_ms": 0,
+          "task": "shard-reconciliation-feature"
+        },
+        {
+          "id": "burst-090",
+          "release_ms": 0,
+          "task": "relative-splices-refactor"
+        },
+        {
+          "id": "burst-091",
+          "release_ms": 0,
+          "task": "alias-resolution-tests"
+        },
+        {
+          "id": "burst-092",
+          "release_ms": 0,
+          "task": "calendar-capacity-bug"
+        },
+        {
+          "id": "burst-093",
+          "release_ms": 0,
+          "task": "sparse-chunks-feature"
+        },
+        {
+          "id": "burst-094",
+          "release_ms": 0,
+          "task": "weighted-cache-refactor"
+        },
+        {
+          "id": "burst-095",
+          "release_ms": 0,
+          "task": "overlay-config-tests"
+        },
+        {
+          "id": "burst-096",
+          "release_ms": 0,
+          "task": "cursor-page-bug"
+        },
+        {
+          "id": "burst-097",
+          "release_ms": 0,
+          "task": "rle-window-feature"
+        },
+        {
+          "id": "burst-098",
+          "release_ms": 0,
+          "task": "dependency-waves-refactor"
+        },
+        {
+          "id": "burst-099",
+          "release_ms": 0,
+          "task": "fifo-lots-tests"
+        }
+      ]
+    },
+    {
+      "id": "staggered",
+      "jobs": [
+        {
+          "id": "staggered-000",
+          "release_ms": 0,
+          "task": "revision-feed-bug"
+        },
+        {
+          "id": "staggered-001",
+          "release_ms": 0,
+          "task": "savepoint-stack-feature"
+        },
+        {
+          "id": "staggered-002",
+          "release_ms": 0,
+          "task": "fifo-lots-refactor"
+        },
+        {
+          "id": "staggered-003",
+          "release_ms": 0,
+          "task": "sparse-chunks-tests"
+        },
+        {
+          "id": "staggered-004",
+          "release_ms": 0,
+          "task": "dependency-waves-bug"
+        },
+        {
+          "id": "staggered-005",
+          "release_ms": 1000,
+          "task": "calendar-capacity-feature"
+        },
+        {
+          "id": "staggered-006",
+          "release_ms": 1000,
+          "task": "dedup-sessions-refactor"
+        },
+        {
+          "id": "staggered-007",
+          "release_ms": 1000,
+          "task": "alias-resolution-tests"
+        },
+        {
+          "id": "staggered-008",
+          "release_ms": 1000,
+          "task": "weighted-cycle-bug"
+        },
+        {
+          "id": "staggered-009",
+          "release_ms": 1000,
+          "task": "relative-splices-feature"
+        },
+        {
+          "id": "staggered-010",
+          "release_ms": 2000,
+          "task": "grouped-checkpoint-refactor"
+        },
+        {
+          "id": "staggered-011",
+          "release_ms": 2000,
+          "task": "rle-window-tests"
+        },
+        {
+          "id": "staggered-012",
+          "release_ms": 2000,
+          "task": "integer-allocation-bug"
+        },
+        {
+          "id": "staggered-013",
+          "release_ms": 2000,
+          "task": "cursor-page-feature"
+        },
+        {
+          "id": "staggered-014",
+          "release_ms": 2000,
+          "task": "rolling-quota-refactor"
+        },
+        {
+          "id": "staggered-015",
+          "release_ms": 3000,
+          "task": "overlay-config-tests"
+        },
+        {
+          "id": "staggered-016",
+          "release_ms": 3000,
+          "task": "batch-packing-bug"
+        },
+        {
+          "id": "staggered-017",
+          "release_ms": 3000,
+          "task": "weighted-cache-feature"
+        },
+        {
+          "id": "staggered-018",
+          "release_ms": 3000,
+          "task": "asof-join-refactor"
+        },
+        {
+          "id": "staggered-019",
+          "release_ms": 3000,
+          "task": "ranked-ballots-tests"
+        },
+        {
+          "id": "staggered-020",
+          "release_ms": 4000,
+          "task": "line-framing-bug"
+        },
+        {
+          "id": "staggered-021",
+          "release_ms": 4000,
+          "task": "revision-feed-feature"
+        },
+        {
+          "id": "staggered-022",
+          "release_ms": 4000,
+          "task": "savepoint-stack-refactor"
+        },
+        {
+          "id": "staggered-023",
+          "release_ms": 4000,
+          "task": "fifo-lots-tests"
+        },
+        {
+          "id": "staggered-024",
+          "release_ms": 4000,
+          "task": "blackout-gaps-bug"
+        },
+        {
+          "id": "staggered-025",
+          "release_ms": 5000,
+          "task": "dependency-waves-feature"
+        },
+        {
+          "id": "staggered-026",
+          "release_ms": 5000,
+          "task": "calendar-capacity-refactor"
+        },
+        {
+          "id": "staggered-027",
+          "release_ms": 5000,
+          "task": "dedup-sessions-tests"
+        },
+        {
+          "id": "staggered-028",
+          "release_ms": 5000,
+          "task": "path-routing-bug"
+        },
+        {
+          "id": "staggered-029",
+          "release_ms": 5000,
+          "task": "weighted-cycle-feature"
+        },
+        {
+          "id": "staggered-030",
+          "release_ms": 6000,
+          "task": "relative-splices-refactor"
+        },
+        {
+          "id": "staggered-031",
+          "release_ms": 6000,
+          "task": "grouped-checkpoint-tests"
+        },
+        {
+          "id": "staggered-032",
+          "release_ms": 6000,
+          "task": "shard-reconciliation-bug"
+        },
+        {
+          "id": "staggered-033",
+          "release_ms": 6000,
+          "task": "integer-allocation-feature"
+        },
+        {
+          "id": "staggered-034",
+          "release_ms": 6000,
+          "task": "cursor-page-refactor"
+        },
+        {
+          "id": "staggered-035",
+          "release_ms": 7000,
+          "task": "rolling-quota-tests"
+        },
+        {
+          "id": "staggered-036",
+          "release_ms": 7000,
+          "task": "lease-timeline-bug"
+        },
+        {
+          "id": "staggered-037",
+          "release_ms": 7000,
+          "task": "batch-packing-feature"
+        },
+        {
+          "id": "staggered-038",
+          "release_ms": 7000,
+          "task": "weighted-cache-refactor"
+        },
+        {
+          "id": "staggered-039",
+          "release_ms": 7000,
+          "task": "asof-join-tests"
+        },
+        {
+          "id": "staggered-040",
+          "release_ms": 8000,
+          "task": "sparse-chunks-bug"
+        },
+        {
+          "id": "staggered-041",
+          "release_ms": 8000,
+          "task": "line-framing-feature"
+        },
+        {
+          "id": "staggered-042",
+          "release_ms": 8000,
+          "task": "revision-feed-refactor"
+        },
+        {
+          "id": "staggered-043",
+          "release_ms": 8000,
+          "task": "savepoint-stack-tests"
+        },
+        {
+          "id": "staggered-044",
+          "release_ms": 8000,
+          "task": "alias-resolution-bug"
+        },
+        {
+          "id": "staggered-045",
+          "release_ms": 9000,
+          "task": "blackout-gaps-feature"
+        },
+        {
+          "id": "staggered-046",
+          "release_ms": 9000,
+          "task": "dependency-waves-refactor"
+        },
+        {
+          "id": "staggered-047",
+          "release_ms": 9000,
+          "task": "calendar-capacity-tests"
+        },
+        {
+          "id": "staggered-048",
+          "release_ms": 9000,
+          "task": "rle-window-bug"
+        },
+        {
+          "id": "staggered-049",
+          "release_ms": 9000,
+          "task": "path-routing-feature"
+        },
+        {
+          "id": "staggered-050",
+          "release_ms": 10000,
+          "task": "weighted-cycle-refactor"
+        },
+        {
+          "id": "staggered-051",
+          "release_ms": 10000,
+          "task": "relative-splices-tests"
+        },
+        {
+          "id": "staggered-052",
+          "release_ms": 10000,
+          "task": "overlay-config-bug"
+        },
+        {
+          "id": "staggered-053",
+          "release_ms": 10000,
+          "task": "shard-reconciliation-feature"
+        },
+        {
+          "id": "staggered-054",
+          "release_ms": 10000,
+          "task": "integer-allocation-refactor"
+        },
+        {
+          "id": "staggered-055",
+          "release_ms": 11000,
+          "task": "cursor-page-tests"
+        },
+        {
+          "id": "staggered-056",
+          "release_ms": 11000,
+          "task": "ranked-ballots-bug"
+        },
+        {
+          "id": "staggered-057",
+          "release_ms": 11000,
+          "task": "lease-timeline-feature"
+        },
+        {
+          "id": "staggered-058",
+          "release_ms": 11000,
+          "task": "batch-packing-refactor"
+        },
+        {
+          "id": "staggered-059",
+          "release_ms": 11000,
+          "task": "weighted-cache-tests"
+        },
+        {
+          "id": "staggered-060",
+          "release_ms": 12000,
+          "task": "fifo-lots-bug"
+        },
+        {
+          "id": "staggered-061",
+          "release_ms": 12000,
+          "task": "sparse-chunks-feature"
+        },
+        {
+          "id": "staggered-062",
+          "release_ms": 12000,
+          "task": "line-framing-refactor"
+        },
+        {
+          "id": "staggered-063",
+          "release_ms": 12000,
+          "task": "revision-feed-tests"
+        },
+        {
+          "id": "staggered-064",
+          "release_ms": 12000,
+          "task": "dedup-sessions-bug"
+        },
+        {
+          "id": "staggered-065",
+          "release_ms": 13000,
+          "task": "alias-resolution-feature"
+        },
+        {
+          "id": "staggered-066",
+          "release_ms": 13000,
+          "task": "blackout-gaps-refactor"
+        },
+        {
+          "id": "staggered-067",
+          "release_ms": 13000,
+          "task": "dependency-waves-tests"
+        },
+        {
+          "id": "staggered-068",
+          "release_ms": 13000,
+          "task": "grouped-checkpoint-bug"
+        },
+        {
+          "id": "staggered-069",
+          "release_ms": 13000,
+          "task": "rle-window-feature"
+        },
+        {
+          "id": "staggered-070",
+          "release_ms": 14000,
+          "task": "path-routing-refactor"
+        },
+        {
+          "id": "staggered-071",
+          "release_ms": 14000,
+          "task": "weighted-cycle-tests"
+        },
+        {
+          "id": "staggered-072",
+          "release_ms": 14000,
+          "task": "rolling-quota-bug"
+        },
+        {
+          "id": "staggered-073",
+          "release_ms": 14000,
+          "task": "overlay-config-feature"
+        },
+        {
+          "id": "staggered-074",
+          "release_ms": 14000,
+          "task": "shard-reconciliation-refactor"
+        },
+        {
+          "id": "staggered-075",
+          "release_ms": 15000,
+          "task": "integer-allocation-tests"
+        },
+        {
+          "id": "staggered-076",
+          "release_ms": 15000,
+          "task": "asof-join-bug"
+        },
+        {
+          "id": "staggered-077",
+          "release_ms": 15000,
+          "task": "ranked-ballots-feature"
+        },
+        {
+          "id": "staggered-078",
+          "release_ms": 15000,
+          "task": "lease-timeline-refactor"
+        },
+        {
+          "id": "staggered-079",
+          "release_ms": 15000,
+          "task": "batch-packing-tests"
+        },
+        {
+          "id": "staggered-080",
+          "release_ms": 16000,
+          "task": "savepoint-stack-bug"
+        },
+        {
+          "id": "staggered-081",
+          "release_ms": 16000,
+          "task": "fifo-lots-feature"
+        },
+        {
+          "id": "staggered-082",
+          "release_ms": 16000,
+          "task": "sparse-chunks-refactor"
+        },
+        {
+          "id": "staggered-083",
+          "release_ms": 16000,
+          "task": "line-framing-tests"
+        },
+        {
+          "id": "staggered-084",
+          "release_ms": 16000,
+          "task": "calendar-capacity-bug"
+        },
+        {
+          "id": "staggered-085",
+          "release_ms": 17000,
+          "task": "dedup-sessions-feature"
+        },
+        {
+          "id": "staggered-086",
+          "release_ms": 17000,
+          "task": "alias-resolution-refactor"
+        },
+        {
+          "id": "staggered-087",
+          "release_ms": 17000,
+          "task": "blackout-gaps-tests"
+        },
+        {
+          "id": "staggered-088",
+          "release_ms": 17000,
+          "task": "relative-splices-bug"
+        },
+        {
+          "id": "staggered-089",
+          "release_ms": 17000,
+          "task": "grouped-checkpoint-feature"
+        },
+        {
+          "id": "staggered-090",
+          "release_ms": 18000,
+          "task": "rle-window-refactor"
+        },
+        {
+          "id": "staggered-091",
+          "release_ms": 18000,
+          "task": "path-routing-tests"
+        },
+        {
+          "id": "staggered-092",
+          "release_ms": 18000,
+          "task": "cursor-page-bug"
+        },
+        {
+          "id": "staggered-093",
+          "release_ms": 18000,
+          "task": "rolling-quota-feature"
+        },
+        {
+          "id": "staggered-094",
+          "release_ms": 18000,
+          "task": "overlay-config-refactor"
+        },
+        {
+          "id": "staggered-095",
+          "release_ms": 19000,
+          "task": "shard-reconciliation-tests"
+        },
+        {
+          "id": "staggered-096",
+          "release_ms": 19000,
+          "task": "weighted-cache-bug"
+        },
+        {
+          "id": "staggered-097",
+          "release_ms": 19000,
+          "task": "asof-join-feature"
+        },
+        {
+          "id": "staggered-098",
+          "release_ms": 19000,
+          "task": "ranked-ballots-refactor"
+        },
+        {
+          "id": "staggered-099",
+          "release_ms": 19000,
+          "task": "lease-timeline-tests"
+        }
+      ]
+    },
+    {
+      "id": "late-wave",
+      "jobs": [
+        {
+          "id": "late-wave-000",
+          "release_ms": 0,
+          "task": "revision-feed-bug"
+        },
+        {
+          "id": "late-wave-001",
+          "release_ms": 0,
+          "task": "integer-allocation-feature"
+        },
+        {
+          "id": "late-wave-002",
+          "release_ms": 0,
+          "task": "blackout-gaps-refactor"
+        },
+        {
+          "id": "late-wave-003",
+          "release_ms": 0,
+          "task": "lease-timeline-tests"
+        },
+        {
+          "id": "late-wave-004",
+          "release_ms": 0,
+          "task": "shard-reconciliation-bug"
+        },
+        {
+          "id": "late-wave-005",
+          "release_ms": 0,
+          "task": "alias-resolution-feature"
+        },
+        {
+          "id": "late-wave-006",
+          "release_ms": 0,
+          "task": "ranked-ballots-refactor"
+        },
+        {
+          "id": "late-wave-007",
+          "release_ms": 0,
+          "task": "grouped-checkpoint-tests"
+        },
+        {
+          "id": "late-wave-008",
+          "release_ms": 0,
+          "task": "dedup-sessions-bug"
+        },
+        {
+          "id": "late-wave-009",
+          "release_ms": 0,
+          "task": "asof-join-feature"
+        },
+        {
+          "id": "late-wave-010",
+          "release_ms": 0,
+          "task": "relative-splices-refactor"
+        },
+        {
+          "id": "late-wave-011",
+          "release_ms": 0,
+          "task": "revision-feed-tests"
+        },
+        {
+          "id": "late-wave-012",
+          "release_ms": 0,
+          "task": "weighted-cache-bug"
+        },
+        {
+          "id": "late-wave-013",
+          "release_ms": 0,
+          "task": "weighted-cycle-feature"
+        },
+        {
+          "id": "late-wave-014",
+          "release_ms": 0,
+          "task": "line-framing-refactor"
+        },
+        {
+          "id": "late-wave-015",
+          "release_ms": 0,
+          "task": "shard-reconciliation-tests"
+        },
+        {
+          "id": "late-wave-016",
+          "release_ms": 0,
+          "task": "path-routing-bug"
+        },
+        {
+          "id": "late-wave-017",
+          "release_ms": 0,
+          "task": "sparse-chunks-feature"
+        },
+        {
+          "id": "late-wave-018",
+          "release_ms": 0,
+          "task": "overlay-config-refactor"
+        },
+        {
+          "id": "late-wave-019",
+          "release_ms": 0,
+          "task": "dedup-sessions-tests"
+        },
+        {
+          "id": "late-wave-020",
+          "release_ms": 0,
+          "task": "fifo-lots-bug"
+        },
+        {
+          "id": "late-wave-021",
+          "release_ms": 0,
+          "task": "rolling-quota-feature"
+        },
+        {
+          "id": "late-wave-022",
+          "release_ms": 0,
+          "task": "calendar-capacity-refactor"
+        },
+        {
+          "id": "late-wave-023",
+          "release_ms": 0,
+          "task": "weighted-cache-tests"
+        },
+        {
+          "id": "late-wave-024",
+          "release_ms": 0,
+          "task": "cursor-page-bug"
+        },
+        {
+          "id": "late-wave-025",
+          "release_ms": 0,
+          "task": "dependency-waves-feature"
+        },
+        {
+          "id": "late-wave-026",
+          "release_ms": 0,
+          "task": "batch-packing-refactor"
+        },
+        {
+          "id": "late-wave-027",
+          "release_ms": 0,
+          "task": "path-routing-tests"
+        },
+        {
+          "id": "late-wave-028",
+          "release_ms": 0,
+          "task": "blackout-gaps-bug"
+        },
+        {
+          "id": "late-wave-029",
+          "release_ms": 0,
+          "task": "lease-timeline-feature"
+        },
+        {
+          "id": "late-wave-030",
+          "release_ms": 0,
+          "task": "rle-window-refactor"
+        },
+        {
+          "id": "late-wave-031",
+          "release_ms": 0,
+          "task": "fifo-lots-tests"
+        },
+        {
+          "id": "late-wave-032",
+          "release_ms": 0,
+          "task": "ranked-ballots-bug"
+        },
+        {
+          "id": "late-wave-033",
+          "release_ms": 0,
+          "task": "grouped-checkpoint-feature"
+        },
+        {
+          "id": "late-wave-034",
+          "release_ms": 0,
+          "task": "savepoint-stack-refactor"
+        },
+        {
+          "id": "late-wave-035",
+          "release_ms": 0,
+          "task": "cursor-page-tests"
+        },
+        {
+          "id": "late-wave-036",
+          "release_ms": 0,
+          "task": "relative-splices-bug"
+        },
+        {
+          "id": "late-wave-037",
+          "release_ms": 0,
+          "task": "revision-feed-feature"
+        },
+        {
+          "id": "late-wave-038",
+          "release_ms": 0,
+          "task": "integer-allocation-refactor"
+        },
+        {
+          "id": "late-wave-039",
+          "release_ms": 0,
+          "task": "blackout-gaps-tests"
+        },
+        {
+          "id": "late-wave-040",
+          "release_ms": 0,
+          "task": "line-framing-bug"
+        },
+        {
+          "id": "late-wave-041",
+          "release_ms": 0,
+          "task": "shard-reconciliation-feature"
+        },
+        {
+          "id": "late-wave-042",
+          "release_ms": 0,
+          "task": "alias-resolution-refactor"
+        },
+        {
+          "id": "late-wave-043",
+          "release_ms": 0,
+          "task": "ranked-ballots-tests"
+        },
+        {
+          "id": "late-wave-044",
+          "release_ms": 0,
+          "task": "overlay-config-bug"
+        },
+        {
+          "id": "late-wave-045",
+          "release_ms": 0,
+          "task": "dedup-sessions-feature"
+        },
+        {
+          "id": "late-wave-046",
+          "release_ms": 0,
+          "task": "asof-join-refactor"
+        },
+        {
+          "id": "late-wave-047",
+          "release_ms": 0,
+          "task": "relative-splices-tests"
+        },
+        {
+          "id": "late-wave-048",
+          "release_ms": 0,
+          "task": "calendar-capacity-bug"
+        },
+        {
+          "id": "late-wave-049",
+          "release_ms": 0,
+          "task": "weighted-cache-feature"
+        },
+        {
+          "id": "late-wave-050",
+          "release_ms": 0,
+          "task": "weighted-cycle-refactor"
+        },
+        {
+          "id": "late-wave-051",
+          "release_ms": 0,
+          "task": "line-framing-tests"
+        },
+        {
+          "id": "late-wave-052",
+          "release_ms": 0,
+          "task": "batch-packing-bug"
+        },
+        {
+          "id": "late-wave-053",
+          "release_ms": 0,
+          "task": "path-routing-feature"
+        },
+        {
+          "id": "late-wave-054",
+          "release_ms": 0,
+          "task": "sparse-chunks-refactor"
+        },
+        {
+          "id": "late-wave-055",
+          "release_ms": 0,
+          "task": "overlay-config-tests"
+        },
+        {
+          "id": "late-wave-056",
+          "release_ms": 0,
+          "task": "rle-window-bug"
+        },
+        {
+          "id": "late-wave-057",
+          "release_ms": 0,
+          "task": "fifo-lots-feature"
+        },
+        {
+          "id": "late-wave-058",
+          "release_ms": 0,
+          "task": "rolling-quota-refactor"
+        },
+        {
+          "id": "late-wave-059",
+          "release_ms": 0,
+          "task": "calendar-capacity-tests"
+        },
+        {
+          "id": "late-wave-060",
+          "release_ms": 0,
+          "task": "savepoint-stack-bug"
+        },
+        {
+          "id": "late-wave-061",
+          "release_ms": 0,
+          "task": "cursor-page-feature"
+        },
+        {
+          "id": "late-wave-062",
+          "release_ms": 0,
+          "task": "dependency-waves-refactor"
+        },
+        {
+          "id": "late-wave-063",
+          "release_ms": 0,
+          "task": "batch-packing-tests"
+        },
+        {
+          "id": "late-wave-064",
+          "release_ms": 0,
+          "task": "integer-allocation-bug"
+        },
+        {
+          "id": "late-wave-065",
+          "release_ms": 0,
+          "task": "blackout-gaps-feature"
+        },
+        {
+          "id": "late-wave-066",
+          "release_ms": 0,
+          "task": "lease-timeline-refactor"
+        },
+        {
+          "id": "late-wave-067",
+          "release_ms": 0,
+          "task": "rle-window-tests"
+        },
+        {
+          "id": "late-wave-068",
+          "release_ms": 0,
+          "task": "alias-resolution-bug"
+        },
+        {
+          "id": "late-wave-069",
+          "release_ms": 0,
+          "task": "ranked-ballots-feature"
+        },
+        {
+          "id": "late-wave-070",
+          "release_ms": 0,
+          "task": "grouped-checkpoint-refactor"
+        },
+        {
+          "id": "late-wave-071",
+          "release_ms": 0,
+          "task": "savepoint-stack-tests"
+        },
+        {
+          "id": "late-wave-072",
+          "release_ms": 0,
+          "task": "asof-join-bug"
+        },
+        {
+          "id": "late-wave-073",
+          "release_ms": 0,
+          "task": "relative-splices-feature"
+        },
+        {
+          "id": "late-wave-074",
+          "release_ms": 0,
+          "task": "revision-feed-refactor"
+        },
+        {
+          "id": "late-wave-075",
+          "release_ms": 30000,
+          "task": "integer-allocation-tests"
+        },
+        {
+          "id": "late-wave-076",
+          "release_ms": 30000,
+          "task": "weighted-cycle-bug"
+        },
+        {
+          "id": "late-wave-077",
+          "release_ms": 30000,
+          "task": "line-framing-feature"
+        },
+        {
+          "id": "late-wave-078",
+          "release_ms": 30000,
+          "task": "shard-reconciliation-refactor"
+        },
+        {
+          "id": "late-wave-079",
+          "release_ms": 30000,
+          "task": "alias-resolution-tests"
+        },
+        {
+          "id": "late-wave-080",
+          "release_ms": 30000,
+          "task": "sparse-chunks-bug"
+        },
+        {
+          "id": "late-wave-081",
+          "release_ms": 30000,
+          "task": "overlay-config-feature"
+        },
+        {
+          "id": "late-wave-082",
+          "release_ms": 30000,
+          "task": "dedup-sessions-refactor"
+        },
+        {
+          "id": "late-wave-083",
+          "release_ms": 30000,
+          "task": "asof-join-tests"
+        },
+        {
+          "id": "late-wave-084",
+          "release_ms": 30000,
+          "task": "rolling-quota-bug"
+        },
+        {
+          "id": "late-wave-085",
+          "release_ms": 30000,
+          "task": "calendar-capacity-feature"
+        },
+        {
+          "id": "late-wave-086",
+          "release_ms": 30000,
+          "task": "weighted-cache-refactor"
+        },
+        {
+          "id": "late-wave-087",
+          "release_ms": 30000,
+          "task": "weighted-cycle-tests"
+        },
+        {
+          "id": "late-wave-088",
+          "release_ms": 30000,
+          "task": "dependency-waves-bug"
+        },
+        {
+          "id": "late-wave-089",
+          "release_ms": 30000,
+          "task": "batch-packing-feature"
+        },
+        {
+          "id": "late-wave-090",
+          "release_ms": 30000,
+          "task": "path-routing-refactor"
+        },
+        {
+          "id": "late-wave-091",
+          "release_ms": 30000,
+          "task": "sparse-chunks-tests"
+        },
+        {
+          "id": "late-wave-092",
+          "release_ms": 30000,
+          "task": "lease-timeline-bug"
+        },
+        {
+          "id": "late-wave-093",
+          "release_ms": 30000,
+          "task": "rle-window-feature"
+        },
+        {
+          "id": "late-wave-094",
+          "release_ms": 30000,
+          "task": "fifo-lots-refactor"
+        },
+        {
+          "id": "late-wave-095",
+          "release_ms": 30000,
+          "task": "rolling-quota-tests"
+        },
+        {
+          "id": "late-wave-096",
+          "release_ms": 30000,
+          "task": "grouped-checkpoint-bug"
+        },
+        {
+          "id": "late-wave-097",
+          "release_ms": 30000,
+          "task": "savepoint-stack-feature"
+        },
+        {
+          "id": "late-wave-098",
+          "release_ms": 30000,
+          "task": "cursor-page-refactor"
+        },
+        {
+          "id": "late-wave-099",
+          "release_ms": 30000,
+          "task": "dependency-waves-tests"
+        }
+      ]
+    }
+  ]
+}

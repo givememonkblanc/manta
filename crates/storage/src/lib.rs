@@ -3,6 +3,8 @@ pub mod config_loader;
 pub mod db;
 pub mod extensions;
 pub mod paths;
+pub mod reef;
+pub mod state;
 
 pub use checkpoint::FileCheckpointStore;
 pub use config_loader::{load_global_instructions, load_runtime_config};
@@ -12,6 +14,10 @@ pub use extensions::{
     load_custom_commands,
 };
 pub use paths::AppPaths;
+pub use state::{
+    RecentModel, SavedCredentials, UiState, load_saved_credentials, load_ui_state,
+    record_model_selection, save_provider_api_key,
+};
 
 #[cfg(test)]
 mod tests {

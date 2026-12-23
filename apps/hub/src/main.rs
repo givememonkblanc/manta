@@ -121,6 +121,10 @@ async fn main() -> Result<()> {
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty());
 
+    anyhow::ensure!(
+        addr.ip().is_loopback() || auth_token.is_some(),
+        "A non-loopback Hub listener requires --token or RUSTCODE_HUB_TOKEN"
+    );
     let pool = DevicePool::new();
     let files = SharedFileStore::new(shared_dir.clone());
     let (backend, backend_label) = resolve_chat_backend(&cli);

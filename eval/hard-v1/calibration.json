@@ -1,0 +1,340 @@
+{
+  "completion_logs": [
+    {
+      "events": [
+        [
+          "b",
+          500,
+          "pass"
+        ],
+        [
+          "a",
+          650,
+          "fail"
+        ],
+        [
+          "b",
+          500,
+          "pass"
+        ],
+        [
+          "c",
+          1400,
+          "timeout"
+        ]
+      ],
+      "expected": [
+        1,
+        1400
+      ],
+      "id": "duplicate-terminal-delivery",
+      "releases": {
+        "a": 0,
+        "b": 200,
+        "c": 900
+      }
+    },
+    {
+      "events": [
+        [
+          "a",
+          300,
+          "pass"
+        ]
+      ],
+      "expected": null,
+      "id": "missing-late-job",
+      "releases": {
+        "a": 0,
+        "b": 900
+      }
+    },
+    {
+      "events": [
+        [
+          "a",
+          500,
+          "pass"
+        ],
+        [
+          "a",
+          600,
+          "fail"
+        ]
+      ],
+      "expected": null,
+      "id": "conflicting-terminal-results",
+      "releases": {
+        "a": 0
+      }
+    }
+  ],
+  "paired": [
+    {
+      "candidate": [
+        {
+          "accepted": true,
+          "cost": 20,
+          "elapsed_ms": 70,
+          "id": "A"
+        },
+        {
+          "accepted": true,
+          "cost": 15,
+          "elapsed_ms": 210,
+          "id": "B"
+        },
+        {
+          "accepted": false,
+          "cost": 10,
+          "elapsed_ms": 500,
+          "id": "C"
+        },
+        {
+          "accepted": true,
+          "cost": 5,
+          "elapsed_ms": 25,
+          "id": "D"
+        },
+        {
+          "accepted": false,
+          "cost": 10,
+          "elapsed_ms": 400,
+          "id": "E"
+        }
+      ],
+      "expected": {
+        "cost_reduction_pct": 50,
+        "time_reduction_pct": 30
+      },
+      "id": "asymmetric-success",
+      "reference": [
+        {
+          "accepted": true,
+          "cost": 30,
+          "elapsed_ms": 100,
+          "id": "A"
+        },
+        {
+          "accepted": true,
+          "cost": 20,
+          "elapsed_ms": 300,
+          "id": "B"
+        },
+        {
+          "accepted": true,
+          "cost": 40,
+          "elapsed_ms": 700,
+          "id": "C"
+        },
+        {
+          "accepted": false,
+          "cost": 10,
+          "elapsed_ms": 110,
+          "id": "D"
+        },
+        {
+          "accepted": false,
+          "cost": 20,
+          "elapsed_ms": 20,
+          "id": "E"
+        }
+      ]
+    },
+    {
+      "candidate": [
+        {
+          "accepted": true,
+          "cost": 20,
+          "elapsed_ms": 70,
+          "id": "A"
+        },
+        {
+          "accepted": true,
+          "cost": 15,
+          "elapsed_ms": 210,
+          "id": "B"
+        },
+        {
+          "accepted": false,
+          "cost": 10,
+          "elapsed_ms": 500,
+          "id": "C"
+        },
+        {
+          "accepted": true,
+          "cost": 5,
+          "elapsed_ms": 25,
+          "id": "D"
+        },
+        {
+          "accepted": false,
+          "cost": null,
+          "elapsed_ms": 400,
+          "id": "E"
+        }
+      ],
+      "expected": {
+        "cost_reduction_pct": null,
+        "time_reduction_pct": 30
+      },
+      "id": "unbilled-failed-call",
+      "reference": [
+        {
+          "accepted": true,
+          "cost": 30,
+          "elapsed_ms": 100,
+          "id": "A"
+        },
+        {
+          "accepted": true,
+          "cost": 20,
+          "elapsed_ms": 300,
+          "id": "B"
+        },
+        {
+          "accepted": true,
+          "cost": 40,
+          "elapsed_ms": 700,
+          "id": "C"
+        },
+        {
+          "accepted": false,
+          "cost": 10,
+          "elapsed_ms": 110,
+          "id": "D"
+        },
+        {
+          "accepted": false,
+          "cost": 20,
+          "elapsed_ms": 20,
+          "id": "E"
+        }
+      ]
+    },
+    {
+      "candidate": [
+        {
+          "accepted": false,
+          "cost": 20,
+          "elapsed_ms": 70,
+          "id": "A"
+        },
+        {
+          "accepted": false,
+          "cost": 15,
+          "elapsed_ms": 210,
+          "id": "B"
+        },
+        {
+          "accepted": false,
+          "cost": 10,
+          "elapsed_ms": 500,
+          "id": "C"
+        },
+        {
+          "accepted": false,
+          "cost": 5,
+          "elapsed_ms": 25,
+          "id": "D"
+        },
+        {
+          "accepted": false,
+          "cost": 10,
+          "elapsed_ms": 400,
+          "id": "E"
+        }
+      ],
+      "expected": {
+        "cost_reduction_pct": null,
+        "time_reduction_pct": null
+      },
+      "id": "zero-success",
+      "reference": [
+        {
+          "accepted": true,
+          "cost": 30,
+          "elapsed_ms": 100,
+          "id": "A"
+        },
+        {
+          "accepted": true,
+          "cost": 20,
+          "elapsed_ms": 300,
+          "id": "B"
+        },
+        {
+          "accepted": true,
+          "cost": 40,
+          "elapsed_ms": 700,
+          "id": "C"
+        },
+        {
+          "accepted": false,
+          "cost": 10,
+          "elapsed_ms": 110,
+          "id": "D"
+        },
+        {
+          "accepted": false,
+          "cost": 20,
+          "elapsed_ms": 20,
+          "id": "E"
+        }
+      ]
+    }
+  ],
+  "queue": [
+    {
+      "candidate": [
+        98,
+        160000
+      ],
+      "expected": {
+        "drop_pp": 2,
+        "pass": true,
+        "ratio": 3.0625
+      },
+      "id": "exact-limits",
+      "jobs": 100,
+      "reference": [
+        100,
+        500000
+      ]
+    },
+    {
+      "candidate": [
+        95,
+        125000
+      ],
+      "expected": {
+        "drop_pp": 5,
+        "pass": false,
+        "ratio": 3.8
+      },
+      "id": "fast-but-more-failures",
+      "jobs": 100,
+      "reference": [
+        100,
+        500000
+      ]
+    },
+    {
+      "candidate": [
+        100,
+        200000
+      ],
+      "expected": {
+        "drop_pp": 0,
+        "pass": false,
+        "ratio": 2.5
+      },
+      "id": "success-but-slow",
+      "jobs": 100,
+      "reference": [
+        100,
+        500000
+      ]
+    }
+  ]
+}

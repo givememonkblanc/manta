@@ -1,8 +1,12 @@
-use std::io;
-use std::time::Duration;
+use std::io::{self, Write};
+use std::time::{Duration, Instant};
 
 use anyhow::Result;
-use crossterm::event::{DisableMouseCapture, EnableMouseCapture, EventStream};
+use base64::Engine as _;
+use crossterm::event::{
+    DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture, Event,
+    EventStream, MouseButton, MouseEventKind,
+};
 use crossterm::execute;
 use crossterm::terminal::{
     EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
@@ -13,7 +17,10 @@ use ratatui::backend::CrosstermBackend;
 use rustcode_core::{AgentEvent, AgentMode, Message, TokenUsage};
 use tokio::sync::mpsc;
 
-use crate::app::{PendingApproval, PendingQuestion, SessionPicker, SessionPickerItem, TuiApp};
+use crate::app::{
+    ApiKeyPrompt, AuthModal, ModelPicker, ModelPickerAction, ModelPickerItem, PendingApproval,
+    PendingQuestion, SessionPicker, SessionPickerItem, TuiApp,
+};
 use crate::keymap::handle_terminal_event;
 use crate::widgets;
 
@@ -25,7 +32,19 @@ pub enum UiAction {
     SlashCommand(String),
     ToggleMode,
     OpenSessionPicker,
+    ToggleSessionPickerScope(bool),
     ResumeSession(String),
+    ModelPickerSelect(ModelPickerAction),
+    SaveApiKey { provider: String, api_key: String },
+    AuthInput(String),
+    AuthOpenUrl(String),
+    AuthCopyUrl(String),
+    AuthCancel,
+    AuthFinished {
+        backend: String,
+        success: bool,
+        message: String,
+    },
     CancelTurn,
     Quit,
 }
@@ -39,7 +58,21 @@ pub enum UiUpdate {
     ClearChat,
     ReplaceHistory(Vec<Message>),
     RestoreInput(String),
-    OpenSessionPicker(Vec<SessionPickerItem>),
+    OpenSessionPicker {
+        items: Vec<SessionPickerItem>,
+        all_workspaces: bool,
+    },
+    OpenModelPicker(Vec<ModelPickerItem>),
+    OpenApiKeyPrompt(String),
+    AuthStarted {
+        backend: String,
+        command: String,
+    },
+    AuthOutput(String),
+    AuthStatus(String),
+    AuthClosed,
+    ToggleMouseCapture,
+    EnterChatSelect,
     SyncState {
         provider: String,
         model: String,
@@ -64,7 +97,8 @@ impl TerminalGuard {
     fn enter() -> Result<Self> {
         enable_raw_mode()?;
         let mut stdout = io::stdout();
-        execute!(stdout, EnterAlternateScreen, EnableMouseCapture)?;
+        // Leave mouse capture OFF by default so native terminal drag-select & copy always work.
+        execute!(stdout, EnterAlternateScreen, EnableBracketedPaste)?;
         Ok(Self)
     }
 }
@@ -73,7 +107,12 @@ impl Drop for TerminalGuard {
     fn drop(&mut self) {
         let _ = disable_raw_mode();
         let mut stdout = io::stdout();
-        let _ = execute!(stdout, LeaveAlternateScreen, DisableMouseCapture);
+        let _ = execute!(
+            stdout,
+            LeaveAlternateScreen,
+            DisableMouseCapture,
+            DisableBracketedPaste
+        );
     }
 }
 
@@ -93,6 +132,7 @@ pub async fn run_tui(
     let mut term_events = EventStream::new();
     let mut tick = tokio::time::interval(Duration::from_millis(85));
     let mut needs_redraw = true;
+    let mut mouse_captured = false;
 
     while !app.should_quit {
         if needs_redraw {
@@ -102,8 +142,14 @@ pub async fn run_tui(
 
         tokio::select! {
             _ = tick.tick() => {
-                if app.is_busy {
+                if app.is_busy || app.auth_modal.is_some() {
                     app.spinner_tick = app.spinner_tick.wrapping_add(1);
+                    needs_redraw = true;
+                }
+                if let Some((_, at)) = &app.copy_flash
+                    && at.elapsed() >= Duration::from_secs(2)
+                {
+                    app.copy_flash = None;
                     needs_redraw = true;
                 }
             }
@@ -116,11 +162,57 @@ pub async fn run_tui(
                 needs_redraw = true;
             }
             Some(update) = update_rx.recv() => {
-                apply_update(&mut app, update);
+                if matches!(update, UiUpdate::ToggleMouseCapture) {
+                    mouse_captured = !mouse_captured;
+                    if mouse_captured {
+                        let _ = execute!(io::stdout(), EnableMouseCapture);
+                        app.push_notice(
+                            "Mouse capture **ON** (wheel scroll + drag auto-copy; hold Shift for terminal select).",
+                        );
+                    } else {
+                        let _ = execute!(io::stdout(), DisableMouseCapture);
+                        app.selection = None;
+                        app.push_notice(
+                            "Mouse capture **OFF** (native terminal drag-select & copy active; use PgUp/PgDn to scroll).",
+                        );
+                    }
+                } else if matches!(update, UiUpdate::EnterChatSelect) {
+                    if !app.entries.is_empty() {
+                        app.selected_entry = Some(app.entries.len() - 1);
+                    }
+                } else {
+                    apply_update(&mut app, update);
+                }
                 needs_redraw = true;
             }
             Some(Ok(ev)) = term_events.next() => {
-                handle_terminal_event(&mut app, ev, &action_tx);
+                let is_left_up = matches!(
+                    ev,
+                    Event::Mouse(m) if matches!(m.kind, MouseEventKind::Up(MouseButton::Left))
+                );
+                let mut copy_req: Option<(String, String)> = None;
+                handle_terminal_event(&mut app, ev, &action_tx, &mut copy_req);
+                if let Some((text, label)) = copy_req {
+                    copy_text_to_clipboard(&text);
+                    app.copy_flash = Some((label, Instant::now()));
+                }
+                if is_left_up
+                    && let Some(sel) = app.selection.take()
+                    && sel.is_non_empty()
+                {
+                    let mut text = String::new();
+                    let _ = terminal.draw(|f| {
+                        widgets::draw(f, &app);
+                        text = widgets::extract_selection_text(f.buffer_mut(), &app, &sel);
+                    });
+                    if !text.trim().is_empty() {
+                        copy_text_to_clipboard(&text);
+                        app.copy_flash = Some((
+                            format!("Copied {} chars", text.chars().count()),
+                            Instant::now(),
+                        ));
+                    }
+                }
                 needs_redraw = true;
             }
         }
@@ -142,6 +234,8 @@ fn apply_update(app: &mut TuiApp, update: UiUpdate) {
         }
         UiUpdate::ClearChat => {
             app.entries.clear();
+            app.selected_entry = None;
+            app.expanded_entries.clear();
             app.scroll_from_bottom = 0;
             app.push_notice("Conversation history cleared.");
         }
@@ -153,14 +247,82 @@ fn apply_update(app: &mut TuiApp, update: UiUpdate) {
             app.input.insert_str(&prompt);
             app.refresh_completions();
         }
-        UiUpdate::OpenSessionPicker(items) => {
+        UiUpdate::OpenSessionPicker {
+            items,
+            all_workspaces,
+        } => {
             if items.is_empty() {
-                app.push_notice("No saved sessions for this workspace yet.");
+                app.session_picker = None;
+                app.push_notice(if all_workspaces {
+                    "No saved sessions found."
+                } else {
+                    "No saved sessions for this workspace yet."
+                });
             } else {
                 let selected = items.iter().position(|i| i.is_current).unwrap_or(0);
-                app.session_picker = Some(SessionPicker { items, selected });
+                let prev_filter = app
+                    .session_picker
+                    .as_ref()
+                    .map(|p| p.filter.clone())
+                    .unwrap_or_default();
+                app.session_picker = Some(SessionPicker {
+                    items,
+                    selected,
+                    filter: prev_filter,
+                    all_workspaces,
+                });
             }
         }
+        UiUpdate::OpenModelPicker(items) => {
+            if items.is_empty() {
+                app.push_notice("No available models found for this provider.");
+            } else {
+                let selected = items.iter().position(|i| i.is_current).unwrap_or(0);
+                app.model_picker = Some(ModelPicker {
+                    items,
+                    selected,
+                    filter: String::new(),
+                    active_tab: 0,
+                });
+            }
+        }
+        UiUpdate::OpenApiKeyPrompt(provider) => {
+            app.api_key_prompt = Some(ApiKeyPrompt {
+                provider,
+                input: String::new(),
+            });
+        }
+        UiUpdate::AuthStarted { backend, command } => {
+            app.auth_modal = Some(AuthModal {
+                backend,
+                command,
+                lines: Vec::new(),
+                input: String::new(),
+                detected_url: None,
+                status_hint: None,
+            });
+        }
+        UiUpdate::AuthOutput(line) => {
+            if let Some(modal) = &mut app.auth_modal {
+                if let Some(url) = crate::app::extract_first_url(&line) {
+                    modal.detected_url = Some(url);
+                }
+                modal.lines.push(line);
+                if modal.lines.len() > 24 {
+                    let excess = modal.lines.len() - 24;
+                    modal.lines.drain(0..excess);
+                }
+            }
+        }
+        UiUpdate::AuthStatus(msg) => {
+            if let Some(modal) = &mut app.auth_modal {
+                modal.status_hint = Some(msg);
+            }
+        }
+        UiUpdate::AuthClosed => {
+            app.auth_modal = None;
+        }
+        UiUpdate::ToggleMouseCapture | UiUpdate::EnterChatSelect => {}
         UiUpdate::SyncState {
             provider,
             model,
@@ -195,4 +357,44 @@ fn apply_update(app: &mut TuiApp, update: UiUpdate) {
             app.should_quit = true;
         }
     }
+}
+
+/// Copies dragged text via OSC 52 (works across SSH/tmux/VS Code/modern terminals) and
+/// opportunistically via the OS clipboard utility in a background thread.
+fn copy_text_to_clipboard(text: &str) {
+    let encoded = base64::engine::general_purpose::STANDARD.encode(text.as_bytes());
+    let mut stdout = io::stdout();
+    let _ = write!(stdout, "\x1b]52;c;{encoded}\x07");
+    let _ = stdout.flush();
+
+    let owned = text.to_string();
+    std::thread::spawn(move || {
+        let candidates: &[(&str, &[&str])] = if cfg!(target_os = "macos") {
+            &[("pbcopy", &[])]
+        } else if cfg!(target_os = "windows") {
+            &[("clip", &[])]
+        } else {
+            &[
+                ("wl-copy", &[]),
+                ("xclip", &["-selection", "clipboard"]),
+                ("xsel", &["--clipboard", "--input"]),
+            ]
+        };
+        for (cmd, args) in candidates {
+            if let Ok(mut child) = std::process::Command::new(cmd)
+                .args(*args)
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                && let Some(mut stdin) = child.stdin.take()
+                && stdin.write_all(owned.as_bytes()).is_ok()
+            {
+                drop(stdin);
+                if child.wait().is_ok_and(|s| s.success()) {
+                    break;
+                }
+            }
+        }
+    });
 }

@@ -1,0 +1,50 @@
+[
+  {
+    "id": "half-open-intersection",
+    "category": "bug",
+    "prompt": "Fix intersect for half-open intervals, including touching and empty intervals. Preserve real overlaps.",
+    "files": {
+      "module.py": "def intersect(a, b):\n    start, end = max(a[0], b[0]), min(a[1], b[1])\n    return (start, end) if start <= end else None\n",
+      "test_existing.py": "from module import *\nimport unittest\n\nclass Existing(unittest.TestCase):\n    def test_existing(self):\n        self.assertEqual(intersect((1, 4), (2, 6)), (2, 4))\n"
+    },
+    "acceptance": "from module import intersect\nfor a,b,want in [((1,3),(3,6),None),((3,3),(2,5),None),((0,9),(2,4),(2,4)),((-4,-1),(0,2),None),((-5,4),(-2,8),(-2,4))]:\n    assert intersect(a,b)==want and intersect(b,a)==want\n",
+    "mutants": []
+  },
+  {
+    "id": "rolling-runs",
+    "category": "feature",
+    "prompt": "Add runs(values) to module.py. Lazily yield consecutive (value, count) pairs from any single-pass iterable. Empty input yields no pairs. Keep compact usable.",
+    "files": {
+      "module.py": "def compact(values):\n    return list(dict.fromkeys(values))\n",
+      "test_existing.py": "from module import *\nimport unittest\n\nclass Existing(unittest.TestCase):\n    def test_existing(self):\n        self.assertEqual(compact([\"b\",\"b\",\"a\"]), [\"b\",\"a\"])\n"
+    },
+    "acceptance": "from module import runs\nfrom itertools import chain, repeat\nassert list(runs(iter([]))) == []\nassert list(runs(iter([None,None,\"x\",None]))) == [(None,2),(\"x\",1),(None,1)]\nassert list(runs([[1],[1],[2]])) == [([1],2),([2],1)]\ndef bounded():\n    yield from 'aab'\n    raise RuntimeError(\"read past first run\")\nassert next(iter(runs(bounded()))) == ('a',2)\n",
+    "mutants": []
+  },
+  {
+    "id": "normalize-record-keys",
+    "category": "refactor",
+    "prompt": "Refactor import_key and export_key so that key normalization lives in one shared helper. Preserve signatures, return values and exceptions.",
+    "files": {
+      "module.py": "def import_key(raw):\n    key = raw.strip().casefold().replace(\"-\", \"_\")\n    if not key:\n        raise ValueError(\"empty key\")\n    return \"in:\" + key\n\ndef export_key(raw):\n    key = raw.strip().casefold().replace(\"-\", \"_\")\n    if not key:\n        raise ValueError(\"empty key\")\n    return \"out:\" + key\n",
+      "test_existing.py": "from module import *\nimport unittest\n\nclass Existing(unittest.TestCase):\n    def test_existing(self):\n        self.assertEqual(import_key(' Foo-Bar '), 'in:foo_bar')\n"
+    },
+    "acceptance": "import ast, inspect, module\nfor fn, prefix in [(module.import_key,\"in:\"),(module.export_key,\"out:\")]:\n    for raw,key in [(\" Straße-X \",\"strasse_x\"),(\"a--B\",\"a__b\"),(\"Mixed Case\",\"mixed case\")]:\n        assert fn(raw)==prefix+key\n    try: fn(\"  \")\n    except ValueError as exc: assert str(exc)==\"empty key\"\n    else: raise AssertionError(\"expected ValueError\")\ntree=ast.parse(inspect.getsource(module))\ndefs={f.name:f for f in tree.body if isinstance(f,ast.FunctionDef)}\ndef local_calls(f):\n    return {node.func.id for node in ast.walk(f) if isinstance(node,ast.Call) and isinstance(node.func,ast.Name) and node.func.id in defs}\nassert local_calls(defs['import_key']) & local_calls(defs['export_key'])\nassert sum(isinstance(n,ast.Attribute) and n.attr=='casefold' for n in ast.walk(tree))==1\n",
+    "mutants": []
+  },
+  {
+    "id": "pagination-boundaries",
+    "category": "tests",
+    "prompt": "Add Python unittest regression tests for window in a new test_*.py file. Cover negative start, negative count, and an exclusive end. Leave implementation and existing tests intact.",
+    "files": {
+      "module.py": "def window(items, start, count):\n    start = max(0, start)\n    return items[start:start + max(0, count)]\n",
+      "test_existing.py": "from module import *\nimport unittest\n\nclass Existing(unittest.TestCase):\n    def test_existing(self):\n        self.assertEqual(window([], 0, 3), [])\n"
+    },
+    "acceptance": "from module import window\nassert window([1,2,3],1,2)==[2,3]",
+    "mutants": [
+      "def window(items, start, count):\n    start = start\n    return items[start:start + max(0, count)]\n",
+      "def window(items, start, count):\n    start = max(0, start)\n    return items[start:start + count]\n",
+      "def window(items, start, count):\n    start = max(0, start)\n    return items[start:start + max(0, count) + 1]\n"
+    ]
+  }
+]

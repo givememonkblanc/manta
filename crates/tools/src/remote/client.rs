@@ -113,7 +113,15 @@ impl HubClient {
             self.base_url,
             encode_path_segment(device)
         );
-        let resp = self.auth(self.http.post(&url).json(&cmd)).send().await?;
+        let resp = self
+            .auth(
+                self.http
+                    .post(&url)
+                    .query(&[("owner", &self.owner)])
+                    .json(&cmd),
+            )
+            .send()
+            .await?;
         if !resp.status().is_success() {
             let status = resp.status();
             let body = resp.text().await.unwrap_or_default();

@@ -23,6 +23,7 @@ fn req_i64(args: &Value, key: &str) -> Result<i64, Value> {
 }
 
 pub async fn execute_hub_mcp_tool(state: &HubState, name: &str, args: Value) -> Value {
+    let owner = args.get("owner").and_then(Value::as_str);
     match name {
         "list_devices" => {
             let devices = state.pool.list_devices().await;
@@ -34,10 +35,11 @@ pub async fn execute_hub_mcp_tool(state: &HubState, name: &str, args: Value) -> 
                 Ok(v) => v,
                 Err(e) => return e,
             };
+            let generated = format!("mcp-{}", uuid::Uuid::new_v4().simple());
             let owner = args
                 .get("owner")
-                .and_then(|v| v.as_str())
-                .unwrap_or("mcp-agent");
+                .and_then(Value::as_str)
+                .unwrap_or(&generated);
             match state.pool.claim_device(dev, owner).await {
                 Ok(view) => mcp_text(
                     serde_json::to_string_pretty(&view).unwrap_or_else(|_| "ok".to_string()),
@@ -109,6 +111,7 @@ pub async fn execute_hub_mcp_tool(state: &HubState, name: &str, args: Value) -> 
             send_device_cmd(
                 state,
                 dev,
+                owner,
                 "device_click",
                 NodeCommand::Click { x, y, button },
             )
@@ -119,14 +122,28 @@ pub async fn execute_hub_mcp_tool(state: &HubState, name: &str, args: Value) -> 
                 (Ok(d), Ok(t)) => (d, t.to_string()),
                 (Err(e), _) | (_, Err(e)) => return e,
             };
-            send_device_cmd(state, dev, "device_type", NodeCommand::TypeText { text }).await
+            send_device_cmd(
+                state,
+                dev,
+                owner,
+                "device_type",
+                NodeCommand::TypeText { text },
+            )
+            .await
         }
         "device_key" => {
             let (dev, key) = match (req_str(&args, "device"), req_str(&args, "key")) {
                 (Ok(d), Ok(k)) => (d, k.to_string()),
                 (Err(e), _) | (_, Err(e)) => return e,
             };
-            send_device_cmd(state, dev, "device_key", NodeCommand::KeyPress { key }).await
+            send_device_cmd(
+                state,
+                dev,
+                owner,
+                "device_key",
+                NodeCommand::KeyPress { key },
+            )
+            .await
         }
         "device_shell" => {
             let (dev, command) = match (req_str(&args, "device"), req_str(&args, "command")) {
@@ -141,6 +158,7 @@ pub async fn execute_hub_mcp_tool(state: &HubState, name: &str, args: Value) -> 
             send_device_cmd(
                 state,
                 dev,
+                owner,
                 "device_shell",
                 NodeCommand::Shell {
                     command: command.to_string(),
@@ -202,8 +220,14 @@ pub async fn execute_hub_mcp_tool(state: &HubState, name: &str, args: Value) -> 
     }
 }
 
-async fn send_device_cmd(state: &HubState, dev: &str, label: &str, cmd: NodeCommand) -> Value {
-    match state.pool.send_command(dev, cmd).await {
+async fn send_device_cmd(
+    state: &HubState,
+    dev: &str,
+    owner: Option<&str>,
+    label: &str,
+    cmd: NodeCommand,
+) -> Value {
+    match state.pool.send_as(dev, cmd, owner).await {
         Ok(res) => mcp_text(res.output, !res.ok),
         Err(e) => mcp_text(format!("{label} failed: {e}"), true),
     }

@@ -13,6 +13,7 @@ use rustcode_tools::register_remote_device_tools_with_token;
 use serde::{Deserialize, Serialize};
 use tokio::sync::{Mutex, mpsc};
 
+use super::approvals::{Approvals, Operator};
 use crate::pool::DevicePool;
 
 const MAX_CHAT_LOG_ENTRIES: usize = 500;
@@ -38,6 +39,7 @@ pub enum HubChatBackend {
 
 /// Manages one dedicated AI agent per personal device ("본인 컴 가진 AI 직원").
 pub struct HubChatManager {
+    pub(crate) approvals: Approvals,
     backend: HubChatBackend,
     hub_self_url: String,
     auth_token: Option<String>,
@@ -83,6 +85,7 @@ impl HubChatManager {
             agents: Mutex::new(HashMap::new()),
             external_clients: Mutex::new(HashMap::new()),
             log: Mutex::new(VecDeque::new()),
+            approvals: Approvals::default(),
         }
     }
 
@@ -92,6 +95,7 @@ impl HubChatManager {
 
     /// Drops any per-device agent and external backend subprocess when a node disconnects.
     pub async fn evict_device(&self, node_id: &str) {
+        self.approvals.disconnect(node_id);
         self.agents.lock().await.remove(node_id);
         self.external_clients.lock().await.remove(node_id);
     }
@@ -160,13 +164,18 @@ impl HubChatManager {
             return Ok(reply);
         };
 
-        let owner = format!("agent@{raw_target}");
-        let claimed = self.pool.claim_device(&node_id, &owner).await.is_ok();
+        let owner = format!("agent@{node_id}");
+        let lease = if matches!(self.backend, HubChatBackend::Native(_)) {
+            format!("native-turn-{}", uuid::Uuid::new_v4())
+        } else {
+            owner.clone()
+        };
+        self.pool.claim_chat_turn(&node_id, &lease).await?;
 
         let (tx, mut rx) = mpsc::unbounded_channel();
         let turn_res = match &self.backend {
             HubChatBackend::Native(provider) => {
-                self.run_native_turn(provider, &node_id, &raw_target, &owner, clean_prompt, tx)
+                self.run_native_turn(provider, &node_id, &raw_target, &lease, clean_prompt, tx)
                     .await
             }
             HubChatBackend::External { kind, model } => {
@@ -183,9 +192,7 @@ impl HubChatManager {
             HubChatBackend::None => unreachable!(),
         };
 
-        if claimed {
-            let _ = self.pool.release_device(&node_id, Some(&owner)).await;
-        }
+        let _ = self.pool.release_device(&node_id, Some(&lease)).await;
 
         let mut events = Vec::new();
         while let Ok(ev) = rx.try_recv() {
@@ -228,23 +235,19 @@ impl HubChatManager {
             let mut map = self.agents.lock().await;
             map.entry(node_id.to_string())
                 .or_insert_with(|| {
-                    let mut reg = ToolRegistry::new();
-                    register_remote_device_tools_with_token(
-                        &mut reg,
-                        &self.hub_self_url,
-                        owner,
-                        self.auth_token.as_deref(),
-                    );
                     let cfg = AgentConfig {
                         system_prompt: device_system_prompt(raw_target, node_id, false),
-                        auto_approve: true,
+                        auto_approve: false,
                         max_steps: 20,
                         ..AgentConfig::default()
                     };
                     Arc::new(Mutex::new(Agent::new(
                         Arc::clone(provider),
-                        Arc::new(reg),
-                        Arc::new(AutoApproveHandler),
+                        Arc::new(ToolRegistry::new()),
+                        Arc::new(Operator {
+                            node: node_id.into(),
+                            approvals: self.approvals.clone(),
+                        }),
                         ToolContext::new(PathBuf::from(".")),
                         cfg,
                     )))
@@ -252,7 +255,21 @@ impl HubChatManager {
                 .clone()
         };
         let mut ag = agent_arc.lock().await;
-        ag.run_turn(prompt, tx).await
+        let mut registry = ToolRegistry::new();
+        register_remote_device_tools_with_token(
+            &mut registry,
+            &self.hub_self_url,
+            owner,
+            self.auth_token.as_deref(),
+        );
+        // Lease management belongs to the Hub, never to the model holding this turn.
+        ag.set_tools(Arc::new(registry.filtered(|t| {
+            !matches!(t.name(), "claim_device" | "release_device")
+        })));
+        rustcode_storage::reef::observe_turn("native", ag.provider().model().to_owned(), tx, |tx| {
+            ag.run_turn(prompt, tx)
+        })
+        .await
     }
 
     async fn run_external_turn(
@@ -272,7 +289,7 @@ impl HubChatManager {
                 let cfg = ExternalBackendConfig {
                     kind,
                     cwd,
-                    mcp_servers: vec![self.hub_mcp_spec()],
+                    mcp_servers: vec![self.hub_mcp_spec(node_id)?],
                     approval: Arc::new(AutoApproveHandler),
                     auto_approve: true,
                     model,
@@ -290,10 +307,14 @@ impl HubChatManager {
 
         let res = {
             let client = client_arc.lock().await;
-            client
-                .prompt(prompt, &[], tx, CancellationToken::new())
-                .await
-                .map(|_| ())
+            rustcode_storage::reef::observe_turn(
+                client.provider_badge(),
+                client.current_model().await,
+                tx,
+                |tx| client.prompt(prompt, &[], tx, CancellationToken::new()),
+            )
+            .await
+            .map(|_| ())
         };
 
         if res.is_err() {
@@ -303,12 +324,15 @@ impl HubChatManager {
         res
     }
 
-    fn hub_mcp_spec(&self) -> McpServerSpec {
-        McpServerSpec::http_bearer(
+    fn hub_mcp_spec(&self, node_id: &str) -> Result<McpServerSpec> {
+        let mut url = url::Url::parse(&format!("{}/mcp", self.hub_self_url.trim_end_matches('/')))?;
+        url.query_pairs_mut()
+            .append_pair("owner", &format!("agent@{node_id}"));
+        Ok(McpServerSpec::http_bearer(
             "rustcode_hub",
-            format!("{}/mcp", self.hub_self_url.trim_end_matches('/')),
+            url.to_string(),
             self.auth_token.as_deref(),
-        )
+        ))
     }
 }
 
@@ -430,6 +454,7 @@ mod tests {
                     tool_name: "device_click".into(),
                     output: "Clicked (10, 20)".into(),
                     is_error: false,
+                    exit_code: None,
                     images: Vec::new(),
                 },
             },

@@ -14,6 +14,9 @@ where
     let mut attempt = 0usize;
 
     loop {
+        if attempt > 0 {
+            rustcode_core::agent::budget::model_attempt()?;
+        }
         let resp_res = make_req().send().await;
         match resp_res {
             Ok(resp) if resp.status().is_success() => return Ok(resp),

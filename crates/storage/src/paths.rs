@@ -72,6 +72,14 @@ impl AppPaths {
     pub fn history_file(&self) -> PathBuf {
         self.data_dir.join("history")
     }
+
+    pub fn credentials_file(&self) -> PathBuf {
+        self.config_dir.join("credentials.json")
+    }
+
+    pub fn ui_state_file(&self) -> PathBuf {
+        self.data_dir.join("ui_state.json")
+    }
 }
 
 #[cfg(test)]

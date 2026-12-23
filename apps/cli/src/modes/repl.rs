@@ -2,13 +2,21 @@ use std::sync::{Arc, Mutex};
 
 use anyhow::Result;
 use colored::Colorize;
-use rustcode_core::{Agent, AgentMode, CancellationToken};
+use rustcode_core::{
+    Agent, AgentMode, CancellationToken, ProviderConfig, SessionStore, SharedProvider,
+};
+use rustcode_providers::catalog::list_available_models;
+use rustcode_storage::{record_model_selection, save_provider_api_key};
 use rustyline::DefaultEditor;
 use rustyline::error::ReadlineError;
 use tokio::sync::mpsc;
 
 use crate::runtime::bootstrap::AppRuntime;
-use crate::runtime::commands::{CommandContext, CommandOutcome, execute_slash_command};
+use crate::runtime::commands::{
+    CommandContext, CommandOutcome, execute_slash_command, switch_model,
+};
+use crate::runtime::env::resume_session_by_prefix;
+use crate::runtime::model_picker::auth_command_for;
 use crate::runtime::terminal as repl;
 
 pub async fn run_oneshot(mut runtime: AppRuntime, prompt: &str) -> Result<()> {
@@ -19,6 +27,24 @@ pub async fn run_oneshot(mut runtime: AppRuntime, prompt: &str) -> Result<()> {
 }
 
 pub async fn run_repl(mut runtime: AppRuntime) -> Result<()> {
+    let history_path = runtime.paths.history_file();
+    if let Some(parent) = history_path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+
+    let mut rl = DefaultEditor::new()?;
+    let _ = rl.load_history(&history_path);
+
+    if runtime.open_session_picker {
+        pick_and_resume_session(
+            &mut rl,
+            &mut runtime.agent,
+            runtime.session_store.as_ref(),
+            &runtime.workspace_str,
+        )
+        .await;
+    }
+
     for note in &runtime.startup_notices {
         println!("{} {}", "ℹ".cyan(), note.dimmed());
     }
@@ -30,14 +56,6 @@ pub async fn run_repl(mut runtime: AppRuntime) -> Result<()> {
         runtime.agent.mode().as_str(),
         runtime.agent.auto_approve(),
     );
-
-    let history_path = runtime.paths.history_file();
-    if let Some(parent) = history_path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-
-    let mut rl = DefaultEditor::new()?;
-    let _ = rl.load_history(&history_path);
 
     loop {
         let mode_badge = if runtime.agent.mode() == AgentMode::Plan {
@@ -82,6 +100,71 @@ pub async fn run_repl(mut runtime: AppRuntime) -> Result<()> {
                         }
                         CommandOutcome::Error(err) => {
                             eprintln!("{} {err}", "error:".red().bold());
+                        }
+                        CommandOutcome::OpenSessionPicker => {
+                            pick_and_resume_session(
+                                &mut rl,
+                                &mut runtime.agent,
+                                runtime.session_store.as_ref(),
+                                &runtime.workspace_str,
+                            )
+                            .await;
+                        }
+                        CommandOutcome::OpenModelPicker => {
+                            pick_and_select_model(
+                                &mut rl,
+                                &mut runtime.agent,
+                                &mut runtime.provider_cfg,
+                                &runtime.shared_provider,
+                                &runtime.paths,
+                            )
+                            .await;
+                        }
+                        CommandOutcome::OpenLoginPicker => {
+                            println!(
+                                "Sign in with: `/login codex` (OpenAI), `/login agy` (Google), `/login openai`, `/login anthropic`, `/login gemini`."
+                            );
+                        }
+                        CommandOutcome::OpenRemoraConsole { open_browser } => {
+                            match crate::runtime::remora::open_or_copy_remora_console(
+                                &runtime.paths,
+                                open_browser,
+                            )
+                            .await
+                            {
+                                Ok(msg) => println!("{msg}"),
+                                Err(err) => eprintln!("{} {err}", "error:".red().bold()),
+                            }
+                        }
+                        CommandOutcome::StartAuth(backend) => {
+                            if let Some((cmd, args)) = auth_command_for(&backend) {
+                                let _ = std::process::Command::new(cmd).args(&args).status();
+                            }
+                        }
+                        CommandOutcome::PromptApiKey(provider) => {
+                            if let Ok(line) = rl.readline(&format!("Enter API key for {provider}: "))
+                                && !line.trim().is_empty()
+                            {
+                                match save_provider_api_key(&runtime.paths, &provider, line.trim())
+                                {
+                                    Ok(()) => println!("Saved API key for `{provider}` (0600)."),
+                                    Err(e) => eprintln!("{} {e:#}", "error:".red().bold()),
+                                }
+                            }
+                        }
+                        CommandOutcome::ToggleMouseCapture | CommandOutcome::EnterChatSelect => {
+                            println!("This interactive control is only available in full-screen TUI mode.");
+                        }
+                        CommandOutcome::RunDoctor => {
+                            println!(
+                                "{}",
+                                crate::runtime::doctor::run_doctor_report(
+                                    &runtime.paths,
+                                    &runtime.runtime_cfg,
+                                    &runtime.workspace,
+                                )
+                                .await
+                            );
                         }
                         CommandOutcome::Compact => {
                             run_compact(&mut runtime.agent, Arc::clone(&runtime.io_lock)).await;
@@ -130,6 +213,119 @@ pub async fn run_repl(mut runtime: AppRuntime) -> Result<()> {
     Ok(())
 }
 
+async fn pick_and_resume_session(
+    rl: &mut DefaultEditor,
+    agent: &mut Agent,
+    session_store: &dyn SessionStore,
+    workspace_str: &str,
+) {
+    let list = match session_store.list_sessions(Some(workspace_str)).await {
+        Ok(list) => list,
+        Err(e) => {
+            eprintln!("{} {e:#}", "error:".red().bold());
+            return;
+        }
+    };
+    if list.is_empty() {
+        println!("{}", "No saved sessions for this workspace yet.".dimmed());
+        return;
+    }
+
+    let candidates: Vec<_> = list.into_iter().take(20).collect();
+    println!("{}", "Saved sessions:".bold());
+    for (idx, s) in candidates.iter().enumerate() {
+        let mark = if s.id == agent.session_id() { "*" } else { " " };
+        println!(
+            "  {:>2}.{} {} ({} msgs) — {}",
+            idx + 1,
+            mark,
+            s.id.cyan(),
+            s.message_count,
+            s.title
+        );
+    }
+
+    let choice = match rl.readline("Select # or ID (Enter=1, q=cancel): ") {
+        Ok(line) => line.trim().to_string(),
+        Err(ReadlineError::Interrupted | ReadlineError::Eof) => return,
+        Err(err) => {
+            eprintln!("{} {err}", "readline error:".red().bold());
+            return;
+        }
+    };
+    if choice.eq_ignore_ascii_case("q") {
+        return;
+    }
+
+    let target = if choice.is_empty() {
+        candidates[0].id.as_str()
+    } else if let Ok(num) = choice.parse::<usize>()
+        && (1..=candidates.len()).contains(&num)
+    {
+        candidates[num - 1].id.as_str()
+    } else {
+        choice.as_str()
+    };
+
+    match resume_session_by_prefix(agent, session_store, workspace_str, target).await {
+        Ok(Some(msg)) => println!("{} {}", "ℹ".cyan(), msg),
+        Ok(None) => println!("No session matching `{target}`."),
+        Err(e) => eprintln!("{} {e:#}", "error:".red().bold()),
+    }
+}
+
+async fn pick_and_select_model(
+    rl: &mut DefaultEditor,
+    agent: &mut Agent,
+    provider_cfg: &mut ProviderConfig,
+    shared_provider: &SharedProvider,
+    paths: &rustcode_storage::AppPaths,
+) {
+    let models = list_available_models(provider_cfg).await;
+    if models.is_empty() {
+        println!(
+            "Current model: `{}` ({})",
+            provider_cfg.model,
+            provider_cfg.kind.as_str()
+        );
+        return;
+    }
+
+    println!(
+        "{} ({}):",
+        "Available models".bold(),
+        provider_cfg.kind.as_str()
+    );
+    for (idx, id) in models.iter().enumerate() {
+        let mark = if *id == provider_cfg.model { "*" } else { " " };
+        println!("  {:>2}.{} {}", idx + 1, mark, id.cyan());
+    }
+
+    let choice = match rl.readline("Select # or model ID (q=cancel): ") {
+        Ok(line) => line.trim().to_string(),
+        Err(ReadlineError::Interrupted | ReadlineError::Eof) => return,
+        Err(err) => {
+            eprintln!("{} {err}", "readline error:".red().bold());
+            return;
+        }
+    };
+    if choice.is_empty() || choice.eq_ignore_ascii_case("q") {
+        return;
+    }
+
+    let target = if let Ok(num) = choice.parse::<usize>()
+        && (1..=models.len()).contains(&num)
+    {
+        models[num - 1].as_str()
+    } else {
+        choice.as_str()
+    };
+
+    let msg = switch_model(agent, provider_cfg, shared_provider, target);
+    let _ = record_model_selection(paths, "native", provider_cfg.kind.as_str(), &provider_cfg.model);
+    println!("{} {}", "ℹ".cyan(), msg);
+}
+
 async fn run_single_turn(agent: &mut Agent, input: &str, io_lock: Arc<Mutex<()>>) -> Result<()> {
     let (tx, mut rx) = mpsc::unbounded_channel();
     let render_lock = Arc::clone(&io_lock);
@@ -149,13 +345,26 @@ async fn run_single_turn(agent: &mut Agent, input: &str, io_lock: Arc<Mutex<()>>
         }
     });
 
-    let turn_result = agent.run_turn_cancellable(input, tx, cancel).await;
+    let turn_result = rustcode_storage::reef::observe_turn(
+        "native",
+        agent.provider().model().to_owned(),
+        tx,
+        |tx| agent.run_turn_cancellable(input, tx, cancel),
+    )
+    .await;
     ctrl_c_task.abort();
     let _ = renderer.await;
     turn_result
 }
 
 async fn run_compact(agent: &mut Agent, io_lock: Arc<Mutex<()>>) {
+    if agent.history_len() < 2 {
+        println!(
+            "{}",
+            "Nothing to compact yet (need at least one completed turn).".dimmed()
+        );
+        return;
+    }
     let (tx, mut rx) = mpsc::unbounded_channel();
     let renderer = tokio::spawn(async move {
         let mut state = repl::RenderState::default();

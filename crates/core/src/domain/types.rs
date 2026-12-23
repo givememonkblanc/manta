@@ -17,7 +17,7 @@ pub struct ImageAttachment {
     pub base64_data: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ToolCall {
     pub id: String,
     pub name: String,
@@ -57,8 +57,47 @@ pub struct ToolResult {
     pub tool_name: String,
     pub output: String,
     pub is_error: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit_code: Option<i32>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub images: Vec<ImageAttachment>,
+}
+
+/// A file postcondition for a local write or a cooperating command.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ExpectedFile {
+    pub path: std::path::PathBuf,
+    pub length: u64,
+    pub sha256: [u8; 32],
+    /// Given only to this dispatch. The journal stores the fingerprint, not the token.
+    #[serde(skip)]
+    pub dispatch_token: Option<String>,
+}
+
+impl ExpectedFile {
+    pub fn new(path: std::path::PathBuf, bytes: &[u8]) -> Self {
+        let digest = ring::digest::digest(&ring::digest::SHA256, bytes);
+        Self {
+            path,
+            length: bytes.len() as u64,
+            dispatch_token: None,
+            sha256: digest.as_ref().try_into().expect("SHA-256 has 32 bytes"),
+        }
+    }
+
+    pub fn commit_receipt(path: std::path::PathBuf) -> Self {
+        let token = uuid::Uuid::new_v4().to_string();
+        let mut expected = Self::new(path, token.as_bytes());
+        expected.dispatch_token = Some(token);
+        expected
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ToolSkip {
+    Dependency,
+    Rejected,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -69,8 +108,19 @@ pub struct Message {
     pub images: Vec<ImageAttachment>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tool_calls: Vec<ToolCall>,
+    /// Original provider request, set only after all expanded nodes have results.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub graph_request: Option<Box<ToolCall>>,
+    /// Distinguish a blocked descendant from a tool that ran and returned an error.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_skip: Option<ToolSkip>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_result: Option<ToolResult>,
+    /// Local recovery metadata for dispatched operations without a confirmed outcome.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub uncertain_mutations: Vec<ToolCall>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_file: Option<ExpectedFile>,
 }
 
 impl Message {
@@ -80,6 +130,10 @@ impl Message {
             content: content.into(),
             images: Vec::new(),
             tool_calls: Vec::new(),
+            graph_request: None,
+            tool_skip: None,
+            uncertain_mutations: Vec::new(),
+            expected_file: None,
             tool_result: None,
         }
     }
@@ -90,6 +144,10 @@ impl Message {
             content: content.into(),
             images: Vec::new(),
             tool_calls: Vec::new(),
+            graph_request: None,
+            tool_skip: None,
+            uncertain_mutations: Vec::new(),
+            expected_file: None,
             tool_result: None,
         }
     }
@@ -100,6 +158,10 @@ impl Message {
             content: content.into(),
             images,
             tool_calls: Vec::new(),
+            graph_request: None,
+            tool_skip: None,
+            uncertain_mutations: Vec::new(),
+            expected_file: None,
             tool_result: None,
         }
     }
@@ -110,6 +172,10 @@ impl Message {
             content: content.into(),
             images: Vec::new(),
             tool_calls,
+            graph_request: None,
+            tool_skip: None,
+            uncertain_mutations: Vec::new(),
+            expected_file: None,
             tool_result: None,
         }
     }
@@ -120,6 +186,10 @@ impl Message {
             content: result.output.clone(),
             images: Vec::new(),
             tool_calls: Vec::new(),
+            graph_request: None,
+            tool_skip: None,
+            uncertain_mutations: Vec::new(),
+            expected_file: None,
             tool_result: Some(result),
         }
     }

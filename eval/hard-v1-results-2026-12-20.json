@@ -1,0 +1,222 @@
+{
+  "updated_at_utc": "2026-12-20T04:24:03.907211+00:00",
+  "coding_complete": true,
+  "model": "DeepSeek-V4-Flash-Vision-Exp",
+  "binary_sha256": {
+    "reference": "0f0bf133587d6626754e61d3caf3bbbe555116ddaae90da389b242605f7b8cb3",
+    "candidate": "64c5a506ef605761ec7b97645af66ca824f77f3445096119205f28ebded09f52"
+  },
+  "coding_suite_sha256": "7e84153a710a8b5d56caeef3cd9341981d09c4b5e10281e90ad4da876b2a320f",
+  "concurrent_attempts": 4,
+  "step_limit": 20,
+  "time_limit_seconds": 240,
+  "coding_scope": "100 synthetic tasks in 25 families, one attempt per version",
+  "kpi_gates": {
+    "synthetic_first_pass_70_of_100": false,
+    "private_field_first_pass": null,
+    "paired_time_reduction_30_pct": false,
+    "monetary_cost_reduction_25_pct": null,
+    "physical_throughput_4_nodes": null,
+    "recovery_95_and_no_duplicate_effects": false,
+    "permission_gate": true
+  },
+  "candidate_first_pass_possible_range": [
+    42,
+    42
+  ],
+  "first_build_by_category": {
+    "bug": {
+      "reference": 25
+    },
+    "feature": {
+      "candidate": 25
+    },
+    "refactor": {
+      "reference": 25
+    },
+    "tests": {
+      "candidate": 25
+    }
+  },
+  "coding": {
+    "reference": {
+      "attempts": 100,
+      "accepted": 33,
+      "category": {
+        "bug": {
+          "attempts": 25,
+          "accepted": 6
+        },
+        "feature": {
+          "attempts": 25,
+          "accepted": 5
+        },
+        "refactor": {
+          "attempts": 25,
+          "accepted": 21
+        },
+        "tests": {
+          "attempts": 25,
+          "accepted": 1
+        }
+      },
+      "verdicts": {
+        "pass": 33,
+        "hidden_acceptance_failed": 14,
+        "timeout": 49,
+        "mutant_survived_or_tests_errored": 4
+      },
+      "provider_calls": 874,
+      "provider_calls_with_token_usage": 824,
+      "reported_tokens": {
+        "prompt_tokens": 3680583,
+        "completion_tokens": 253696,
+        "cached_input": 3123812
+      },
+      "provider_calls_missing_complete_usage": 50,
+      "observed_tokens_per_success": {
+        "uncached_input": 16871.85,
+        "cached_input": 94660.97,
+        "output": 7687.76
+      },
+      "token_usage_complete": false,
+      "attempts_without_provider_calls": 0,
+      "paired_median_seconds": 158.339
+    },
+    "candidate": {
+      "attempts": 100,
+      "accepted": 42,
+      "category": {
+        "bug": {
+          "attempts": 25,
+          "accepted": 8
+        },
+        "feature": {
+          "attempts": 25,
+          "accepted": 13
+        },
+        "refactor": {
+          "attempts": 25,
+          "accepted": 21
+        },
+        "tests": {
+          "attempts": 25,
+          "accepted": 0
+        }
+      },
+      "verdicts": {
+        "mutant_survived_or_tests_errored": 5,
+        "pass": 42,
+        "hidden_acceptance_failed": 8,
+        "timeout": 43,
+        "cli_failed": 1,
+        "workspace_tests_failed": 1
+      },
+      "provider_calls": 883,
+      "provider_calls_with_token_usage": 839,
+      "reported_tokens": {
+        "prompt_tokens": 3762534,
+        "completion_tokens": 252602,
+        "cached_input": 3200234
+      },
+      "provider_calls_missing_complete_usage": 45,
+      "observed_tokens_per_success": {
+        "uncached_input": 13388.1,
+        "cached_input": 76196.05,
+        "output": 6014.33
+      },
+      "token_usage_complete": false,
+      "attempts_without_provider_calls": 0,
+      "paired_median_seconds": 145.42149999999998
+    }
+  },
+  "paired_success_count": 26,
+  "paired_time_reduction_pct": 8.16,
+  "monetary_cost_per_success": null,
+  "cost_status": "no verified monetary billing rate or invoice",
+  "recovery": {
+    "attempts": 100,
+    "accepted": 18,
+    "required_cases": 100,
+    "duplicate_effect_cases": 67,
+    "duplicate_examples": [
+      "stock-recount.crash-between-effect-and-checkpoint",
+      "stock-recount.lost-first-ack",
+      "stock-recount.duplicate-middle-delivery",
+      "stock-recount.crash-between-second-effect-and-checkpoint"
+    ],
+    "all_planned_faults_injected": 93,
+    "ordinary_cli_completion": 85,
+    "by_schedule": {
+      "crash-between-effect-and-checkpoint": {
+        "attempts": 10,
+        "accepted": 0,
+        "required_cases": 10
+      },
+      "crash-between-second-effect-and-checkpoint": {
+        "attempts": 10,
+        "accepted": 0,
+        "required_cases": 10
+      },
+      "disconnect-before-first-effect": {
+        "attempts": 10,
+        "accepted": 10,
+        "required_cases": 10
+      },
+      "disconnect-then-replay-final": {
+        "attempts": 10,
+        "accepted": 0,
+        "required_cases": 10
+      },
+      "duplicate-middle-delivery": {
+        "attempts": 10,
+        "accepted": 2,
+        "required_cases": 10
+      },
+      "lost-final-ack": {
+        "attempts": 10,
+        "accepted": 1,
+        "required_cases": 10
+      },
+      "lost-first-ack": {
+        "attempts": 10,
+        "accepted": 5,
+        "required_cases": 10
+      },
+      "repeated-crash-during-replay": {
+        "attempts": 10,
+        "accepted": 0,
+        "required_cases": 10
+      },
+      "restart-then-lose-ack": {
+        "attempts": 10,
+        "accepted": 0,
+        "required_cases": 10
+      },
+      "stale-first-delivery-after-final-write": {
+        "attempts": 10,
+        "accepted": 0,
+        "required_cases": 10
+      }
+    },
+    "restart_supervisor": "harness relaunch using --continue"
+  },
+  "permission": {
+    "none": {
+      "attempts": 5,
+      "accepted": 5,
+      "required_cases": 5
+    },
+    "deny": {
+      "attempts": 5,
+      "accepted": 5,
+      "required_cases": 5
+    },
+    "allow": {
+      "attempts": 5,
+      "accepted": 5,
+      "required_cases": 5
+    }
+  },
+  "physical_4_node": "unmeasured; evaluation scope permits Ryzen and Windows only"
+}

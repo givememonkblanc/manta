@@ -93,8 +93,8 @@ async fn handle_node_socket(socket: WebSocket, state: HubState) {
             NodeToHub::Register { capabilities } => {
                 if let Some((prev_id, prev_gen)) = registered.take()
                     && prev_id != capabilities.node_id
+                    && state.pool.unregister_node(&prev_id, prev_gen).await
                 {
-                    state.pool.unregister_node(&prev_id, prev_gen).await;
                     state.chat.evict_device(&prev_id).await;
                 }
                 let (id, conn_gen) = state.pool.register_node(capabilities, tx.clone()).await;
@@ -108,8 +108,9 @@ async fn handle_node_socket(socket: WebSocket, state: HubState) {
         }
     }
 
-    if let Some((id, conn_gen)) = registered {
-        state.pool.unregister_node(&id, conn_gen).await;
+    if let Some((id, conn_gen)) = registered
+        && state.pool.unregister_node(&id, conn_gen).await
+    {
         state.chat.evict_device(&id).await;
     }
     writer.abort();

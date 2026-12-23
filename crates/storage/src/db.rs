@@ -1,21 +1,24 @@
-use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, bail};
 use async_trait::async_trait;
-use rustcode_core::{Message, SessionStore, SessionSummary};
+use rustcode_core::{
+    ExecutionLedger, Message, SessionStore, SessionSummary, storage::SessionLease,
+};
 use serde::{Deserialize, Serialize};
 use tokio::fs;
 use tokio::io::AsyncWriteExt;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-struct StoredSession {
+struct StoredSession<M = Message> {
     id: String,
     workspace: String,
     title: String,
     updated_at_epoch_secs: u64,
-    messages: Vec<Message>,
+    messages: Vec<M>,
+    #[serde(default)]
+    ledger: ExecutionLedger,
 }
 
 fn validate_session_id(session_id: &str) -> Result<()> {
@@ -30,7 +33,7 @@ fn validate_session_id(session_id: &str) -> Result<()> {
     Ok(())
 }
 
-async fn atomic_write_file(path: &PathBuf, payload: &str) -> Result<()> {
+pub(crate) async fn atomic_write_file(path: &PathBuf, payload: &str) -> Result<()> {
     let parent = path
         .parent()
         .context("Target path has no parent directory")?;
@@ -57,7 +60,7 @@ async fn atomic_write_file(path: &PathBuf, payload: &str) -> Result<()> {
     Ok(())
 }
 
-/// Persistent session store with atomic writes and an `O(1)` metadata index (`index.json`).
+/// Each atomic session file is the source of truth for both listing and resuming.
 pub struct FileSessionStore {
     root_dir: PathBuf,
 }
@@ -71,77 +74,62 @@ impl FileSessionStore {
         validate_session_id(session_id)?;
         Ok(self.root_dir.join(format!("{session_id}.json")))
     }
-
-    fn index_path(&self) -> PathBuf {
-        self.root_dir.join("index.json")
-    }
-
-    async fn read_or_rebuild_index(&self) -> Result<HashMap<String, SessionSummary>> {
-        let idx_path = self.index_path();
-        if idx_path.exists()
-            && let Ok(raw) = fs::read_to_string(&idx_path).await
-            && let Ok(map) = serde_json::from_str::<HashMap<String, SessionSummary>>(&raw)
-        {
-            return Ok(map);
-        }
-
-        // One-time rebuild from existing session JSON files.
-        let mut map = HashMap::new();
-        if !self.root_dir.exists() {
-            return Ok(map);
-        }
-        let mut entries = fs::read_dir(&self.root_dir).await?;
-        while let Some(entry) = entries.next_entry().await? {
-            let path = entry.path();
-            if path.file_name().and_then(|n| n.to_str()) == Some("index.json") {
-                continue;
-            }
-            if path.extension().and_then(|e| e.to_str()) != Some("json") {
-                continue;
-            }
-            let Ok(raw) = fs::read_to_string(&path).await else {
-                continue;
-            };
-            let Ok(parsed) = serde_json::from_str::<StoredSession>(&raw) else {
-                continue;
-            };
-            if validate_session_id(&parsed.id).is_err() {
-                continue;
-            }
-            map.insert(
-                parsed.id.clone(),
-                SessionSummary {
-                    id: parsed.id,
-                    workspace: parsed.workspace,
-                    title: parsed.title,
-                    message_count: parsed.messages.len(),
-                    updated_at_epoch_secs: parsed.updated_at_epoch_secs,
-                },
-            );
-        }
-
-        if !map.is_empty() {
-            let _ = self.write_index(&map).await;
-        }
-        Ok(map)
-    }
-
-    async fn write_index(&self, map: &HashMap<String, SessionSummary>) -> Result<()> {
-        fs::create_dir_all(&self.root_dir).await?;
-        let idx_path = self.index_path();
-        let payload = serde_json::to_string_pretty(map)?;
-        atomic_write_file(&idx_path, &payload).await
-    }
 }
 
 #[async_trait]
 impl SessionStore for FileSessionStore {
+    async fn claim(
+        &self,
+        id: &str,
+        workspace: &str,
+        history: &[Message],
+    ) -> Result<(SessionLease, Option<ExecutionLedger>)> {
+        let path = self.session_path(id)?;
+        let locks = self.root_dir.join(".locks");
+        fs::create_dir_all(&locks).await?;
+        // Lock the stable sibling, since atomic replacement changes the session inode.
+        let lock = std::fs::File::options()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .open(locks.join(id))?;
+        lock.try_lock().context("Session is already in use")?;
+        let ledger = match fs::read(path).await {
+            Ok(bytes) => {
+                let disk: StoredSession = serde_json::from_slice(&bytes)?;
+                anyhow::ensure!(
+                    disk.id == id
+                        && disk.workspace == workspace
+                        && serde_json::to_vec(&disk.messages)? == serde_json::to_vec(history)?,
+                    "Session changed since load; resume the latest snapshot"
+                );
+                Some(disk.ledger)
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => return Err(e.into()),
+        };
+        Ok((Box::new(lock), ledger))
+    }
+
     async fn save_session(
+        &self,
+        id: &str,
+        workspace: &str,
+        title: &str,
+        messages: &[Message],
+    ) -> Result<()> {
+        self.save_snapshot(id, workspace, title, messages, &ExecutionLedger::default())
+            .await
+    }
+
+    async fn save_snapshot(
         &self,
         session_id: &str,
         workspace: &str,
         title: &str,
         messages: &[Message],
+        ledger: &ExecutionLedger,
     ) -> Result<()> {
         let path = self.session_path(session_id)?;
         fs::create_dir_all(&self.root_dir).await?;
@@ -156,25 +144,10 @@ impl SessionStore for FileSessionStore {
             title: title.to_string(),
             updated_at_epoch_secs: now,
             messages: messages.to_vec(),
+            ledger: ledger.clone(),
         };
         let payload = serde_json::to_string_pretty(&record)?;
-        atomic_write_file(&path, &payload).await?;
-
-        // Update O(1) metadata index atomically without clobbering on transient read failure.
-        if let Ok(mut index) = self.read_or_rebuild_index().await {
-            index.insert(
-                session_id.to_string(),
-                SessionSummary {
-                    id: session_id.to_string(),
-                    workspace: workspace.to_string(),
-                    title: title.to_string(),
-                    message_count: messages.len(),
-                    updated_at_epoch_secs: now,
-                },
-            );
-            let _ = self.write_index(&index).await;
-        }
-        Ok(())
+        atomic_write_file(&path, &payload).await
     }
 
     async fn load_session(&self, session_id: &str) -> Result<Option<Vec<Message>>> {
@@ -188,19 +161,109 @@ impl SessionStore for FileSessionStore {
     }
 
     async fn list_sessions(&self, workspace: Option<&str>) -> Result<Vec<SessionSummary>> {
-        let mut index = self.read_or_rebuild_index().await?;
-        let before = index.len();
-        index.retain(|id, _| self.session_path(id).map(|p| p.is_file()).unwrap_or(false));
-        if index.len() != before {
-            let _ = self.write_index(&index).await;
+        let mut entries = match fs::read_dir(&self.root_dir).await {
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            other => other?,
+        };
+        let mut summaries = Vec::new();
+        while let Some(entry) = entries.next_entry().await? {
+            let path = entry.path();
+            if path.extension().and_then(|ext| ext.to_str()) != Some("json")
+                || path.file_name().and_then(|name| name.to_str()) == Some("index.json")
+            {
+                continue;
+            }
+            let raw = match fs::read(&path).await {
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => continue,
+                other => other?,
+            };
+            let Ok(session) = serde_json::from_slice::<StoredSession<serde::de::IgnoredAny>>(&raw)
+            else {
+                continue;
+            };
+            if workspace.is_none_or(|ws| ws == session.workspace)
+                && path.file_stem().and_then(|s| s.to_str()) == Some(&session.id)
+                && validate_session_id(&session.id).is_ok()
+            {
+                summaries.push(SessionSummary {
+                    id: session.id,
+                    workspace: session.workspace,
+                    title: session.title,
+                    updated_at_epoch_secs: session.updated_at_epoch_secs,
+                    message_count: session.messages.len(),
+                });
+            }
         }
-
-        let mut summaries: Vec<SessionSummary> = index
-            .into_values()
-            .filter(|s| workspace.map(|ws| s.workspace == ws).unwrap_or(true))
-            .collect();
-
-        summaries.sort_by_key(|a| std::cmp::Reverse(a.updated_at_epoch_secs));
+        summaries.sort_by(|a, b| {
+            b.updated_at_epoch_secs
+                .cmp(&a.updated_at_epoch_secs)
+                .then_with(|| a.id.cmp(&b.id))
+        });
         Ok(summaries)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn simultaneous_session_saves_are_all_listed_with_a_stale_index() {
+        let root = std::env::temp_dir().join(format!("manta-list-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&root).await.unwrap();
+        fs::write(root.join("index.json"), b"{}").await.unwrap();
+        let mut writers = tokio::task::JoinSet::new();
+        for i in 0..8 {
+            let store = FileSessionStore::new(root.clone());
+            writers.spawn(async move {
+                store
+                    .save_session(
+                        &format!("session-{i}"),
+                        "repo",
+                        "test",
+                        &[Message::user("hello")],
+                    )
+                    .await
+                    .unwrap()
+            });
+        }
+        while let Some(result) = writers.join_next().await {
+            result.unwrap();
+        }
+        let store = FileSessionStore::new(root.clone());
+        let listed = store.list_sessions(Some("repo")).await.unwrap();
+        assert_eq!(listed.len(), 8);
+        for entry in listed {
+            assert_eq!(
+                store.load_session(&entry.id).await.unwrap().unwrap().len(),
+                1
+            );
+        }
+        fs::remove_dir_all(root).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn one_owner_and_no_stale_resume_in_a_hundred_races() {
+        let root = std::env::temp_dir().join(format!("manta-races-{}", uuid::Uuid::new_v4()));
+        let store = FileSessionStore::new(root.clone());
+        let other = FileSessionStore::new(root.clone());
+        let mut history = vec![];
+        for i in 0..100 {
+            let (left, right) = tokio::join!(
+                store.claim("cp", "repo", &history),
+                other.claim("cp", "repo", &history)
+            );
+            assert_ne!(left.is_ok(), right.is_ok());
+            let guard = left.or(right).unwrap();
+            let next = vec![Message::user(i.to_string())];
+            store
+                .save_session("cp", "repo", "race", &next)
+                .await
+                .unwrap();
+            drop(guard);
+            assert!(other.claim("cp", "repo", &history).await.is_err());
+            history = next;
+        }
+        fs::remove_dir_all(root).await.unwrap();
     }
 }

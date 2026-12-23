@@ -6,12 +6,26 @@ use std::path::PathBuf;
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use rustcode_mcp::ExternalBackendKind;
-use rustcode_storage::{AppPaths, load_runtime_config};
+use rustcode_storage::{AppPaths, load_runtime_config, load_ui_state};
 
 #[derive(Subcommand, Debug, Clone)]
 pub enum Commands {
     /// Run manta as a standard Agent Client Protocol (ACP) stdio server for HAPI / Zed
     Acp,
+    /// Pick a saved session to resume (or pass a session ID/prefix directly)
+    Resume {
+        /// Optional saved session ID or prefix (opens the session picker when omitted)
+        session: Option<String>,
+    },
+    /// Show configured providers, auth status, local backends, and workspace diagnostics
+    Doctor,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ResumeTarget<'a> {
+    Pick,
+    Latest,
+    Prefix(&'a str),
 }
 
 #[derive(Parser, Debug, Clone)]
@@ -52,8 +66,8 @@ pub struct Cli {
     #[arg(short = 'c', long = "continue")]
     pub continue_last: bool,
 
-    /// Resume a specific saved session by ID or prefix
-    #[arg(long)]
+    /// Pick a saved session to resume, or pass a specific session ID or prefix
+    #[arg(long, num_args = 0..=1, default_missing_value = "", value_name = "SESSION")]
     pub resume: Option<String>,
 
     /// Start in read-only PLAN mode instead of BUILD mode
@@ -77,22 +91,53 @@ pub struct Cli {
     pub sandbox: Option<String>,
 
     /// Use the lightweight line REPL instead of the full-screen ratatui TUI
-    #[arg(long)]
+    #[arg(long, global = true)]
     pub repl: bool,
 
     /// Run a single prompt non-interactively and exit
-    #[arg(short, long)]
+    #[arg(short, long, global = true)]
     pub prompt: Option<String>,
+
+    /// Acceptance command for a native one-shot prompt. Allow up to two repair attempts.
+    #[arg(long, global = true, requires = "prompt", conflicts_with = "plan", value_name = "COMMAND")]
+    pub verify: Option<String>,
 
     /// Run as a standard Agent Client Protocol (ACP) server over stdio
     #[arg(long)]
     pub acp: bool,
 }
 
+impl Cli {
+    pub fn resume_target(&self) -> Option<ResumeTarget<'_>> {
+        match &self.command {
+            Some(Commands::Resume {
+                session: Some(prefix),
+            }) if !prefix.trim().is_empty() => {
+                return Some(ResumeTarget::Prefix(prefix.trim()));
+            }
+            Some(Commands::Resume { .. }) => return Some(ResumeTarget::Pick),
+            _ => {}
+        }
+        if let Some(prefix) = &self.resume {
+            let trimmed = prefix.trim();
+            return if trimmed.is_empty() {
+                Some(ResumeTarget::Pick)
+            } else {
+                Some(ResumeTarget::Prefix(trimmed))
+            };
+        }
+        self.continue_last.then_some(ResumeTarget::Latest)
+    }
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
     let cli = Cli::parse();
     if cli.acp || matches!(cli.command, Some(Commands::Acp)) {
+        anyhow::ensure!(
+            cli.verify.is_none(),
+            "--verify requires a native one-shot prompt"
+        );
         return modes::acp_server::run(cli).await;
     }
 
@@ -101,15 +146,59 @@ async fn main() -> Result<()> {
         None => std::env::current_dir().context("Failed to determine current directory")?,
     };
     let paths = AppPaths::resolve();
-    let runtime_cfg = load_runtime_config(&paths, &workspace).unwrap_or_default();
+    let runtime_cfg = load_runtime_config(&paths, &workspace)?;
+
+    if matches!(cli.command, Some(Commands::Doctor)) {
+        println!(
+            "{}",
+            runtime::doctor::run_doctor_report(&paths, &runtime_cfg, &workspace).await
+        );
+        return Ok(());
+    }
+
+    let ui_state = load_ui_state(&paths);
+    let saved_creds = rustcode_storage::load_saved_credentials(&paths);
+    let can_auto_pick_backend = cli.backend.is_none()
+        && cli.provider.is_none()
+        && cli.model.is_none()
+        && cli.api_key.is_none()
+        && cli.base_url.is_none()
+        && cli.verify.is_none()
+        && runtime_cfg.default_backend.is_none()
+        && runtime_cfg.default_provider.is_none();
+
+    let has_any_native_key = ["ANTHROPIC_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "OPENAI_API_KEY", "OPENROUTER_API_KEY"]
+        .iter()
+        .any(|k| std::env::var(k).ok().is_some_and(|v| !v.trim().is_empty()))
+        || !saved_creds.api_keys.is_empty();
+
+    let auto_codex = can_auto_pick_backend
+        && ui_state.last_backend.is_none()
+        && cli.prompt.is_none()
+        && !has_any_native_key
+        && runtime::model_picker::command_exists("codex")
+        && runtime::model_picker::codex_is_logged_in();
 
     let resolved_backend = cli
         .backend
         .as_deref()
         .or(runtime_cfg.default_backend.as_deref())
+        .or_else(|| can_auto_pick_backend.then_some(ui_state.last_backend.as_deref()).flatten())
+        .or_else(|| auto_codex.then_some("codex"))
         .unwrap_or("native")
         .trim()
         .to_ascii_lowercase();
+
+    if let Some(command) = &cli.verify {
+        anyhow::ensure!(
+            resolved_backend == "native",
+            "--verify requires the native backend"
+        );
+        anyhow::ensure!(
+            !command.trim().is_empty(),
+            "--verify requires a nonempty acceptance command"
+        );
+    }
 
     if let Some(kind) = ExternalBackendKind::parse(&resolved_backend) {
         return modes::external::run(kind, cli, runtime_cfg, workspace).await;
@@ -121,8 +210,51 @@ async fn main() -> Result<()> {
     if let Some(prompt) = &cli.prompt {
         modes::repl::run_oneshot(runtime, prompt).await
     } else if use_tui {
-        modes::tui::run(runtime).await
+        modes::tui::run(runtime, cli).await
     } else {
         modes::repl::run_repl(runtime).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resume_subcommand_and_flags_parse_expected_targets() {
+        let cli = Cli::try_parse_from(["manta", "resume"]).unwrap();
+        assert_eq!(cli.resume_target(), Some(ResumeTarget::Pick));
+
+        let cli = Cli::try_parse_from(["manta", "resume", "7744"]).unwrap();
+        assert_eq!(cli.resume_target(), Some(ResumeTarget::Prefix("7744")));
+
+        let cli = Cli::try_parse_from(["manta", "resume", "--auto", "--repl"]).unwrap();
+        assert_eq!(cli.resume_target(), Some(ResumeTarget::Pick));
+        assert!(cli.auto);
+        assert!(cli.repl);
+
+        let cli = Cli::try_parse_from(["manta", "resume", "-p", "continue"]).unwrap();
+        assert_eq!(cli.resume_target(), Some(ResumeTarget::Pick));
+        assert_eq!(cli.prompt.as_deref(), Some("continue"));
+
+        let cli = Cli::try_parse_from(["manta", "--resume"]).unwrap();
+        assert_eq!(cli.resume_target(), Some(ResumeTarget::Pick));
+
+        let cli = Cli::try_parse_from(["manta", "--resume", "--auto"]).unwrap();
+        assert_eq!(cli.resume_target(), Some(ResumeTarget::Pick));
+        assert!(cli.auto);
+
+        let cli = Cli::try_parse_from(["manta", "--resume", "7744"]).unwrap();
+        assert_eq!(cli.resume_target(), Some(ResumeTarget::Prefix("7744")));
+
+        let cli = Cli::try_parse_from(["manta", "-c"]).unwrap();
+        assert_eq!(cli.resume_target(), Some(ResumeTarget::Latest));
+
+        let cli = Cli::try_parse_from(["manta"]).unwrap();
+        assert_eq!(cli.resume_target(), None);
+
+        let cli = Cli::try_parse_from(["manta", "acp"]).unwrap();
+        assert!(matches!(cli.command, Some(Commands::Acp)));
+        assert_eq!(cli.resume_target(), None);
     }
 }

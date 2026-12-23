@@ -56,6 +56,7 @@
     <div class="chat-log" id="chatLog">
       <div class="msg"><div class="meta">system</div>채팅창에서 <code>@기기명 명령</code>으로 각 AI 직원에게 자기 컴에서 일하도록 지시하세요. 로그인/2FA가 뜨면 AI가 도움 요청 배너를 띄우고, 오른쪽 화면을 직접 클릭해 처리할 수 있습니다.</div>
     </div>
+    <div id="approvals" aria-live="polite"></div>
     <form class="chat-form" id="chatForm">
       <select id="deviceSelect"><option value="">@device (auto)</option></select>
       <div style="display:flex; gap:6px;">
@@ -343,6 +344,43 @@ async function sendText(nodeId, card = null) {
   }
 }
 
+let pollingApprovals = false;
+async function refreshApprovals() {
+  if (pollingApprovals) return;
+  pollingApprovals = true;
+  try {
+    const response = await apiFetch('/api/chat/approvals', {cache:'no-store'});
+    if (!response.ok) return;
+    const requests = await response.json();
+    const area = document.getElementById('approvals');
+    for (const child of [...area.children]) {
+      if (!requests.some(r => r.id === child.dataset.id)) child.remove();
+    }
+    for (const {id,node,call} of requests) {
+      if ([...area.children].some(child => child.dataset.id === id)) continue;
+      const box = document.createElement('section');
+      box.className = 'chat-form';
+      box.dataset.id = id;
+      const details = document.createElement('pre');
+      details.style.cssText = 'max-height:12rem;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere';
+      details.textContent = node + ' · ' + call.name + '\n' + JSON.stringify(call.arguments, null, 2);
+      box.append(details);
+      for (const allow of [false,true]) {
+        const button = document.createElement('button');
+        button.textContent = allow ? '이번 한 번 허용' : '거부';
+        button.onclick = async () => {
+          const reply = await apiFetch('/api/chat/approvals', {
+            method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({id,allow})
+          });
+          if (reply.ok || reply.status === 409) box.remove();
+        };
+        box.append(button);
+      }
+      area.append(box);
+    }
+  } finally { pollingApprovals = false; }
+}
+
 document.getElementById('chatForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   const input = document.getElementById('chatInput');
@@ -350,10 +388,13 @@ document.getElementById('chatForm').addEventListener('submit', async (e) => {
   if (!message) return;
   const device = document.getElementById('deviceSelect').value || null;
   input.value = '';
-  await apiFetch('/api/chat', {
+  const timer = setInterval(() => refreshApprovals().catch(console.warn), 750);
+  try {
+    await apiFetch('/api/chat', {
     method: 'POST', headers: {'Content-Type':'application/json'},
     body: JSON.stringify({ device, message })
-  });
+    });
+  } finally { clearInterval(timer); await refreshApprovals(); }
 });
 
 function connectUiWs() {

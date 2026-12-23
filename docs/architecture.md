@@ -1,5 +1,7 @@
 # rustcode Monorepo Architecture
 
+[Manta AI 에이전트 설계안 · 전체 구성, 제어 루프, DAG와 장애 복구](manta-agent-architecture.md)
+
 ## Standard Monorepo Layout (`apps/` + `crates/`)
 
 ```text

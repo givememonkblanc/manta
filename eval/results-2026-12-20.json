@@ -1,0 +1,204 @@
+{
+  "date": "2026-12-20",
+  "reference_git_commit": "437121ac79a676c7503ef25645c212129d8340c3",
+  "scope": "Four authored Python pilot tasks. One native CLI attempt per task and version, on a single Tailscale Precision model endpoint. No currency-denominated inference cost was measured.",
+  "candidate_rust_diff_sha256": "063c97d99ca8e2ba4bbe35226f9aa7fa9cea4beef25187babe489a88123c26a6",
+  "pilot_config": {
+    "model": "DeepSeek-V4-Flash-Vision-Exp",
+    "suite_sha256": "f6f34658ad033fc8e7405ce0be305d1a1a6ddd4ea8a04e41236c807d20976c1e",
+    "steps": 10,
+    "timeout_seconds": 180,
+    "binary_sha256": {
+      "reference": "0f0bf133587d6626754e61d3caf3bbbe555116ddaae90da389b242605f7b8cb3",
+      "candidate": "64c5a506ef605761ec7b97645af66ca824f77f3445096119205f28ebded09f52"
+    }
+  },
+  "native_pilot": [
+    {
+      "task": "half-open-intersection",
+      "category": "bug",
+      "version": "reference",
+      "status": "returned",
+      "verdict": "pass",
+      "accepted": true,
+      "seconds": 12.65,
+      "reported_in_out_tokens": [
+        16155,
+        590
+      ]
+    },
+    {
+      "task": "half-open-intersection",
+      "category": "bug",
+      "version": "candidate",
+      "status": "returned",
+      "verdict": "pass",
+      "accepted": true,
+      "seconds": 16.949,
+      "reported_in_out_tokens": [
+        20208,
+        677
+      ]
+    },
+    {
+      "task": "rolling-runs",
+      "category": "feature",
+      "version": "candidate",
+      "status": "returned",
+      "verdict": "pass",
+      "accepted": true,
+      "seconds": 13.749,
+      "reported_in_out_tokens": [
+        16463,
+        629
+      ]
+    },
+    {
+      "task": "rolling-runs",
+      "category": "feature",
+      "version": "reference",
+      "status": "returned",
+      "verdict": "pass",
+      "accepted": true,
+      "seconds": 7.543,
+      "reported_in_out_tokens": [
+        9509,
+        315
+      ]
+    },
+    {
+      "task": "normalize-record-keys",
+      "category": "refactor",
+      "version": "reference",
+      "status": "returned",
+      "verdict": "pass",
+      "accepted": true,
+      "seconds": 11.212,
+      "reported_in_out_tokens": [
+        16649,
+        511
+      ]
+    },
+    {
+      "task": "normalize-record-keys",
+      "category": "refactor",
+      "version": "candidate",
+      "status": "returned",
+      "verdict": "pass",
+      "accepted": true,
+      "seconds": 10.981,
+      "reported_in_out_tokens": [
+        16583,
+        461
+      ]
+    },
+    {
+      "task": "pagination-boundaries",
+      "category": "tests",
+      "version": "candidate",
+      "status": "returned",
+      "verdict": "pass",
+      "accepted": true,
+      "seconds": 14.428,
+      "reported_in_out_tokens": [
+        16745,
+        680
+      ]
+    },
+    {
+      "task": "pagination-boundaries",
+      "category": "tests",
+      "version": "reference",
+      "status": "returned",
+      "verdict": "pass",
+      "accepted": true,
+      "seconds": 13.295,
+      "reported_in_out_tokens": [
+        16602,
+        614
+      ]
+    }
+  ],
+  "native_summary": {
+    "reference": {
+      "accepted": 4,
+      "runs": 4,
+      "paired_success_count": 4,
+      "median_seconds_paired_success": 11.931000000000001,
+      "reported_input_tokens_per_success": 14728.75,
+      "reported_output_tokens_per_success": 507.5
+    },
+    "candidate": {
+      "accepted": 4,
+      "runs": 4,
+      "paired_success_count": 4,
+      "median_seconds_paired_success": 14.0885,
+      "reported_input_tokens_per_success": 17499.75,
+      "reported_output_tokens_per_success": 611.75
+    }
+  },
+  "local_virtual_node_benchmark": {
+    "scope": "single-host virtual nodes; integration-test jobs; no model calls",
+    "workload": [
+      "interrupted_turn_keeps_the_completed_edit_and_tool_result_for_resume",
+      "m1_autosave_checkpoint_undo_and_live_shell_stream",
+      "m1_plan_mode_blocks_writes"
+    ],
+    "sha256": {
+      "m1_e2e": "314bb0436233bcf6a8a846c2df32b3487d4ec87823dfa3d5f77b3b57295480fa",
+      "rustcode-hub": "c5f97928458594871bed1a3ee4dc997663508afed1287c8378c84a0f894021de",
+      "rustcode-node": "d49839d3128a2da0599422a36dfa77e7fd8ec184374a6e09aede81e022967388"
+    },
+    "rounds": [
+      {
+        "nodes": 1,
+        "jobs": 24,
+        "passed": 24,
+        "seconds": 17.969080279028276,
+        "passed_per_second": 1.3356276240810396
+      },
+      {
+        "nodes": 4,
+        "jobs": 24,
+        "passed": 24,
+        "seconds": 8.77070654000272,
+        "passed_per_second": 2.736381600562884
+      },
+      {
+        "nodes": 4,
+        "jobs": 24,
+        "passed": 24,
+        "seconds": 8.676391782006249,
+        "passed_per_second": 2.7661268189586594
+      },
+      {
+        "nodes": 1,
+        "jobs": 24,
+        "passed": 24,
+        "seconds": 22.53906956501305,
+        "passed_per_second": 1.0648176904895277
+      },
+      {
+        "nodes": 1,
+        "jobs": 24,
+        "passed": 24,
+        "seconds": 22.8311627410003,
+        "passed_per_second": 1.0511948196532583
+      },
+      {
+        "nodes": 4,
+        "jobs": 24,
+        "passed": 24,
+        "seconds": 12.40024559799349,
+        "passed_per_second": 1.9354455369725494
+      }
+    ],
+    "median_passed_per_second": {
+      "1": 1.0648176904895277,
+      "4": 2.736381600562884
+    },
+    "speedup": 2.5698123021461914
+  },
+  "physical_nodes_throughput": null,
+  "field_100_task_success_rate": null
+}

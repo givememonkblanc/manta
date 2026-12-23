@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
 use async_trait::async_trait;
-use rustcode_core::{RiskLevel, Tool, ToolContext, ToolOutput};
+use rustcode_core::{ExpectedFile, RiskLevel, Tool, ToolContext, ToolOutput};
 use serde_json::{Value, json};
 use tokio::fs;
 
@@ -56,6 +56,14 @@ impl Tool for WriteFileTool {
             .and_then(|p| resolve_safe_path(&ctx.workspace_root, p).ok())
             .into_iter()
             .collect()
+    }
+
+    async fn expected_file(&self, input: &Value, ctx: &ToolContext) -> Option<ExpectedFile> {
+        let path = resolve_safe_path(&ctx.workspace_root, input.get("path")?.as_str()?).ok()?;
+        Some(ExpectedFile::new(
+            path,
+            input.get("content")?.as_str()?.as_bytes(),
+        ))
     }
 
     async fn execute(&self, input: Value, ctx: &ToolContext) -> Result<ToolOutput> {
@@ -147,6 +155,25 @@ impl Tool for EditFileTool {
             .and_then(|p| resolve_safe_path(&ctx.workspace_root, p).ok())
             .into_iter()
             .collect()
+    }
+
+    async fn expected_file(&self, input: &Value, ctx: &ToolContext) -> Option<ExpectedFile> {
+        let path = resolve_safe_path(&ctx.workspace_root, input.get("path")?.as_str()?).ok()?;
+        if !fs::metadata(&path).await.ok()?.is_file() {
+            return None;
+        }
+        let current = fs::read_to_string(&path).await.ok()?;
+        let updated = apply_edit(
+            &current,
+            input.get("old_text")?.as_str()?,
+            input.get("new_text")?.as_str()?,
+            input
+                .get("replace_all")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+        )
+        .ok()?;
+        Some(ExpectedFile::new(path, updated.as_bytes()))
     }
 
     async fn execute(&self, input: Value, ctx: &ToolContext) -> Result<ToolOutput> {

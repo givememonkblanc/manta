@@ -6,6 +6,17 @@ use crate::runtime::commands::split_command_and_args;
 pub enum SlashOutcome {
     Notice(String),
     ClearChat(String),
+    OpenModelPicker,
+    OpenLoginPicker,
+    OpenRemoraConsole { open_browser: bool },
+    StartAuth(String),
+    PromptApiKey(String),
+    OpenSessionPicker,
+    ResumeSession(String),
+    CopyLastResponse,
+    ToggleMouseCapture,
+    EnterChatSelect,
+    RunDoctor,
     Error(String),
     Exit,
 }
@@ -26,15 +37,89 @@ pub async fn execute_backend_slash_command(
             };
             SlashOutcome::Notice(format!(
                 "Commands ({badge} backend):\n\
+                 - `/remora`            Open local Remora console link (API keys, routing, costs)\n\
                  - `/models`            List available models\n\
-                 - `/model <id>`        Switch model live on the current session\n\
+                 - `/model [id]`        Pick model or sign in to OpenAI/AGY/API providers\n\
+                 - `/login [target]`    Sign in to OpenAI (Codex), Google (AGY), or set API keys\n\
+                 - `/sessions [query]`  List or search saved sessions\n\
+                 - `/resume [id]`       Pick a saved session or resume by ID/prefix\n\
                  - `/mode [plan|build]` Toggle or set Plan / Build mode\n\
                  {compact_line}\
                  - `/clear`             Start a brand-new session\n\
+                 - `/copy`              Copy last assistant response to clipboard\n\
+                 - `/doctor`            Show auth, providers, and workspace diagnostics\n\
                  - `/status`            Show backend, model, session ID, and token usage\n\
                  - `/exit`              Quit manta"
             ))
         }
+        "remora" => SlashOutcome::OpenRemoraConsole {
+            open_browser: matches!(
+                arg.trim().to_ascii_lowercase().as_str(),
+                "open" | "browser"
+            ),
+        },
+        "sessions" => match client.list_sessions().await {
+            Ok(list) => {
+                let query = arg.trim().to_ascii_lowercase();
+                let cur = client.session_id().await;
+                let filtered: Vec<_> = list
+                    .into_iter()
+                    .filter(|s| {
+                        query.is_empty()
+                            || s.id.to_ascii_lowercase().contains(&query)
+                            || s.title.to_ascii_lowercase().contains(&query)
+                    })
+                    .collect();
+                if filtered.is_empty() {
+                    let msg = if query.is_empty() {
+                        format!(
+                            "No saved `{}` sessions for this workspace yet.",
+                            client.backend_label()
+                        )
+                    } else {
+                        format!("No saved sessions matching `{}`.", arg.trim())
+                    };
+                    SlashOutcome::Notice(msg)
+                } else {
+                    let lines: Vec<String> = filtered
+                        .iter()
+                        .take(15)
+                        .map(|s| {
+                            let mark = if s.id == cur { "*" } else { " " };
+                            format!(
+                                "{} `{}` ({} msgs) — {}",
+                                mark, s.id, s.message_count, s.title
+                            )
+                        })
+                        .collect();
+                    SlashOutcome::Notice(format!(
+                        "**Saved `{}` sessions:**\n{}\nUse `/resume [id]` to switch.",
+                        client.backend_label(),
+                        lines.join("\n")
+                    ))
+                }
+            }
+            Err(e) => SlashOutcome::Error(format!("Failed to list sessions: {e:#}")),
+        },
+        "resume" => {
+            let target = arg.trim();
+            if target.is_empty() {
+                SlashOutcome::OpenSessionPicker
+            } else {
+                SlashOutcome::ResumeSession(target.to_string())
+            }
+        }
+        "login" | "auth" => match arg.trim().to_ascii_lowercase().as_str() {
+            "" => SlashOutcome::OpenLoginPicker,
+            "codex" | "chatgpt" => SlashOutcome::StartAuth("codex".into()),
+            "agy" | "google" | "antigravity" => SlashOutcome::StartAuth("agy".into()),
+            "openai" => SlashOutcome::PromptApiKey("openai".into()),
+            "anthropic" | "claude" => SlashOutcome::PromptApiKey("anthropic".into()),
+            "gemini" => SlashOutcome::PromptApiKey("gemini".into()),
+            other => SlashOutcome::Error(format!(
+                "Unknown login target `{other}`. Use `/login` or `/login codex|agy|openai|anthropic|gemini`."
+            )),
+        },
         "models" => {
             let cur = client.current_model().await;
             let list = client.available_models().await;
@@ -54,10 +139,7 @@ pub async fn execute_backend_slash_command(
         "model" => {
             let target = arg.trim();
             if target.is_empty() {
-                return SlashOutcome::Notice(format!(
-                    "Current model: `{}`. Run `/models` to see available IDs.",
-                    client.current_model().await
-                ));
+                return SlashOutcome::OpenModelPicker;
             }
             match client.set_model(target).await {
                 Ok(()) => SlashOutcome::Notice(format!(
@@ -100,6 +182,10 @@ pub async fn execute_backend_slash_command(
             )),
             Err(e) => SlashOutcome::Error(format!("Failed to start new session: {e:#}")),
         },
+        "copy" => SlashOutcome::CopyLastResponse,
+        "select" => SlashOutcome::EnterChatSelect,
+        "mouse" => SlashOutcome::ToggleMouseCapture,
+        "doctor" => SlashOutcome::RunDoctor,
         "status" => {
             let usage = client.total_usage().await;
             let sid = client.session_id().await;

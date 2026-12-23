@@ -2,9 +2,10 @@ use std::process::Stdio;
 use std::sync::OnceLock;
 use std::time::Duration;
 
+use crate::fs::resolve_safe_path;
 use anyhow::{Context, Result, bail};
 use async_trait::async_trait;
-use rustcode_core::{RiskLevel, SandboxMode, Tool, ToolContext, ToolOutput};
+use rustcode_core::{ExpectedFile, RiskLevel, SandboxMode, Tool, ToolContext, ToolOutput};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::{Child, Command};
@@ -36,6 +37,10 @@ impl Tool for RunCommandTool {
                     "type": "string",
                     "description": "Shell command string to execute."
                 },
+                "commit_receipt": {
+                    "type": "string",
+                    "description": "Optional unused workspace path for a cooperating command. The application must commit exactly MANTA_COMMIT_TOKEN (no newline) here only when its entire operation has committed. Resuming verifies the receipt without rerunning the command."
+                },
                 "timeout_secs": {
                     "type": "integer",
                     "description": "Optional timeout in seconds (default 60, max 300)."
@@ -48,6 +53,25 @@ impl Tool for RunCommandTool {
     async fn preview(&self, input: &Value, _ctx: &ToolContext) -> Option<String> {
         let cmd = input.get("command")?.as_str()?;
         Some(format!("$ {cmd}"))
+    }
+
+    fn target_paths(&self, input: &Value, ctx: &ToolContext) -> Vec<std::path::PathBuf> {
+        input
+            .get("commit_receipt")
+            .and_then(Value::as_str)
+            .and_then(|p| resolve_safe_path(&ctx.workspace_root, p).ok())
+            .into_iter()
+            .collect()
+    }
+
+    fn handles_cancellation(&self) -> bool {
+        true
+    }
+
+    async fn expected_file(&self, input: &Value, ctx: &ToolContext) -> Option<ExpectedFile> {
+        let path = self.target_paths(input, ctx).pop()?;
+        let err = tokio::fs::symlink_metadata(&path).await.err()?;
+        (err.kind() == std::io::ErrorKind::NotFound).then(|| ExpectedFile::commit_receipt(path))
     }
 
     async fn execute(&self, input: Value, ctx: &ToolContext) -> Result<ToolOutput> {
@@ -69,17 +93,30 @@ impl Tool for RunCommandTool {
             Ok(c) => c,
             Err(e) => return Ok(ToolOutput::err(format!("{e}"))),
         };
+        cmd.env_remove("MANTA_COMMIT_TOKEN");
+        if input.get("commit_receipt").is_some() {
+            let Some(token) = ctx.commit_token() else {
+                return Ok(ToolOutput::err(
+                    "A commit receipt requires a new workspace file, permitted reads and a durable session.",
+                ));
+            };
+            cmd.env("MANTA_COMMIT_TOKEN", token);
+        }
         cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
 
+        #[cfg(windows)]
+        cmd.creation_flags(windows_sys::Win32::System::Threading::CREATE_SUSPENDED);
         let mut child = cmd
             .spawn()
             .with_context(|| format!("Failed to spawn command: {cmd_str}"))?;
 
+        #[cfg(windows)]
+        let job = super::shell_job::ShellJob::attach_and_resume(&child)?;
         let stdout_pipe = child.stdout.take();
         let stderr_pipe = child.stderr.take();
 
         let ctx_out = ctx.clone();
-        let stdout_task = tokio::spawn(async move {
+        let read_stdout = async move {
             let mut acc = String::new();
             let mut truncated = false;
             if let Some(pipe) = stdout_pipe {
@@ -98,10 +135,10 @@ impl Tool for RunCommandTool {
                 acc.push_str("... (stdout truncated)\n");
             }
             acc
-        });
+        };
 
         let ctx_err = ctx.clone();
-        let stderr_task = tokio::spawn(async move {
+        let read_stderr = async move {
             let mut acc = String::new();
             let mut truncated = false;
             if let Some(pipe) = stderr_pipe {
@@ -120,40 +157,38 @@ impl Tool for RunCommandTool {
                 acc.push_str("... (stderr truncated)\n");
             }
             acc
-        });
+        };
 
         let cancel = ctx.cancel_token();
-        let wait_outcome = tokio::select! {
+        #[cfg(not(windows))]
+        let group = child.id();
+        let completed = async {
+            let (status, stdout, stderr) = tokio::join!(child.wait(), read_stdout, read_stderr);
+            Ok::<_, std::io::Error>((status?, stdout, stderr))
+        };
+        let outcome = tokio::select! {
             biased;
-            _ = cancel.cancelled() => {
-                kill_process_tree(&mut child).await;
-                let _ = stdout_task.await;
-                let _ = stderr_task.await;
-                return Ok(ToolOutput::err(format!(
-                    "Command cancelled by user: {cmd_str}"
-                )));
-            }
-            res = tokio::time::timeout(Duration::from_secs(timeout_secs), child.wait()) => res,
-        };
-
-        let status = match wait_outcome {
-            Ok(Ok(status)) => status,
-            Ok(Err(err)) => {
-                return Err(err).with_context(|| format!("Failed waiting for command: {cmd_str}"));
-            }
-            Err(_) => {
-                kill_process_tree(&mut child).await;
-                let _ = stdout_task.await;
-                let _ = stderr_task.await;
-                return Ok(ToolOutput::err(format!(
-                    "Command timed out after {} seconds: {}",
-                    timeout_secs, cmd_str
-                )));
+            _ = cancel.cancelled() => Err(format!("Command cancelled by user: {cmd_str}")),
+            result = tokio::time::timeout(Duration::from_secs(timeout_secs), completed) => {
+                match result {
+                    Ok(result) => Ok(result.context("Failed waiting for shell")?),
+                    Err(_) => Err(format!("Command timed out after {timeout_secs} seconds: {cmd_str}")),
+                }
             }
         };
-
-        let stdout = stdout_task.await.unwrap_or_default();
-        let stderr = stderr_task.await.unwrap_or_default();
+        let (status, stdout, stderr) = match outcome {
+            Ok(done) => done,
+            Err(message) => {
+                #[cfg(windows)]
+                {
+                    job.terminate()?;
+                    let _ = child.wait().await;
+                }
+                #[cfg(not(windows))]
+                terminate_shell_group(&mut child, group).await;
+                return Ok(ToolOutput::uncertain(message));
+            }
+        };
         let code = status.code().unwrap_or(-1);
 
         let mut combined = format!("exit_code: {code}\n");
@@ -173,8 +208,10 @@ impl Tool for RunCommandTool {
         }
 
         Ok(ToolOutput {
+            unknown_effect: status.code().is_none(),
             content: combined,
             is_error: !status.success(),
+            exit_code: status.code(),
             images: Vec::new(),
         })
     }
@@ -244,11 +281,13 @@ pub(crate) fn build_shell_command(cmd_str: &str, ctx: &ToolContext) -> Result<Co
 /// Terminates the spawned child and its entire process tree so background sub-processes
 /// cannot outlive a cancelled or timed-out command (PGID kill on Unix, `taskkill /T /F` on Windows).
 pub(crate) async fn kill_process_tree(child: &mut Child) {
-    if matches!(child.try_wait(), Ok(Some(_))) {
-        return;
-    }
+    let group = child.id();
+    terminate_shell_group(child, group).await;
+}
+
+async fn terminate_shell_group(child: &mut Child, group: Option<u32>) {
     #[cfg(unix)]
-    if let Some(pid) = child.id()
+    if let Some(pid) = group
         && pid > 1
     {
         // `--` is mandatory for util-linux `kill` so `-<pgid>` is parsed as a negative PGID
@@ -261,7 +300,7 @@ pub(crate) async fn kill_process_tree(child: &mut Child) {
             .await;
     }
     #[cfg(windows)]
-    if let Some(pid) = child.id()
+    if let Some(pid) = group
         && pid > 0
     {
         let _ = Command::new("taskkill")

@@ -11,6 +11,9 @@ fn tool_def(
         "type": "object",
         "properties": properties,
     });
+    if name.starts_with("device_") && !read_only {
+        schema["properties"]["owner"] = json!({"type":"string","description":"Lease owner returned by claim_device, when the target is leased."});
+    }
     if !required.is_empty() {
         schema["required"] = json!(required);
     }

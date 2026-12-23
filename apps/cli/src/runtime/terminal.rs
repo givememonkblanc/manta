@@ -157,7 +157,7 @@ pub fn render_event(event: AgentEvent, io_lock: &Mutex<()>, state: &mut RenderSt
             }
             state.streamed_tool_output = false;
         }
-        AgentEvent::ToolCallRejected { call, reason } => {
+        AgentEvent::ToolCallRejected { call, reason, .. } => {
             println!(
                 "  {} {} rejected: {}",
                 "⊘".yellow().bold(),
@@ -180,6 +180,10 @@ pub fn render_event(event: AgentEvent, io_lock: &Mutex<()>, state: &mut RenderSt
             }
             println!("{} {}", "ℹ".cyan(), msg.dimmed());
         }
+        AgentEvent::RunState { .. }
+        | AgentEvent::GraphNode { .. }
+        | AgentEvent::ModelRequest { .. }
+        | AgentEvent::RecoveryChecked { .. } => {}
         AgentEvent::TurnCompleted { total_usage, steps } => {
             if state.in_text_stream {
                 println!();
@@ -263,22 +267,27 @@ impl ApprovalHandler for TerminalApprovalHandler {
             );
             let _ = io::stdout().flush();
 
-            let mut line = String::new();
-            if io::stdin().read_line(&mut line).is_err() {
-                return ApprovalDecision::Deny("failed to read approval input".into());
-            }
-
-            match line.trim().to_ascii_lowercase().as_str() {
-                "y" | "yes" | "" => ApprovalDecision::AllowOnce,
-                "a" | "always" => {
-                    println!("  {}", "Auto-approve enabled for this session.".green());
-                    ApprovalDecision::AllowAllSession
-                }
-                _ => ApprovalDecision::Deny("denied by user".into()),
-            }
+            read_approval(io::stdin().lock())
         })
         .await
         .unwrap_or_else(|_| ApprovalDecision::Deny("approval task failed".into()))
+    }
+}
+
+fn read_approval(mut input: impl io::BufRead) -> ApprovalDecision {
+    let mut line = String::new();
+    match input.read_line(&mut line) {
+        Ok(0) => return ApprovalDecision::Deny("approval input closed".into()),
+        Err(_) => return ApprovalDecision::Deny("failed to read approval input".into()),
+        Ok(_) => {}
+    }
+    match line.trim().to_ascii_lowercase().as_str() {
+        "y" | "yes" | "" => ApprovalDecision::AllowOnce,
+        "a" | "always" => {
+            println!("  {}", "Auto-approve enabled for this session.".green());
+            ApprovalDecision::AllowAllSession
+        }
+        _ => ApprovalDecision::Deny("denied by user".into()),
     }
 }
 
@@ -336,5 +345,21 @@ impl UserPrompter for TerminalPrompter {
         .await
         .ok()
         .flatten()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn closed_approval_input_is_denied_and_enter_keeps_its_interactive_default() {
+        assert!(matches!(read_approval(&b""[..]), ApprovalDecision::Deny(_)));
+        assert_eq!(read_approval(&b"\n"[..]), ApprovalDecision::AllowOnce);
+        assert_eq!(read_approval(&b"yes\n"[..]), ApprovalDecision::AllowOnce);
+        assert!(matches!(
+            read_approval(&b"no\n"[..]),
+            ApprovalDecision::Deny(_)
+        ));
     }
 }

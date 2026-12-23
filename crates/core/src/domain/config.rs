@@ -246,6 +246,8 @@ pub struct RuntimeConfig {
     #[serde(default)]
     pub max_steps: Option<usize>,
     #[serde(default)]
+    pub budget: Option<crate::agent::budget::Limits>,
+    #[serde(default)]
     pub prompt_caching: Option<bool>,
     /// Optional OS sandbox mode for shell commands: "off" (default), "bwrap", "strict", or "auto".
     #[serde(default)]
@@ -300,6 +302,9 @@ impl RuntimeConfig {
         }
         if overlay.default_mode.is_some() {
             self.default_mode = overlay.default_mode;
+        }
+        if overlay.budget.is_some() {
+            self.budget = overlay.budget;
         }
         if overlay.max_steps.is_some() {
             self.max_steps = overlay.max_steps;

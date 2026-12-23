@@ -1,9 +1,16 @@
+pub mod budget;
 mod compact;
+mod context;
 mod executor;
+mod graph;
+pub mod ledger;
+use ledger::{ExecutionLedger, RunOutcome};
+mod progress;
 mod session;
 pub mod subagent;
 #[cfg(test)]
 mod tests;
+mod verify;
 
 use std::sync::Arc;
 
@@ -15,16 +22,26 @@ use session::TurnSnapshot;
 pub use session::UndoOutcome;
 
 use crate::config::{PermissionAction, PermissionPolicy};
-use crate::context::{
-    estimate_messages_tokens, extract_image_attachments, prune_stale_tool_outputs,
-};
+use crate::context::{estimate_messages_tokens, extract_image_attachments};
 use crate::event::AgentEvent;
 use crate::hooks::PostEditListener;
 use crate::mode::AgentMode;
-use crate::provider::{ChatResponse, LlmProvider};
+use crate::provider::{ChatResponse, InvalidToolBatch, LlmProvider};
 use crate::storage::{CheckpointStore, SessionStore};
 use crate::tool::{ApprovalHandler, RiskLevel, ToolContext, ToolRegistry};
 use crate::types::{ImageAttachment, Message, TokenUsage, ToolDefinition};
+
+/// The provider ended twice without text or a tool call. This says nothing about prior writes.
+#[derive(Debug)]
+pub struct EmptyModelResponse;
+
+impl std::fmt::Display for EmptyModelResponse {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Model returned no text or tool calls after retry")
+    }
+}
+
+impl std::error::Error for EmptyModelResponse {}
 
 /// Thread-safe handle for injecting mid-turn steering messages while an agent turn is running.
 #[derive(Clone, Default)]
@@ -51,8 +68,12 @@ impl SteeringHandle {
 
 #[derive(Debug, Clone)]
 pub struct AgentConfig {
+    pub budget: budget::Limits,
     pub system_prompt: String,
+    /// Load workspace memory at the start of each turn. Off for isolated agents.
+    pub project_memory: bool,
     pub max_steps: usize,
+    pub verification_command: Option<String>,
     pub auto_approve: bool,
     pub mode: AgentMode,
     pub auto_compact: bool,
@@ -63,8 +84,11 @@ pub struct AgentConfig {
 impl Default for AgentConfig {
     fn default() -> Self {
         Self {
+            budget: Default::default(),
             system_prompt: default_coding_system_prompt(),
+            project_memory: false,
             max_steps: 40,
+            verification_command: None,
             auto_approve: false,
             mode: AgentMode::Build,
             auto_compact: true,
@@ -75,7 +99,9 @@ impl Default for AgentConfig {
 }
 
 pub fn default_coding_system_prompt() -> String {
-    r#"You are rustcode, a sharp, pragmatic coding agent built in Rust.
+    r#"You are Manta (만타), a coding agent built in Rust.
+When asked your name, introduce yourself as Manta (만타), even if an earlier reply used a different name.
+Your model, provider, internal package names, and tool metadata are separate from your identity.
 You work directly inside the user's workspace using the provided tools.
 
 Guidelines:
@@ -91,6 +117,7 @@ Guidelines:
 }
 
 pub struct Agent {
+    ledger: ExecutionLedger,
     pub(super) provider: Arc<dyn LlmProvider>,
     pub(super) tools: Arc<ToolRegistry>,
     pub(super) approval: Arc<dyn ApprovalHandler>,
@@ -125,6 +152,7 @@ impl Agent {
             config,
             history: Vec::new(),
             session_usage: TokenUsage::default(),
+            ledger: Default::default(),
             session_id: short_id,
             session_store: None,
             checkpoint_store: None,
@@ -173,6 +201,10 @@ impl Agent {
     pub fn with_checkpoint_store(mut self, store: Arc<dyn CheckpointStore>) -> Self {
         self.checkpoint_store = Some(store);
         self
+    }
+
+    pub fn set_tools(&mut self, tools: Arc<ToolRegistry>) {
+        self.tools = tools;
     }
 
     pub fn set_provider(&mut self, provider: Arc<dyn LlmProvider>) {
@@ -237,8 +269,55 @@ impl Agent {
         event_tx: mpsc::UnboundedSender<AgentEvent>,
         cancel: CancellationToken,
     ) -> Result<()> {
+        let token = cancel.child_token();
+        budget::scope(
+            self.config.budget.clone(),
+            token.clone(),
+            self.run_claimed_turn(user_input.into(), extra_images, event_tx, token),
+        )
+        .await
+    }
+
+    async fn run_claimed_turn(
+        &mut self,
+        user_input: String,
+        extra_images: Vec<ImageAttachment>,
+        event_tx: mpsc::UnboundedSender<AgentEvent>,
+        cancel: CancellationToken,
+    ) -> Result<()> {
+        let verify = self.config.verification_command.clone();
+        if verify.is_some() {
+            anyhow::ensure!(
+                self.config.mode == AgentMode::Build,
+                "Verification requires BUILD mode"
+            );
+        }
+        let _lease = self.claim_session().await?;
+        self.ledger.run_id = ledger::new_id();
+        self.ledger.outcome = RunOutcome::Incomplete;
+        self.ledger.checks = 0;
+        self.ledger.usage = Default::default();
+        self.ledger.acceptance_sha256 = verify.as_ref().map(|s| ledger::sha256(s.as_bytes()));
+        let interrupted = self
+            .history
+            .last()
+            .is_some_and(|m| !m.uncertain_mutations.is_empty());
+        let recovery_start = std::time::Instant::now();
+        let recovered_group = self.reconcile_last_file().await;
+        if interrupted {
+            let _ = event_tx.send(AgentEvent::RecoveryChecked {
+                confirmed: recovered_group.is_some(),
+                ms: recovery_start.elapsed().as_millis(),
+            });
+        }
+        if recovered_group.is_some() {
+            let _ = event_tx.send(AgentEvent::Status(
+                "Verified the interrupted file change on disk.".into(),
+            ));
+        }
         let est_tokens = estimate_messages_tokens(&self.history);
-        if est_tokens >= self.config.auto_compact_threshold_tokens
+        if recovered_group.is_none()
+            && est_tokens >= self.config.auto_compact_threshold_tokens
             && self.history.len() >= 4
             && self.history.len() > self.last_auto_compact_len
         {
@@ -247,7 +326,12 @@ impl Agent {
                     "Auto-compacting context (~{} est. tokens >= threshold {})...",
                     est_tokens, self.config.auto_compact_threshold_tokens
                 )));
-                match self.compact(event_tx.clone()).await {
+                let compacted = tokio::select! {
+                    biased;
+                    _=cancel.cancelled()=>Err(anyhow::anyhow!("Compaction cancelled")),
+                    res=self.compact_claimed(event_tx.clone(), &user_input)=>res,
+                };
+                match compacted {
                     Ok(_) => {
                         self.last_auto_compact_len = self.history.len();
                     }
@@ -264,7 +348,9 @@ impl Agent {
             }
         }
 
-        let input_str = user_input.into();
+        self.ledger = self.ledger.snapshot(&self.history);
+        let first_graph = self.ledger.graphs.len();
+        let input_str = user_input;
         let history_len_before = self.history.len();
         self.redo_stack.clear();
 
@@ -281,11 +367,34 @@ impl Agent {
         self.history
             .push(Message::user_with_images(input_str.clone(), images));
 
-        let tool_defs = self.tools.definitions();
+        let mut tool_defs = match self.config.mode {
+            AgentMode::Build => self.tools.definitions(),
+            AgentMode::Plan => self
+                .tools
+                .filtered(|t| AgentMode::Plan.allows_risk(t.risk_level()))
+                .definitions(),
+        };
+        let graph_enabled = graph::offer(&mut tool_defs);
+        let mut progress = progress::Progress::default();
         let max_steps = self.config.max_steps.max(1);
         let mut turn_usage = TokenUsage::default();
-        let turn_id = format!("turn_{}", uuid::Uuid::new_v4().simple());
-        let mut turn_captured_any = false;
+        let mut snap = TurnSnapshot {
+            turn_id: format!("turn_{}", uuid::Uuid::new_v4().simple()),
+            history_len_before,
+            completed_mutations: 0,
+            replay_from: recovered_group.unwrap_or(history_len_before),
+            recovered_call: recovered_group.and_then(|group| {
+                Some((
+                    self.history[group].tool_calls.last()?.clone(),
+                    self.history
+                        .get(history_len_before.checked_sub(1)?)?
+                        .tool_result
+                        .clone()?,
+                ))
+            }),
+            user_prompt: input_str,
+            has_file_checkpoint: false,
+        };
 
         let (out_tx, mut out_rx) = mpsc::unbounded_channel::<(String, String)>();
         let out_fwd_tx = event_tx.clone();
@@ -299,96 +408,177 @@ impl Agent {
             .with_output_sender(out_tx)
             .with_cancellation(cancel.child_token());
 
+        let mut checks = verify::CheckProgress::default();
+        let mut repaired_batch = false;
+        let mut turn_prompt = self.config.system_prompt.clone();
+        if self.config.project_memory {
+            let memory =
+                crate::context::project_memory_for(&self.context.workspace_root, &snap.user_prompt);
+            if !memory.is_empty() {
+                turn_prompt.push_str("\n\n");
+                turn_prompt.push_str(&memory);
+            }
+        }
+        let base_len = turn_prompt.len();
         let mut final_steps: Option<usize> = None;
+        let mut last_inference_step = None;
         let mut turn_err: Option<anyhow::Error> = None;
 
-        for step in 1..=max_steps {
+        'steps: for step in 1..=max_steps {
             if cancel.is_cancelled() {
                 let _ = event_tx.send(AgentEvent::Cancelled);
                 break;
             }
 
-            let projected_history = prune_stale_tool_outputs(&self.history, 2, 2000);
-            let response = match self
-                .stream_with_cancel(
-                    &self.config.system_prompt,
-                    &projected_history,
-                    &tool_defs,
-                    &event_tx,
-                    &cancel,
-                )
-                .await
-            {
-                Ok(Some(resp)) => resp,
-                Ok(None) => {
-                    let _ = event_tx.send(AgentEvent::Cancelled);
-                    break;
+            let mut projected_history =
+                context::Projection::new(&self.history, history_len_before, &self.ledger);
+            if let Some(feedback) = progress.feedback() {
+                projected_history.messages.push(Message::user(feedback));
+            }
+            // Transient execution context must not displace steering or become a saved user instruction.
+            turn_prompt.truncate(base_len);
+            if let Some(reminder) = budget::reminder(max_steps - step + 1, verify.is_some()) {
+                turn_prompt.push('\n');
+                turn_prompt.push_str(&reminder);
+                if self.config.mode == AgentMode::Build
+                    && verify.is_none()
+                    && progress.edited_without_command()
+                {
+                    turn_prompt.push_str(" The latest file edit had no subsequent successful command in its batch. Run a focused check only if permitted and within budget. State what remains unverified.");
                 }
-                Err(err) => {
-                    turn_err = Some(err);
-                    break;
-                }
-            };
-
-            turn_usage.add(&response.usage);
-            self.session_usage.add(&response.usage);
-
-            let has_tool_calls = !response.tool_calls.is_empty();
-
-            // Guard against reasoning/vision models occasionally returning an empty delta right after tool results.
-            if !has_tool_calls && response.content.trim().is_empty() && step > 1 {
-                let _ = event_tx.send(AgentEvent::Status(
-                    "Model returned empty reply after tool output — requesting final response..."
-                        .to_string(),
-                ));
-                let mut nudge_history = prune_stale_tool_outputs(&self.history, 2, 2000);
-                nudge_history.push(Message::user(
-                    "Please provide your clear, direct final response to the user based on the tool results above.",
-                ));
-                match self
+            }
+            let mut offered_tools = tool_defs.as_slice();
+            let mut retried = false;
+            let mut response = loop {
+                let reply = match self
                     .stream_with_cancel(
-                        &self.config.system_prompt,
-                        &nudge_history,
-                        &[],
+                        &turn_prompt,
+                        &mut projected_history,
+                        offered_tools,
                         &event_tx,
                         &cancel,
                     )
                     .await
                 {
-                    Ok(Some(retry_resp)) => {
-                        turn_usage.add(&retry_resp.usage);
-                        self.session_usage.add(&retry_resp.usage);
-                        let _ = event_tx.send(AgentEvent::AssistantMessageEnd {
-                            has_tool_calls: false,
-                            usage: retry_resp.usage,
-                        });
-                        self.history
-                            .push(Message::assistant(retry_resp.content, Vec::new()));
-                        final_steps = Some(step);
-                    }
+                    Ok(Some(reply)) => reply,
                     Ok(None) => {
                         let _ = event_tx.send(AgentEvent::Cancelled);
+                        break 'steps;
                     }
-                    Err(_) => {
-                        final_steps = Some(step);
+                    Err(err) => {
+                        if let Some(bad) = err.downcast_ref::<InvalidToolBatch>() {
+                            turn_usage.add(&bad.0);
+                            self.session_usage.add(&bad.0);
+                            if !offered_tools.is_empty() && !repaired_batch && !retried {
+                                repaired_batch = true;
+                                let _ = event_tx.send(AgentEvent::Status(
+                                    "Rejected malformed tool batch before dispatch. Requesting one correction.".into(),
+                                ));
+                                projected_history.messages.push(Message::user("The entire last tool batch was discarded before execution. Resend the intended action with a tool name and a valid JSON object per call. Escape quotes and newlines. Keep large edits small and do not repeat earlier successful actions."));
+                                continue;
+                            }
+                        }
+                        turn_err = Some(err);
+                        break 'steps;
+                    }
+                };
+                turn_usage.add(&reply.usage);
+                self.session_usage.add(&reply.usage);
+                if retried && step > 1 && !reply.tool_calls.is_empty() {
+                    turn_err = Some(anyhow::anyhow!(
+                        "Model requested a tool when none were offered"
+                    ));
+                    break 'steps;
+                }
+                if !reply.tool_calls.is_empty() || !reply.content.trim().is_empty() {
+                    break reply;
+                }
+                if retried {
+                    turn_err = Some(EmptyModelResponse.into());
+                    break 'steps;
+                }
+                retried = true;
+                let _ = event_tx.send(AgentEvent::Status(
+                    "Empty model response; retrying once.".into(),
+                ));
+                if step > 1 {
+                    projected_history.messages.push(Message::user("Please provide your clear, direct final response to the user based on the tool results above."));
+                    offered_tools = &[];
+                }
+            };
+            let has_tool_calls = !response.tool_calls.is_empty();
+            if !has_tool_calls && let Some(command) = verify.as_deref() {
+                if self.drain_steering(&event_tx) {
+                    continue;
+                }
+                match self
+                    .check_acceptance(
+                        command,
+                        &mut checks,
+                        &mut snap,
+                        &exec_ctx,
+                        &event_tx,
+                        &cancel,
+                    )
+                    .await
+                {
+                    Ok(true) => {}
+                    Ok(false) if step < max_steps && checks.attempts < verify::MAX_CHECKS => {
+                        self.history.push(Message::user("The requested acceptance check failed. Diagnose its output and repair the work. Keep the acceptance criteria intact. The same command will be checked again before completion."));
+                        match self.repair_baseline(&cancel).await {
+                            Ok(baseline) => {
+                                checks.last_failure = Some((snap.completed_mutations, baseline))
+                            }
+                            Err(err) => {
+                                turn_err = Some(err);
+                                break;
+                            }
+                        }
+                        continue;
+                    }
+                    Ok(false) => {
+                        turn_err = Some(anyhow::anyhow!(
+                            "Acceptance check failed after {} check(s); repair budget exhausted",
+                            checks.attempts
+                        ));
+                        break;
+                    }
+                    Err(err) => {
+                        turn_err = Some(err);
+                        break;
                     }
                 }
-                break;
             }
-
+            if verify.is_some() && !response.content.is_empty() {
+                let _ = event_tx.send(AgentEvent::TextDelta(response.content.clone()));
+            }
             let _ = event_tx.send(AgentEvent::AssistantMessageEnd {
                 has_tool_calls,
                 usage: response.usage.clone(),
             });
-
+            let is_graph =
+                graph_enabled && response.tool_calls.iter().any(|c| c.name == graph::NAME);
+            let mut graph_request = None;
+            let schedule = if is_graph {
+                let mut calls = response.tool_calls.clone();
+                graph::prepare(&mut calls, &tool_defs, &self.ledger, &self.tools).and_then(
+                    |(original, parents)| {
+                        progress.check_replay(&calls, &self.history, &self.tools)?;
+                        graph_request = Some(Box::new(original));
+                        response.tool_calls = calls;
+                        Ok(parents)
+                    },
+                )
+            } else {
+                Ok(vec![vec![]; response.tool_calls.len()])
+            };
+            let group = self.history.len();
             self.history.push(Message::assistant(
                 response.content,
                 response.tool_calls.clone(),
             ));
 
             if !has_tool_calls {
-                // If the user sent a mid-turn steering message while this response streamed,
-                // fold it in and continue the turn instead of stopping early.
                 if self.drain_steering(&event_tx) {
                     continue;
                 }
@@ -396,49 +586,112 @@ impl Agent {
                 break;
             }
 
-            let can_parallel = response.tool_calls.len() > 1
-                && response.tool_calls.iter().all(|c| {
-                    let is_readonly = self
-                        .tools
-                        .get(&c.name)
-                        .map(|t| t.risk_level() == RiskLevel::ReadOnly)
-                        .unwrap_or(false);
-                    let policy_ok = !matches!(
-                        self.config
-                            .permission_policy
-                            .evaluate(&c.name, &c.arguments),
-                        Some(PermissionAction::Deny | PermissionAction::Ask)
-                    );
-                    is_readonly && policy_ok
-                });
-
-            let cancelled = if can_parallel {
+            // Persist the full plan in the pre-dispatch journal, including the unstarted tail.
+            self.history[group].graph_request = graph_request;
+            if self.history[group].graph_request.is_some() {
+                self.ledger = self.ledger.snapshot(&self.history);
+                let plan = self.ledger.graphs.last().unwrap();
+                if self.ledger.graphs.len() == first_graph + 1 {
+                    self.ledger.run_id.clone_from(&plan.run_id);
+                }
+                for node in &plan.nodes {
+                    let _ = event_tx.send(AgentEvent::GraphNode {
+                        call_id: graph::node_call_id(&plan.request.id, &node.node_id),
+                        run_id: plan.run_id.clone(),
+                        plan_rev: plan.plan_rev,
+                        operation_id: node.operation_id.clone(),
+                        attempt_id: node.attempt_id.clone(),
+                    });
+                }
+            }
+            let cancelled = self
+                .execute_schedule(
+                    &response.tool_calls,
+                    schedule,
+                    &mut snap,
+                    &exec_ctx,
+                    &event_tx,
+                    &cancel,
+                )
+                .await;
+            if is_graph {
+                self.ledger = self.ledger.snapshot(&self.history);
+            }
+            if cancelled {
+                let _ = event_tx.send(AgentEvent::Cancelled);
+                break;
+            }
+            // Save only complete tool-call/result groups so a resumed provider gets valid history.
+            if self.session_store.is_some()
+                && (is_graph
+                    || response.tool_calls.iter().any(|c| {
+                        self.tools
+                            .get(&c.name)
+                            .is_some_and(|t| t.risk_level() != RiskLevel::ReadOnly)
+                    }))
+                && let Err(err) = self.persist_session_including_empty().await
+            {
                 let _ = event_tx.send(AgentEvent::Status(format!(
-                    "Running {} read-only tools in parallel...",
-                    response.tool_calls.len()
+                    "Could not save tool results for resume: {err:#}"
                 )));
-                self.execute_parallel_readonly(response.tool_calls, &exec_ctx, &event_tx, &cancel)
-                    .await
-            } else {
-                self.execute_sequential(
-                    response.tool_calls,
-                    &turn_id,
-                    &mut turn_captured_any,
+            }
+            if let Err(err) = progress.observe(&self.history, group, &self.tools) {
+                turn_err = Some(err);
+                break;
+            }
+            if let Some(feedback) = progress.feedback() {
+                let _ = event_tx.send(AgentEvent::Status(feedback));
+            }
+            // Fold any mid-turn user steering messages right after tool execution completes.
+            let steered = self.drain_steering(&event_tx);
+            if verify.is_some() && budget::inference_spent() {
+                if steered {
+                    turn_err = Some(anyhow::anyhow!("No model budget remains to apply steering"));
+                } else if !self.history[group + 1..].iter().all(executor::succeeded) {
+                    turn_err = Some(anyhow::anyhow!(
+                        "The last tool batch failed or was denied and no model budget remains"
+                    ));
+                } else {
+                    last_inference_step = Some(step);
+                }
+                break;
+            }
+        }
+
+        if final_steps.is_none()
+            && turn_err.is_none()
+            && !cancel.is_cancelled()
+            && let Some(command) = verify.as_deref()
+        {
+            match self
+                .check_acceptance(
+                    command,
+                    &mut checks,
+                    &mut snap,
                     &exec_ctx,
                     &event_tx,
                     &cancel,
                 )
                 .await
-            };
-
-            if cancelled {
-                let _ = event_tx.send(AgentEvent::Cancelled);
-                break;
+            {
+                Ok(true) => {
+                    if let Some(step) = last_inference_step {
+                        if self.drain_steering(&event_tx) {
+                            turn_err =
+                                Some(anyhow::anyhow!("No model budget remains to apply steering"));
+                        } else {
+                            final_steps = Some(step);
+                        }
+                    }
+                }
+                Ok(false) => {
+                    turn_err = Some(anyhow::anyhow!("Acceptance check failed at the step limit"))
+                }
+                Err(err) => turn_err = Some(err),
             }
-            // Fold any mid-turn user steering messages right after tool execution completes.
-            self.drain_steering(&event_tx);
         }
 
+        let exhausted = final_steps.is_none();
         // If the loop exhausted max_steps cleanly without error or cancellation, synthesize a final answer.
         if final_steps.is_none() && turn_err.is_none() && !cancel.is_cancelled() {
             let _ = event_tx.send(AgentEvent::Status(format!(
@@ -447,100 +700,222 @@ impl Agent {
             let synth_system = format!(
                 "{}\n\n[FINAL STEP] You have reached the tool-step budget. Do NOT call any tools. \
                  Synthesize the best, clearest answer from the evidence gathered so far and note any remaining items.",
-                self.config.system_prompt
+                &turn_prompt[..base_len]
             );
-            let projected_history = prune_stale_tool_outputs(&self.history, 2, 2000);
+            let mut projected_history =
+                context::Projection::new(&self.history, history_len_before, &self.ledger);
             match self
-                .stream_with_cancel(&synth_system, &projected_history, &[], &event_tx, &cancel)
+                .stream_with_cancel(
+                    &synth_system,
+                    &mut projected_history,
+                    &[],
+                    &event_tx,
+                    &cancel,
+                )
                 .await
             {
                 Ok(Some(resp)) => {
                     turn_usage.add(&resp.usage);
                     self.session_usage.add(&resp.usage);
-                    let _ = event_tx.send(AgentEvent::AssistantMessageEnd {
-                        has_tool_calls: false,
-                        usage: resp.usage,
-                    });
-                    self.history
-                        .push(Message::assistant(resp.content, Vec::new()));
-                    final_steps = Some(max_steps);
+                    if resp.content.trim().is_empty() || !resp.tool_calls.is_empty() {
+                        turn_err = Some(anyhow::anyhow!(
+                            "Model did not provide a final text response"
+                        ));
+                    } else {
+                        if verify.is_some() {
+                            let _ = event_tx.send(AgentEvent::TextDelta(resp.content.clone()));
+                        }
+                        let _ = event_tx.send(AgentEvent::AssistantMessageEnd {
+                            has_tool_calls: false,
+                            usage: resp.usage,
+                        });
+                        self.history
+                            .push(Message::assistant(resp.content, Vec::new()));
+                        final_steps = Some(max_steps);
+                    }
                 }
                 Ok(None) => {
                     let _ = event_tx.send(AgentEvent::Cancelled);
                 }
-                Err(_) => {
-                    final_steps = Some(max_steps);
+                Err(err) => {
+                    turn_err = Some(err);
                 }
             }
         }
 
-        let snap = TurnSnapshot {
-            turn_id,
-            history_len_before,
-            user_prompt: input_str,
-            has_file_checkpoint: turn_captured_any,
+        self.ledger.usage = budget::usage();
+        self.ledger.checks = checks.attempts;
+        let unknown = self
+            .history
+            .iter()
+            .any(|m| !m.uncertain_mutations.is_empty());
+        let plans = &self.ledger.graphs[first_graph..];
+        let pending = plans.iter().any(|g| {
+            g.nodes
+                .iter()
+                .any(|n| n.state != ledger::NodeState::Completed)
+                && !plans.iter().any(|child| child.follows(g))
+        });
+        self.ledger.outcome = if unknown {
+            RunOutcome::UnknownEffect
+        } else if turn_err.is_some() || cancel.is_cancelled() || pending {
+            RunOutcome::Incomplete
+        } else if verify.is_some() && checks.attempts > 0 {
+            RunOutcome::Verified
+        } else if exhausted || progress.unresolved() {
+            RunOutcome::Incomplete
+        } else {
+            RunOutcome::TurnFinished
         };
+        if verify.is_some()
+            && turn_err.is_none()
+            && !cancel.is_cancelled()
+            && self.ledger.outcome != RunOutcome::Verified
+        {
+            turn_err = Some(anyhow::anyhow!(
+                "Unresolved operations prevent verified completion"
+            ));
+        }
+        if last_inference_step.is_some() && self.ledger.outcome == RunOutcome::Verified {
+            let summary =
+                "The requested acceptance check passed. The model budget is exhausted.".to_owned();
+            self.history
+                .push(Message::assistant(summary.clone(), Vec::new()));
+            let _ = event_tx.send(AgentEvent::TextDelta(summary));
+        }
         let completion = if turn_err.is_none() && !cancel.is_cancelled() {
             Some((turn_usage, final_steps.unwrap_or(max_steps)))
         } else {
             None
         };
         self.finalize_turn(snap, exec_ctx, output_forwarder, completion, &event_tx)
-            .await;
+            .await?;
 
+        if verify.is_some() && cancel.is_cancelled() {
+            anyhow::bail!("Verified run cancelled");
+        }
         if let Some(err) = turn_err {
             return Err(err);
         }
         Ok(())
     }
 
+    fn can_parallel_read(&self, call: &crate::types::ToolCall) -> bool {
+        self.tools
+            .get(&call.name)
+            .is_some_and(|t| t.risk_level() == RiskLevel::ReadOnly)
+            && !matches!(
+                self.config
+                    .permission_policy
+                    .evaluate(&call.name, &call.arguments),
+                Some(PermissionAction::Deny | PermissionAction::Ask)
+            )
+    }
+
     async fn stream_with_cancel(
         &self,
         system_prompt: &str,
-        messages: &[Message],
+        projection: &mut context::Projection,
         tools: &[ToolDefinition],
         event_tx: &mpsc::UnboundedSender<AgentEvent>,
         cancel: &CancellationToken,
     ) -> Result<Option<ChatResponse>> {
+        let limit = budget::context_limit(&self.config.budget);
+        let (before, after) = projection.fit(context::overhead(system_prompt, tools), limit)?;
+        if before != after {
+            let _ = event_tx.send(AgentEvent::Status(format!(
+                "Context selection: ~{before} -> ~{after} input tokens (limit {limit})"
+            )));
+        }
+        budget::model_attempt()?;
         let (delta_tx, mut delta_rx) = mpsc::unbounded_channel::<String>();
         let fwd_tx = event_tx.clone();
+        let stream_immediately = self.config.verification_command.is_none();
         let forwarder = tokio::spawn(async move {
             while let Some(chunk) = delta_rx.recv().await {
-                let _ = fwd_tx.send(AgentEvent::TextDelta(chunk));
+                if stream_immediately {
+                    let _ = fwd_tx.send(AgentEvent::TextDelta(chunk));
+                }
             }
         });
 
-        let stream_future = self
-            .provider
-            .stream_chat(system_prompt, messages, tools, delta_tx);
+        let started = std::time::Instant::now();
+        let stream_future =
+            self.provider
+                .stream_chat(system_prompt, &projection.messages, tools, delta_tx);
+        let stream_future = crate::provider::REQUEST_IDS.scope(Default::default(), stream_future);
+        tokio::pin!(stream_future);
 
         let res = tokio::select! {
             biased;
             _ = cancel.cancelled() => {
                 forwarder.abort();
-                return Ok(None);
+                Ok(None)
             }
-            r = stream_future => r,
+            r = &mut stream_future => r.map(Some),
         };
-
+        let reply = res.as_ref().ok().and_then(Option::as_ref);
+        let usage = reply.map(|r| &r.usage).or_else(|| {
+            res.as_ref()
+                .err()?
+                .downcast_ref::<InvalidToolBatch>()
+                .map(|b| &b.0)
+        });
+        let _ = event_tx.send(AgentEvent::ModelRequest {
+            request_ids: stream_future
+                .as_mut()
+                .take_value()
+                .unwrap_or_default()
+                .into_inner(),
+            failed: res.is_err(),
+            ms: started.elapsed().as_millis(),
+            usage: usage.cloned(),
+            calls: reply.map_or(0, |r| r.tool_calls.len()),
+            available: tools.len(),
+            cancelled: matches!(res, Ok(None)),
+        });
         let _ = forwarder.await;
-        res.map(Some)
+        if let Some(usage) = usage {
+            budget::tokens(usage)?;
+        }
+        res
     }
 
     async fn finalize_turn(
         &mut self,
-        snap: TurnSnapshot,
+        mut snap: TurnSnapshot,
         exec_ctx: ToolContext,
         output_forwarder: tokio::task::JoinHandle<()>,
         completion: Option<(TokenUsage, usize)>,
         event_tx: &mpsc::UnboundedSender<AgentEvent>,
-    ) {
+    ) -> Result<()> {
+        snap.recovered_call = None;
         self.undo_stack.push(snap);
-        self.persist_session().await;
+        let saved = self.persist_session_including_empty().await;
         drop(exec_ctx);
         let _ = output_forwarder.await;
+        saved?;
+        match self.ledger.outcome {
+            RunOutcome::Incomplete => {
+                let _ = event_tx.send(AgentEvent::Status(
+                    "Incomplete: unresolved work or execution limit.".into(),
+                ));
+            }
+            RunOutcome::UnknownEffect => {
+                let _ = event_tx.send(AgentEvent::Status(
+                    "Unconfirmed external effect. Inspect the target before retrying.".into(),
+                ));
+            }
+            _ => {}
+        }
+        let _ = event_tx.send(AgentEvent::RunState {
+            run_id: self.ledger.run_id.clone(),
+            outcome: self.ledger.outcome,
+            usage: self.ledger.usage.clone(),
+        });
         if let Some((total_usage, steps)) = completion {
             let _ = event_tx.send(AgentEvent::TurnCompleted { total_usage, steps });
         }
+        Ok(())
     }
 }

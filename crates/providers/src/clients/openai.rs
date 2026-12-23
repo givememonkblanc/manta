@@ -165,6 +165,7 @@ struct PartialToolCall {
     id: String,
     name: String,
     arguments: String,
+    invalid_arguments: bool,
 }
 
 #[async_trait]
@@ -211,6 +212,13 @@ impl LlmProvider for OpenAiProvider {
 
         let resp = send_with_retry("OpenAI", || {
             let mut req = self.client.post(&url).json(&body);
+            if url == "http://127.0.0.1:8343/v1/chat/completions"
+                && let Some((trace, request)) = rustcode_core::provider::remora_request()
+            {
+                req = req
+                    .header("x-trace-id", trace.to_string())
+                    .header("idempotency-key", request.to_string());
+            }
             if !self.config.api_key.is_empty() {
                 req = req.bearer_auth(&self.config.api_key);
             }
@@ -235,26 +243,16 @@ impl LlmProvider for OpenAiProvider {
 
         let mut tool_calls = Vec::new();
         for c in partial_calls.into_values() {
-            if c.name.is_empty() {
-                continue;
+            if c.invalid_arguments {
+                return Err(rustcode_core::provider::InvalidToolBatch(usage).into());
             }
             let id = if c.id.is_empty() {
                 format!("call_{}", uuid::Uuid::new_v4().simple())
             } else {
                 c.id
             };
-            let arguments = if c.arguments.trim().is_empty() {
-                json!({})
-            } else {
-                match serde_json::from_str::<Value>(&c.arguments) {
-                    Ok(v) => v,
-                    Err(e) => bail!(
-                        "Model emitted invalid JSON arguments for tool '{}': {e} (raw: {})",
-                        c.name,
-                        c.arguments
-                    ),
-                }
-            };
+            let arguments =
+                rustcode_core::provider::InvalidToolBatch::parse(&c.name, &c.arguments, &usage)?;
             tool_calls.push(ToolCall {
                 id,
                 name: c.name,
@@ -347,8 +345,10 @@ fn process_openai_event(
                 {
                     entry.name.push_str(name);
                 }
-                if let Some(args) = func.get("arguments").and_then(|v| v.as_str()) {
-                    entry.arguments.push_str(args);
+                match func.get("arguments") {
+                    Some(Value::String(args)) => entry.arguments.push_str(args),
+                    None => {}
+                    Some(_) => entry.invalid_arguments = true,
                 }
             }
         }

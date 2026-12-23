@@ -1,6 +1,5 @@
-mod commands;
+pub(crate) mod commands;
 mod repl;
-mod tui;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -11,11 +10,12 @@ use rustcode_core::{
     RuntimeConfig, extract_image_attachments,
 };
 use rustcode_mcp::{ExternalAgentClient, ExternalBackendConfig, ExternalBackendKind};
+use rustcode_storage::{AppPaths, load_ui_state};
 use rustcode_tui::TuiApprovalHandler;
 use tokio::sync::mpsc;
 
-use crate::Cli;
 use crate::runtime::terminal as term_repl;
+use crate::{Cli, ResumeTarget};
 
 /// Runs `rustcode` (one-shot, TUI, or REPL) using an official external CLI backend
 /// (`agy acp` or `codex app-server`) with zero extra LLM API keys.
@@ -41,14 +41,27 @@ pub async fn run(
         )))
     };
 
+    let saved_model = if cli.model.is_none() {
+        let ui_state = load_ui_state(&AppPaths::resolve());
+        let kind_name = match kind {
+            ExternalBackendKind::Agy => "agy",
+            ExternalBackendKind::Codex => "codex",
+        };
+        (ui_state.last_backend.as_deref() == Some(kind_name))
+            .then_some(ui_state.last_model)
+            .flatten()
+    } else {
+        None
+    };
+
     let cfg = ExternalBackendConfig {
         kind,
         cwd: workspace.clone(),
         mcp_servers: build_mcp_specs(&cli, &runtime_cfg),
-        approval,
+        approval: Arc::clone(&approval),
         auto_approve: cli.auto,
-        // Only apply an explicit `--model` flag (avoid passing native config.toml model IDs).
-        model: cli.model.clone(),
+        // Only apply an explicit `--model` flag or saved model for this same external backend.
+        model: cli.model.clone().or(saved_model),
         mode: cli.plan.then_some(AgentMode::Plan),
         instructions: None,
         ephemeral: cli.prompt.is_some(),
@@ -56,20 +69,99 @@ pub async fn run(
 
     let client = Arc::new(ExternalAgentClient::connect(cfg).await?);
 
+    let mut initial_history = Vec::new();
+    let mut startup_notices = Vec::new();
+    let mut open_session_picker = false;
+
+    match cli.resume_target() {
+        Some(ResumeTarget::Prefix(prefix)) => match client.resume_session(prefix).await {
+            Ok((sid, history)) => {
+                startup_notices.push(format!(
+                    "Resumed `{}` session `{sid}` ({} messages).",
+                    client.backend_label(),
+                    history.len()
+                ));
+                initial_history = history;
+            }
+            Err(e) => {
+                startup_notices.push(format!("Failed to resume `{prefix}`: {e:#}"));
+            }
+        },
+        Some(ResumeTarget::Latest) => match client.list_sessions().await {
+            Ok(list) => {
+                if let Some(latest) = list.first() {
+                    match client.resume_session(&latest.id).await {
+                        Ok((sid, history)) => {
+                            startup_notices.push(format!(
+                                "Resumed `{}` session `{sid}` ({} messages): {}",
+                                client.backend_label(),
+                                history.len(),
+                                latest.title
+                            ));
+                            initial_history = history;
+                        }
+                        Err(e) => startup_notices.push(format!("Failed to resume latest: {e:#}")),
+                    }
+                } else {
+                    startup_notices.push(format!(
+                        "No saved `{}` sessions for this workspace yet.",
+                        client.backend_label()
+                    ));
+                }
+            }
+            Err(e) => startup_notices.push(format!("Failed to list sessions: {e:#}")),
+        },
+        Some(ResumeTarget::Pick) if cli.prompt.is_some() => {
+            if let Ok(list) = client.list_sessions().await
+                && let Some(latest) = list.first()
+                && let Ok((sid, history)) = client.resume_session(&latest.id).await
+            {
+                startup_notices.push(format!(
+                    "Resumed `{}` session `{sid}` ({} messages): {}",
+                    client.backend_label(),
+                    history.len(),
+                    latest.title
+                ));
+                initial_history = history;
+            }
+        }
+        Some(ResumeTarget::Pick) => {
+            open_session_picker = true;
+        }
+        None => {}
+    }
+
     if let Some(prompt) = &cli.prompt {
+        for note in &startup_notices {
+            eprintln!("notice: {note}");
+        }
         run_oneshot(client, &workspace, prompt, io_lock).await
     } else if use_tui {
-        tui::run(
+        crate::modes::tui::run_external(
             client,
-            &cli,
+            cli,
+            runtime_cfg,
+            approval,
             workspace,
             workspace_str,
+            initial_history,
+            startup_notices,
+            open_session_picker,
             approval_rx,
             question_rx,
         )
         .await
     } else {
-        repl::run(client, &cli, workspace, workspace_str, io_lock).await
+        repl::run(
+            client,
+            &cli,
+            workspace,
+            workspace_str,
+            startup_notices,
+            open_session_picker,
+            io_lock,
+        )
+        .await
     }
 }
 
@@ -123,7 +215,13 @@ pub(super) async fn run_single_turn(
         }
     });
 
-    let res = client.prompt(input, &images, tx, cancel).await;
+    let res = rustcode_storage::reef::observe_turn(
+        client.provider_badge(),
+        client.current_model().await,
+        tx,
+        |tx| client.prompt(input, &images, tx, cancel),
+    )
+    .await;
     ctrl_c_task.abort();
     let _ = renderer.await;
     res.map(|_| ())

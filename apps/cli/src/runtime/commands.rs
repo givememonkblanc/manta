@@ -3,7 +3,7 @@ use std::str::FromStr;
 use std::sync::Arc;
 
 use rustcode_core::{
-    Agent, PermissionRule, ProviderConfig, ProviderKind, SessionStore, SharedProvider,
+    Agent, AgentMode, PermissionRule, ProviderConfig, ProviderKind, SessionStore, SharedProvider,
     estimate_messages_tokens,
 };
 use rustcode_providers::{catalog::estimate_usage_cost_usd, create_provider};
@@ -20,6 +20,15 @@ pub enum CommandOutcome {
     },
     Error(String),
     ClearChat(String),
+    OpenSessionPicker,
+    OpenModelPicker,
+    OpenLoginPicker,
+    OpenRemoraConsole { open_browser: bool },
+    StartAuth(String),
+    PromptApiKey(String),
+    ToggleMouseCapture,
+    EnterChatSelect,
+    RunDoctor,
     Compact,
     RunPrompt {
         label: String,
@@ -47,6 +56,23 @@ pub fn split_command_and_args(raw: &str) -> (&str, &str) {
     }
 }
 
+pub fn switch_model(
+    agent: &mut Agent,
+    provider_cfg: &mut ProviderConfig,
+    shared_provider: &SharedProvider,
+    new_model: &str,
+) -> String {
+    provider_cfg.model = new_model.to_string();
+    let next_provider = create_provider(provider_cfg.clone());
+    *shared_provider.write().unwrap_or_else(|e| e.into_inner()) = Arc::clone(&next_provider);
+    agent.set_provider(next_provider);
+    format!(
+        "Switched model to `{}` ({}).",
+        provider_cfg.model,
+        provider_cfg.kind.as_str()
+    )
+}
+
 /// Single shared slash-command executor used by both TUI and REPL frontends.
 pub async fn execute_slash_command(raw_cmd: &str, ctx: &mut CommandContext<'_>) -> CommandOutcome {
     let (cmd_name, rest_args) = split_command_and_args(raw_cmd);
@@ -65,11 +91,16 @@ pub async fn execute_slash_command(raw_cmd: &str, ctx: &mut CommandContext<'_>) 
     match lower.as_str() {
         "exit" | "quit" | "q" => CommandOutcome::Exit,
         "help" | "h" => CommandOutcome::Message(
-            "Commands: `/mode`, `/undo`, `/redo`, `/compact`, `/fork`, `/sessions [query]`, `/resume <id>`, `/memory [clear]`, `/model <name>`, \
+            "Commands: `/remora`, `/mode [plan|build]`, `/undo`, `/redo`, `/compact`, `/fork`, `/sessions [query]`, `/resume [id]`, `/memory [clear]`, `/model [name]`, `/login`, `/copy`, `/doctor`, \
              `/provider <kind> [model]`, `/auto`, `/permissions`, `/skills`, `/commands`, `/status`, `/clear`, `/exit`\n\
              TUI keys: `Tab` (Plan/Build), `Ctrl+R` (session picker), `Alt+Enter` (newline), `Ctrl+O` (expand tools), `Ctrl+B` (sidebar), `PgUp/PgDn` (scroll), `Esc/Ctrl+C` (cancel), `Ctrl+Q` (quit)"
                 .to_string(),
         ),
+        "remora" => CommandOutcome::OpenRemoraConsole {
+            open_browser: args
+                .first()
+                .is_some_and(|a| matches!(a.to_ascii_lowercase().as_str(), "open" | "browser")),
+        },
         "fork" => {
             let old_id = ctx.agent.session_id().to_string();
             let new_id = ctx.agent.fork_session().await;
@@ -86,7 +117,16 @@ pub async fn execute_slash_command(raw_cmd: &str, ctx: &mut CommandContext<'_>) 
             ))
         }
         "mode" => {
-            let next = ctx.agent.mode().toggle();
+            let next = match args.first().map(|s| s.to_ascii_lowercase()).as_deref() {
+                None => ctx.agent.mode().toggle(),
+                Some("plan") => AgentMode::Plan,
+                Some("build") => AgentMode::Build,
+                Some(other) => {
+                    return CommandOutcome::Error(format!(
+                        "Unknown mode `{other}`. Use `/mode plan` or `/mode build`."
+                    ));
+                }
+            };
             ctx.agent.set_mode(next);
             CommandOutcome::Message(format!(
                 "Switched mode to **{}**.",
@@ -166,54 +206,102 @@ pub async fn execute_slash_command(raw_cmd: &str, ctx: &mut CommandContext<'_>) 
                         })
                         .collect();
                     CommandOutcome::Message(format!(
-                        "**Saved sessions:**\n{}\nUse `/resume <id>` to switch.",
+                        "**Saved sessions:**\n{}\nUse `/resume [id]` to switch.",
                         lines.join("\n")
                     ))
                 }
             }
             Err(e) => CommandOutcome::Error(format!("{e:#}")),
         },
-        "resume" => {
-            let Some(prefix) = args.first() else {
-                return CommandOutcome::Message("Usage: `/resume <session_id_prefix>`".into());
-            };
-            match resume_session_by_prefix(ctx.agent, ctx.session_store, ctx.workspace_str, prefix)
-                .await
+        "resume" => match args.first() {
+            Some(prefix) => match resume_session_by_prefix(
+                ctx.agent,
+                ctx.session_store,
+                ctx.workspace_str,
+                prefix,
+            )
+            .await
             {
                 Ok(Some(msg)) => CommandOutcome::Message(msg),
                 Ok(None) => CommandOutcome::Message(format!("No session matching `{prefix}`.")),
                 Err(e) => CommandOutcome::Error(format!("{e:#}")),
+            },
+            None => CommandOutcome::OpenSessionPicker,
+        },
+        "model" | "models" => {
+            if let Some(new_model) = args.first() {
+                CommandOutcome::Message(switch_model(
+                    ctx.agent,
+                    ctx.provider_cfg,
+                    ctx.shared_provider,
+                    new_model,
+                ))
+            } else {
+                CommandOutcome::OpenModelPicker
             }
         }
-        "model" => {
-            if let Some(new_model) = args.first() {
-                ctx.provider_cfg.model = (*new_model).to_string();
+        "login" | "auth" => match args.first().map(|s| s.to_ascii_lowercase()).as_deref() {
+            None => CommandOutcome::OpenLoginPicker,
+            Some("codex" | "chatgpt") => CommandOutcome::StartAuth("codex".into()),
+            Some("agy" | "google" | "antigravity") => CommandOutcome::StartAuth("agy".into()),
+            Some("openai") => CommandOutcome::PromptApiKey("openai".into()),
+            Some("anthropic" | "claude") => CommandOutcome::PromptApiKey("anthropic".into()),
+            Some("gemini") => CommandOutcome::PromptApiKey("gemini".into()),
+            Some(other) => CommandOutcome::Error(format!(
+                "Unknown login target `{other}`. Use `/login` or `/login codex|agy|openai|anthropic|gemini`."
+            )),
+        },
+        "provider" => {
+            let Some(kind_str) = args.first() else {
+                let badge = if super::env::is_remora_url(&ctx.provider_cfg.base_url) {
+                    "remora"
+                } else {
+                    ctx.provider_cfg.kind.as_str()
+                };
+                return CommandOutcome::Message(format!(
+                    "Current provider: **{}** (`{}`)\nAvailable: `remora`, `openai`, `anthropic`, `gemini`, `ollama` — use `/provider <kind> [model]` (or `/model` for Codex/AGY/Remora).",
+                    badge,
+                    ctx.provider_cfg.base_url
+                ));
+            };
+            if kind_str.trim().eq_ignore_ascii_case("remora") {
+                let paths = rustcode_storage::AppPaths::resolve();
+                if !super::remora::remora_dir(&paths).join("router.json").is_file() {
+                    let _ = super::remora::ensure_remora_config(&paths);
+                }
+                let key = match super::env::remora_key(
+                    &paths.config_dir,
+                    Some(super::env::REMORA_BASE_URL),
+                    &super::env::remora_product_name(),
+                ) {
+                    Ok(Some(k)) => k,
+                    Ok(None) => {
+                        return CommandOutcome::Error(
+                            "Remora is not configured (`~/.config/remora/router.json` not found). Run `/remora`."
+                                .into(),
+                        );
+                    }
+                    Err(e) => return CommandOutcome::Error(format!("Remora key error: {e:#}")),
+                };
+                let new_model = args.get(1).copied().unwrap_or("remora-gate");
+                *ctx.provider_cfg = build_provider_config(
+                    ProviderKind::OpenAi,
+                    Some(new_model),
+                    Some(&key),
+                    Some(super::env::REMORA_BASE_URL),
+                    ctx.provider_cfg.prompt_caching,
+                );
                 let next_provider = create_provider(ctx.provider_cfg.clone());
                 *ctx.shared_provider
                     .write()
                     .unwrap_or_else(|e| e.into_inner()) = Arc::clone(&next_provider);
                 ctx.agent.set_provider(next_provider);
-                CommandOutcome::Message(format!(
-                    "Switched model to `{}` ({}).",
-                    ctx.provider_cfg.model,
-                    ctx.provider_cfg.kind.as_str()
-                ))
-            } else {
-                CommandOutcome::Message(format!(
-                    "Current model: `{}` ({})",
-                    ctx.provider_cfg.model,
-                    ctx.provider_cfg.kind.as_str()
-                ))
-            }
-        }
-        "provider" => {
-            let Some(kind_str) = args.first() else {
                 return CommandOutcome::Message(format!(
-                    "Current provider: **{}** (`{}`)",
-                    ctx.provider_cfg.kind.as_str(),
-                    ctx.provider_cfg.base_url
+                    "Switched provider to **remora** (`{}`) / `{}`.",
+                    super::env::REMORA_BASE_URL,
+                    ctx.provider_cfg.model
                 ));
-            };
+            }
             match ProviderKind::from_str(kind_str) {
                 Ok(new_kind) => {
                     let new_model = args.get(1).copied();
@@ -327,6 +415,28 @@ pub async fn execute_slash_command(raw_cmd: &str, ctx: &mut CommandContext<'_>) 
                 CommandOutcome::Message(format!("**Custom commands:**\n{}", lines.join("\n")))
             }
         }
+        "copy" => {
+            let last_assistant = ctx
+                .agent
+                .history()
+                .iter()
+                .rev()
+                .find(|m| {
+                    m.role == rustcode_core::Role::Assistant && !m.content.trim().is_empty()
+                })
+                .map(|m| m.content.as_str())
+                .unwrap_or("");
+            match super::doctor::copy_to_clipboard(last_assistant) {
+                Ok(tool) => CommandOutcome::Message(format!(
+                    "Copied last assistant response ({} chars) via `{tool}`.",
+                    last_assistant.chars().count()
+                )),
+                Err(err) => CommandOutcome::Error(err),
+            }
+        }
+        "select" => CommandOutcome::EnterChatSelect,
+        "mouse" => CommandOutcome::ToggleMouseCapture,
+        "doctor" => CommandOutcome::RunDoctor,
         "status" => {
             let u = ctx.agent.session_usage();
             let est = estimate_messages_tokens(ctx.agent.history());

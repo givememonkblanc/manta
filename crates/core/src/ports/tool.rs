@@ -47,6 +47,7 @@ pub struct ToolContext {
     output_tx: Option<mpsc::UnboundedSender<(String, String)>>,
     cancel: CancellationToken,
     sandbox_mode: SandboxMode,
+    commit_token: Option<String>,
 }
 
 impl ToolContext {
@@ -56,6 +57,7 @@ impl ToolContext {
             output_tx: None,
             cancel: CancellationToken::new(),
             sandbox_mode: SandboxMode::Off,
+            commit_token: None,
         }
     }
 
@@ -74,6 +76,7 @@ impl ToolContext {
             output_tx: Some(output_tx),
             cancel: self.cancel.clone(),
             sandbox_mode: self.sandbox_mode,
+            commit_token: self.commit_token.clone(),
         }
     }
 
@@ -83,7 +86,19 @@ impl ToolContext {
             output_tx: self.output_tx.clone(),
             cancel,
             sandbox_mode: self.sandbox_mode,
+            commit_token: self.commit_token.clone(),
         }
+    }
+
+    pub(crate) fn with_commit_token(&self, token: &str) -> Self {
+        Self {
+            commit_token: Some(token.to_owned()),
+            ..self.clone()
+        }
+    }
+
+    pub fn commit_token(&self) -> Option<&str> {
+        self.commit_token.as_deref()
     }
 
     pub fn cancel_token(&self) -> CancellationToken {
@@ -100,32 +115,47 @@ impl ToolContext {
 
 #[derive(Debug, Clone)]
 pub struct ToolOutput {
+    /// Set only when an effect may have been applied without a definitive result.
+    pub unknown_effect: bool,
     pub content: String,
     pub is_error: bool,
+    pub exit_code: Option<i32>,
     pub images: Vec<ImageAttachment>,
 }
 
 impl ToolOutput {
+    pub fn uncertain(content: impl Into<String>) -> Self {
+        Self {
+            unknown_effect: true,
+            ..Self::err(content)
+        }
+    }
     pub fn ok(content: impl Into<String>) -> Self {
         Self {
+            unknown_effect: false,
             content: content.into(),
             is_error: false,
+            exit_code: None,
             images: Vec::new(),
         }
     }
 
     pub fn ok_with_images(content: impl Into<String>, images: Vec<ImageAttachment>) -> Self {
         Self {
+            unknown_effect: false,
             content: content.into(),
             is_error: false,
+            exit_code: None,
             images,
         }
     }
 
     pub fn err(content: impl Into<String>) -> Self {
         Self {
+            unknown_effect: false,
             content: content.into(),
             is_error: true,
+            exit_code: None,
             images: Vec::new(),
         }
     }
@@ -134,6 +164,11 @@ impl ToolOutput {
 /// Core abstraction for any capability the agent can invoke.
 #[async_trait]
 pub trait Tool: Send + Sync {
+    /// Wait for this tool to finish cleaning up after its context is cancelled.
+    fn handles_cancellation(&self) -> bool {
+        false
+    }
+
     fn name(&self) -> &str;
     fn description(&self) -> &str;
     fn parameters_schema(&self) -> Value;
@@ -152,6 +187,15 @@ pub trait Tool: Send + Sync {
         Vec::new()
     }
 
+    /// Opt in for a complete file postcondition or an application-issued commit receipt.
+    async fn expected_file(
+        &self,
+        _input: &Value,
+        _ctx: &ToolContext,
+    ) -> Option<crate::types::ExpectedFile> {
+        None
+    }
+
     async fn execute(&self, input: Value, ctx: &ToolContext) -> Result<ToolOutput>;
 }
 
@@ -164,6 +208,9 @@ pub enum ApprovalDecision {
 
 #[async_trait]
 pub trait ApprovalHandler: Send + Sync {
+    fn automatic(&self) -> bool {
+        false
+    }
     async fn request_approval(
         &self,
         call: &ToolCall,
@@ -177,6 +224,9 @@ pub struct AutoApproveHandler;
 
 #[async_trait]
 impl ApprovalHandler for AutoApproveHandler {
+    fn automatic(&self) -> bool {
+        true
+    }
     async fn request_approval(
         &self,
         _call: &ToolCall,

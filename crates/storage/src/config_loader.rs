@@ -34,6 +34,7 @@ pub fn is_workspace_trusted(paths: &AppPaths, workspace_root: &Path) -> bool {
 fn sanitize_untrusted_project_config(mut cfg: RuntimeConfig) -> RuntimeConfig {
     cfg.default_backend = None;
     cfg.sandbox = None;
+    cfg.budget = None;
     cfg.default_base_url = None;
     cfg.default_api_key = None;
     cfg.mcp_servers.clear();
@@ -48,30 +49,27 @@ fn sanitize_untrusted_project_config(mut cfg: RuntimeConfig) -> RuntimeConfig {
 /// configuration files, merging project overrides on top of global settings.
 /// Security-sensitive project fields are stripped unless the workspace is explicitly trusted.
 pub fn load_runtime_config(paths: &AppPaths, workspace_root: &Path) -> Result<RuntimeConfig> {
-    let mut cfg = RuntimeConfig::default();
+    let global = read_config(&paths.config_file())?.unwrap_or_default();
+    let Some(project) = read_config(&workspace_root.join(".rustcode/config.toml"))? else {
+        return Ok(global);
+    };
+    Ok(
+        global.merge(if is_workspace_trusted(paths, workspace_root) {
+            project
+        } else {
+            sanitize_untrusted_project_config(project)
+        }),
+    )
+}
 
-    let global_file = paths.config_file();
-    if global_file.is_file() {
-        let raw = std::fs::read_to_string(&global_file)
-            .with_context(|| format!("Failed to read '{}'", global_file.display()))?;
-        let global_cfg: RuntimeConfig = toml::from_str(&raw)
-            .with_context(|| format!("Failed to parse TOML in '{}'", global_file.display()))?;
-        cfg = cfg.merge(global_cfg);
-    }
-
-    let project_file = workspace_root.join(".rustcode").join("config.toml");
-    if project_file.is_file() {
-        let raw = std::fs::read_to_string(&project_file)
-            .with_context(|| format!("Failed to read '{}'", project_file.display()))?;
-        let mut project_cfg: RuntimeConfig = toml::from_str(&raw)
-            .with_context(|| format!("Failed to parse TOML in '{}'", project_file.display()))?;
-        if !is_workspace_trusted(paths, workspace_root) {
-            project_cfg = sanitize_untrusted_project_config(project_cfg);
-        }
-        cfg = cfg.merge(project_cfg);
-    }
-
-    Ok(cfg)
+fn read_config(path: &Path) -> Result<Option<RuntimeConfig>> {
+    let raw = match std::fs::read_to_string(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        result => result.with_context(|| format!("Failed to read '{}'", path.display()))?,
+    };
+    Ok(Some(toml::from_str(&raw).with_context(|| {
+        format!("Failed to parse TOML in '{}'", path.display())
+    })?))
 }
 
 /// Loads optional global user instructions from `~/.config/rustcode/RUSTCODE.md`.

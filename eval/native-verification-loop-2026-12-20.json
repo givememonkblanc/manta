@@ -1,0 +1,77 @@
+{
+  "binary_sha256": "45267f4c62dc140d9e7e669a58e34d641f76e62602e7def9780b02b926ad6857",
+  "cases": [
+    {
+      "case": "unchecked-control",
+      "cli_exit": 0,
+      "checks": 0,
+      "file_correct": false,
+      "model_saw_failure": false,
+      "accepted": true
+    },
+    {
+      "case": "repair",
+      "cli_exit": 0,
+      "checks": 2,
+      "file_correct": true,
+      "model_saw_failure": true,
+      "accepted": true
+    },
+    {
+      "case": "already-valid",
+      "cli_exit": 0,
+      "checks": 1,
+      "file_correct": true,
+      "model_saw_failure": false,
+      "accepted": true
+    },
+    {
+      "case": "exhausted",
+      "cli_exit": 1,
+      "checks": 3,
+      "file_correct": false,
+      "model_saw_failure": true,
+      "accepted": true
+    },
+    {
+      "case": "no-repair",
+      "cli_exit": 1,
+      "checks": 1,
+      "file_correct": false,
+      "model_saw_failure": true,
+      "accepted": true
+    },
+    {
+      "case": "step-limit-pass",
+      "cli_exit": 0,
+      "checks": 1,
+      "file_correct": true,
+      "model_saw_failure": false,
+      "accepted": true
+    },
+    {
+      "case": "step-limit-fail",
+      "cli_exit": 1,
+      "checks": 1,
+      "file_correct": false,
+      "model_saw_failure": false,
+      "accepted": true
+    },
+    {
+      "case": "deny",
+      "cli_exit": 1,
+      "checks": 0,
+      "file_correct": false,
+      "model_saw_failure": false,
+      "accepted": true
+    },
+    {
+      "case": "plan",
+      "cli_exit": 2,
+      "checks": 0,
+      "file_correct": false,
+      "model_saw_failure": false,
+      "accepted": true
+    }
+  ]
+}

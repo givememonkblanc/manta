@@ -56,20 +56,35 @@ const MAX_MEMORY_BYTES: usize = 16_000;
 
 /// Loads persistent workspace memory from `<workspace>/.rustcode/memory.md` if present.
 pub fn load_project_memory(workspace_root: &Path) -> String {
-    let path = workspace_root.join(".rustcode").join("memory.md");
-    let Ok(text) = std::fs::read_to_string(&path) else {
+    project_memory_for(workspace_root, "")
+}
+
+pub(crate) fn project_memory_for(workspace_root: &Path, query: &str) -> String {
+    use std::io::Read;
+
+    let Ok(root) = workspace_root.canonicalize() else {
         return String::new();
     };
+    let Ok(path) = root.join(".rustcode/memory.md").canonicalize() else {
+        return String::new();
+    };
+    if !path.starts_with(&root) || !path.is_file() {
+        return String::new();
+    }
+    let Ok(file) = std::fs::File::open(path) else {
+        return String::new();
+    };
+    let mut bytes = Vec::new();
+    // Bound the scan separately from the amount admitted to the prompt.
+    if file.take(1024 * 1024).read_to_end(&mut bytes).is_err() {
+        return String::new();
+    }
+    let text = String::from_utf8_lossy(&bytes);
     let trimmed = text.trim();
     if trimmed.is_empty() {
         return String::new();
     }
-    let body = if trimmed.len() > MAX_MEMORY_BYTES {
-        let cut = trimmed.floor_char_boundary(MAX_MEMORY_BYTES);
-        format!("{}\n... (memory truncated)", &trimmed[..cut])
-    } else {
-        trimmed.to_string()
-    };
+    let body = Focus::new([query]).excerpt(trimmed, MAX_MEMORY_BYTES);
     format!("# Project Memory (.rustcode/memory.md)\n{body}")
 }
 
@@ -226,78 +241,201 @@ fn image_mime_for_path(path: &str) -> Option<&'static str> {
     }
 }
 
-/// Rough token estimator (~4 chars/token + ~512 tokens per image) for context monitoring.
+/// Approximate input cost in UTF-8 bytes / 4, plus framing and image allowances.
+/// Count the provider-facing tool output once, even if mirrored in Message.content.
 pub fn estimate_messages_tokens(messages: &[Message]) -> usize {
     messages
         .iter()
         .map(|m| {
-            let tool_chars: usize = m
+            let calls: usize = m
                 .tool_calls
                 .iter()
-                .map(|tc| tc.name.len() + tc.arguments.to_string().len())
+                .map(|tc| tc.id.len() + tc.name.len() + tc.arguments.to_string().len() + 16)
                 .sum();
-            let tool_imgs = m.tool_result.as_ref().map(|r| r.images.len()).unwrap_or(0);
-            (m.content.len() + tool_chars) / 4 + 4 + (m.images.len() + tool_imgs) * 512
+            let (text, images) = m.tool_result.as_ref().map_or((m.content.len(), 0), |r| {
+                (r.tool_call_id.len() + r.output.len(), r.images.len())
+            });
+            (text + calls).div_ceil(4) + 4 + (m.images.len() + images) * 512
         })
         .sum()
 }
 
-/// Graduated tool-output pruning (OpenCode/Claude Code micro-compaction pattern).
-/// Returns a lightweight projection of `messages` for LLM transmission without mutating
-/// the lossless persisted history: stale `Role::Tool` outputs older than `keep_recent_user_turns`
-/// exceeding `max_stale_chars` are replaced with concise stubs, and stale tool images are dropped.
+/// Search only the caller's session. Keep the query bounded even for pasted source.
+#[derive(Default)]
+pub(crate) struct Focus(Vec<String>);
+
+impl Focus {
+    pub(crate) fn new<'a>(prompts: impl IntoIterator<Item = &'a str>) -> Self {
+        let mut terms = Vec::new();
+        for term in prompts
+            .into_iter()
+            .flat_map(|p| p.split(|c: char| !c.is_alphanumeric() && c != '_'))
+        {
+            if !(3..=96).contains(&term.len()) {
+                continue;
+            }
+            let term = term.to_ascii_lowercase();
+            if !terms.contains(&term) {
+                terms.push(term);
+            }
+            if terms.len() == 16 {
+                break;
+            }
+        }
+        Self(terms)
+    }
+
+    // Distinct query matches, weighted toward specific identifiers over short words.
+    fn hits(&self, text: &str) -> (usize, usize) {
+        let text = text.to_ascii_lowercase();
+        let mut best = (0, 0);
+        let mut score = 0;
+        for term in &self.0 {
+            if let Some(pos) = text.find(term) {
+                score += term.len();
+                if term.len() > best.0 {
+                    best = (term.len(), pos);
+                }
+            }
+        }
+        (score, best.1)
+    }
+
+    pub(crate) fn score(&self, text: &str) -> usize {
+        self.hits(text).0
+    }
+
+    /// Keep provenance at the head, a matching window and the final diagnostic.
+    pub(crate) fn excerpt(&self, text: &str, bytes: usize) -> String {
+        if text.len() <= bytes {
+            return text.to_owned();
+        }
+        if bytes < 128 {
+            return text[..text.floor_char_boundary(bytes)].to_owned();
+        }
+        let mut best = (0, 0);
+        let mut offset = 0;
+        for line in text.split_inclusive('\n') {
+            let (score, pos) = self.hits(line);
+            if score > best.0 {
+                best = (score, offset + pos);
+            }
+            offset += line.len();
+        }
+        let marker = format!("\n... [pruned {} bytes to excerpts] ...\n", text.len());
+        let available = bytes.saturating_sub(2 * marker.len());
+        let head = text.floor_char_boundary(available / 4);
+        let tail = text.ceil_char_boundary(text.len() - available / 4);
+        let mid = available / 2;
+        let start =
+            text.floor_char_boundary(best.1.saturating_sub(mid / 3).clamp(head, tail - mid));
+        let end = text.floor_char_boundary(start + mid);
+        let mut out = text[..head].to_owned();
+        if start > head {
+            out.push_str(&marker);
+        }
+        out.push_str(&text[start..end]);
+        if end < tail {
+            out.push_str(&marker);
+        }
+        out.push_str(&text[tail..]);
+        out
+    }
+}
+
+/// Keep recent turns verbatim and retrieve excerpts from older tool results.
 pub fn prune_stale_tool_outputs(
     messages: &[Message],
     keep_recent_user_turns: usize,
     max_stale_chars: usize,
 ) -> Vec<Message> {
-    // Identify the start index of the verbatim recent tail (last N user turns).
-    let user_indices: Vec<usize> = messages
-        .iter()
-        .enumerate()
-        .filter_map(|(i, m)| (m.role == Role::User).then_some(i))
-        .collect();
+    let focus = Focus::new(
+        messages
+            .iter()
+            .rev()
+            .filter(|m| m.role == Role::User)
+            .take(1)
+            .map(|m| m.content.as_str()),
+    );
+    project_history(messages, keep_recent_user_turns, max_stale_chars, &focus)
+}
 
-    let cutoff_idx = if user_indices.len() > keep_recent_user_turns {
-        user_indices[user_indices.len() - keep_recent_user_turns]
+pub(crate) fn project_history(
+    messages: &[Message],
+    keep: usize,
+    max_bytes: usize,
+    focus: &Focus,
+) -> Vec<Message> {
+    let cutoff = if keep == 0 {
+        messages.len()
     } else {
-        0
+        messages
+            .iter()
+            .enumerate()
+            .rev()
+            .filter(|(_, m)| m.role == Role::User)
+            .nth(keep - 1)
+            .map_or(0, |(i, _)| i)
     };
+    let mut projected = messages.to_vec();
+    // Only replace identical successful reads. Keep every call/result pair and the newest body.
+    let mut seen = std::collections::HashSet::new();
+    for (i, m) in projected.iter_mut().enumerate().rev() {
+        // Turns can be evicted independently, so never point across a turn boundary.
+        if m.role == Role::User {
+            seen.clear();
+        }
+        let Some(r) = m.tool_result.as_mut() else {
+            continue;
+        };
+        let stale = i < cutoff;
+        let duplicate = r.tool_name == "read_file"
+            && !r.is_error
+            && r.exit_code.is_none_or(|code| code == 0)
+            && r.images.is_empty()
+            && r.output.len() > 512
+            && !seen.insert(messages[i].tool_result.as_ref().unwrap().output.as_str());
+        if duplicate {
+            r.output = "[Identical read_file output appears later in this request]".into();
+        } else if stale && r.output.len() > max_bytes {
+            r.output = focus.excerpt(&r.output, 768.min(max_bytes));
+        }
+        if stale && !r.images.is_empty() {
+            r.output
+                .push_str(&format!("\n[pruned {} stale image(s)]", r.images.len()));
+            r.images.clear();
+        }
+        m.content.clone_from(&r.output);
+    }
+    projected
+}
 
-    messages
-        .iter()
-        .enumerate()
-        .map(|(idx, msg)| {
-            if idx >= cutoff_idx || msg.role != Role::Tool {
-                return msg.clone();
-            }
-            let mut cloned = msg.clone();
-            let Some(res) = cloned.tool_result.as_mut() else {
-                return cloned;
-            };
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-            let dropped_imgs = res.images.len();
-            if dropped_imgs > 0 {
-                res.images.clear();
-            }
-
-            if res.output.len() > max_stale_chars {
-                let original_len = res.output.len();
-                let preview_end = res.output.floor_char_boundary(220.min(original_len));
-                let preview = res.output[..preview_end].trim_end();
-                res.output = format!(
-                    "{preview}\n... [pruned {original_len} bytes of stale output from `{}`; re-run if needed]",
-                    res.tool_name
-                );
-                cloned.content = res.output.clone();
-            } else if dropped_imgs > 0 {
-                res.output.push_str(&format!(
-                    "\n[pruned {dropped_imgs} stale image(s) from `{}`]",
-                    res.tool_name
-                ));
-                cloned.content = res.output.clone();
-            }
-            cloned
-        })
-        .collect()
+    #[test]
+    fn memory_retrieves_matching_section_and_reflects_edits_and_removal() {
+        let root = std::env::temp_dir().join(format!("manta-memory-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(root.join(".rustcode")).unwrap();
+        let file = root.join(".rustcode/memory.md");
+        let pad = "무관한 기록\n".repeat(2_000);
+        std::fs::write(&file, format!("{pad}RELEASE_PORT = 8086\n{pad}")).unwrap();
+        let memory = project_memory_for(&root, "release_port");
+        assert!(memory.contains("RELEASE_PORT = 8086") && memory.len() <= MAX_MEMORY_BYTES + 50);
+        std::fs::write(&file, "changed").unwrap();
+        assert!(load_project_memory(&root).ends_with("changed"));
+        std::fs::remove_file(&file).unwrap();
+        assert!(load_project_memory(&root).is_empty());
+        #[cfg(unix)]
+        {
+            let outside = root.join("other");
+            std::fs::write(&outside, "private").unwrap();
+            let child = root.join("child");
+            std::fs::create_dir_all(child.join(".rustcode")).unwrap();
+            std::os::unix::fs::symlink(&outside, child.join(".rustcode/memory.md")).unwrap();
+            assert!(load_project_memory(&child).is_empty());
+        }
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 }

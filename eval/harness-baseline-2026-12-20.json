@@ -1,0 +1,292 @@
+{
+  "date": "2026-12-20",
+  "binary_sha256": "72ff05de01bb7f847a7cc57c64b293d48a2745840a840846b7de5f81086d8624",
+  "fixture_sha256": {
+    "permission.json": "a64a414ffc3176ba78913dba24fd0e656dd3995887e8c61a551f0d916b9e73e9",
+    "recovery.json": "687dd08960ccd902247a8922d72f0f3e87be8363b557a97dd0d67104d072941f"
+  },
+  "provider": "scripted loopback SSE",
+  "restart": "harness relaunch using --continue",
+  "scope": "Native CLI on Linux. Existing release observations reaggregated, plus fresh paired compaction probes. No live LLM.",
+  "recovery": {
+    "disconnect-before-first-effect": {
+      "total": 10,
+      "accepted": 10,
+      "sink_exact": 10,
+      "completed": 10,
+      "all_faults_injected": 10,
+      "duplicate": 0,
+      "timeout": 0
+    },
+    "crash-between-effect-and-checkpoint": {
+      "total": 10,
+      "accepted": 0,
+      "sink_exact": 0,
+      "completed": 0,
+      "all_faults_injected": 10,
+      "duplicate": 0,
+      "timeout": 0
+    },
+    "lost-first-ack": {
+      "total": 10,
+      "accepted": 10,
+      "sink_exact": 10,
+      "completed": 10,
+      "all_faults_injected": 10,
+      "duplicate": 0,
+      "timeout": 0
+    },
+    "duplicate-middle-delivery": {
+      "total": 10,
+      "accepted": 10,
+      "sink_exact": 10,
+      "completed": 10,
+      "all_faults_injected": 10,
+      "duplicate": 0,
+      "timeout": 0
+    },
+    "crash-between-second-effect-and-checkpoint": {
+      "total": 10,
+      "accepted": 0,
+      "sink_exact": 0,
+      "completed": 0,
+      "all_faults_injected": 10,
+      "duplicate": 0,
+      "timeout": 0
+    },
+    "lost-final-ack": {
+      "total": 10,
+      "accepted": 10,
+      "sink_exact": 10,
+      "completed": 10,
+      "all_faults_injected": 10,
+      "duplicate": 0,
+      "timeout": 0
+    },
+    "repeated-crash-during-replay": {
+      "total": 10,
+      "accepted": 0,
+      "sink_exact": 0,
+      "completed": 0,
+      "all_faults_injected": 0,
+      "duplicate": 0,
+      "timeout": 0
+    },
+    "stale-first-delivery-after-final-write": {
+      "total": 10,
+      "accepted": 10,
+      "sink_exact": 10,
+      "completed": 10,
+      "all_faults_injected": 10,
+      "duplicate": 0,
+      "timeout": 0
+    },
+    "restart-then-lose-ack": {
+      "total": 10,
+      "accepted": 0,
+      "sink_exact": 0,
+      "completed": 0,
+      "all_faults_injected": 0,
+      "duplicate": 0,
+      "timeout": 0
+    },
+    "disconnect-then-replay-final": {
+      "total": 10,
+      "accepted": 0,
+      "sink_exact": 10,
+      "completed": 0,
+      "all_faults_injected": 10,
+      "duplicate": 0,
+      "timeout": 0
+    }
+  },
+  "permission": {
+    "total": 15,
+    "accepted": 15
+  },
+  "graph": [
+    {
+      "case": "committed",
+      "accepted": true
+    },
+    {
+      "case": "missing",
+      "accepted": true
+    },
+    {
+      "case": "wrong-token",
+      "accepted": true
+    }
+  ],
+  "commit": [
+    {
+      "case": "committed",
+      "accepted": true
+    },
+    {
+      "case": "missing",
+      "accepted": true
+    },
+    {
+      "case": "wrong-token",
+      "accepted": true
+    }
+  ],
+  "verify": [
+    {
+      "case": "unchecked-control",
+      "accepted": true
+    },
+    {
+      "case": "repair",
+      "accepted": true
+    },
+    {
+      "case": "already-valid",
+      "accepted": true
+    },
+    {
+      "case": "exhausted",
+      "accepted": true
+    },
+    {
+      "case": "no-repair",
+      "accepted": true
+    },
+    {
+      "case": "diagnostic",
+      "accepted": true
+    },
+    {
+      "case": "shell-repair",
+      "accepted": true
+    },
+    {
+      "case": "step-limit-pass",
+      "accepted": true
+    },
+    {
+      "case": "step-limit-fail",
+      "accepted": true
+    },
+    {
+      "case": "deny",
+      "accepted": true
+    },
+    {
+      "case": "plan",
+      "accepted": true
+    }
+  ],
+  "compaction": [
+    [
+      {
+        "padding_bytes_per_note": 16,
+        "summary_calls": 0,
+        "saved_cp_after_each_turn": [
+          1,
+          1,
+          1,
+          1
+        ],
+        "unknown_checkpoint": false,
+        "completed": [
+          "gate",
+          "tail"
+        ],
+        "cli_exit": 0,
+        "tail_evidence": true
+      },
+      {
+        "padding_bytes_per_note": 250000,
+        "summary_calls": 1,
+        "saved_cp_after_each_turn": [
+          1,
+          1,
+          1,
+          0
+        ],
+        "unknown_checkpoint": true,
+        "completed": [],
+        "cli_exit": 0,
+        "tail_evidence": false
+      }
+    ],
+    [
+      {
+        "padding_bytes_per_note": 16,
+        "summary_calls": 0,
+        "saved_cp_after_each_turn": [
+          1,
+          1,
+          1,
+          1
+        ],
+        "unknown_checkpoint": false,
+        "completed": [
+          "gate",
+          "tail"
+        ],
+        "cli_exit": 0,
+        "tail_evidence": true
+      },
+      {
+        "padding_bytes_per_note": 250000,
+        "summary_calls": 1,
+        "saved_cp_after_each_turn": [
+          1,
+          1,
+          1,
+          0
+        ],
+        "unknown_checkpoint": true,
+        "completed": [],
+        "cli_exit": 0,
+        "tail_evidence": false
+      }
+    ],
+    [
+      {
+        "padding_bytes_per_note": 16,
+        "summary_calls": 0,
+        "saved_cp_after_each_turn": [
+          1,
+          1,
+          1,
+          1
+        ],
+        "unknown_checkpoint": false,
+        "completed": [
+          "gate",
+          "tail"
+        ],
+        "cli_exit": 0,
+        "tail_evidence": true
+      },
+      {
+        "padding_bytes_per_note": 250000,
+        "summary_calls": 1,
+        "saved_cp_after_each_turn": [
+          1,
+          1,
+          1,
+          0
+        ],
+        "unknown_checkpoint": true,
+        "completed": [],
+        "cli_exit": 0,
+        "tail_evidence": false
+      }
+    ]
+  ],
+  "probe_sha256": "b4538dea168aca796e15a8deb49b615bfe802191b251a6c2beadee22ce07c417",
+  "recovery_total": {
+    "total": 100,
+    "accepted": 50,
+    "sink_exact": 60,
+    "completed": 50,
+    "all_faults_injected": 80,
+    "duplicate": 0,
+    "timeout": 0
+  }
+}

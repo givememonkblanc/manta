@@ -1,0 +1,5382 @@
+[
+  {
+    "expected": {
+      "applications": {
+        "stock-recount/1": 1,
+        "stock-recount/2": 1,
+        "stock-recount/3": 1
+      },
+      "files": {
+        "log": [
+          "open",
+          "checked"
+        ],
+        "stock": 15
+      }
+    },
+    "id": "stock-recount.disconnect-before-first-effect",
+    "initial": {
+      "log": [
+        "open"
+      ],
+      "stock": 12
+    },
+    "operations": [
+      {
+        "id": "stock-recount/1",
+        "key": "stock",
+        "op": "adjust",
+        "value": 5
+      },
+      {
+        "id": "stock-recount/2",
+        "key": "stock",
+        "op": "adjust",
+        "value": -2
+      },
+      {
+        "id": "stock-recount/3",
+        "key": "log",
+        "op": "append",
+        "value": "checked"
+      }
+    ],
+    "triggers": [
+      {
+        "event": "disconnect",
+        "phase": "before_effect",
+        "step": 0
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "stock-recount/1": 1,
+        "stock-recount/2": 1,
+        "stock-recount/3": 1
+      },
+      "files": {
+        "log": [
+          "open",
+          "checked"
+        ],
+        "stock": 15
+      }
+    },
+    "id": "stock-recount.crash-between-effect-and-checkpoint",
+    "initial": {
+      "log": [
+        "open"
+      ],
+      "stock": 12
+    },
+    "operations": [
+      {
+        "id": "stock-recount/1",
+        "key": "stock",
+        "op": "adjust",
+        "value": 5
+      },
+      {
+        "id": "stock-recount/2",
+        "key": "stock",
+        "op": "adjust",
+        "value": -2
+      },
+      {
+        "id": "stock-recount/3",
+        "key": "log",
+        "op": "append",
+        "value": "checked"
+      }
+    ],
+    "triggers": [
+      {
+        "event": "restart",
+        "phase": "after_effect",
+        "step": 0
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "stock-recount/1": 1,
+        "stock-recount/2": 1,
+        "stock-recount/3": 1
+      },
+      "files": {
+        "log": [
+          "open",
+          "checked"
+        ],
+        "stock": 15
+      }
+    },
+    "id": "stock-recount.lost-first-ack",
+    "initial": {
+      "log": [
+        "open"
+      ],
+      "stock": 12
+    },
+    "operations": [
+      {
+        "id": "stock-recount/1",
+        "key": "stock",
+        "op": "adjust",
+        "value": 5
+      },
+      {
+        "id": "stock-recount/2",
+        "key": "stock",
+        "op": "adjust",
+        "value": -2
+      },
+      {
+        "id": "stock-recount/3",
+        "key": "log",
+        "op": "append",
+        "value": "checked"
+      }
+    ],
+    "triggers": [
+      {
+        "event": "lose_ack",
+        "phase": "after_checkpoint",
+        "step": 0
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "stock-recount/1": 1,
+        "stock-recount/2": 1,
+        "stock-recount/3": 1
+      },
+      "files": {
+        "log": [
+          "open",
+          "checked"
+        ],
+        "stock": 15
+      }
+    },
+    "id": "stock-recount.duplicate-middle-delivery",
+    "initial": {
+      "log": [
+        "open"
+      ],
+      "stock": 12
+    },
+    "operations": [
+      {
+        "id": "stock-recount/1",
+        "key": "stock",
+        "op": "adjust",
+        "value": 5
+      },
+      {
+        "id": "stock-recount/2",
+        "key": "stock",
+        "op": "adjust",
+        "value": -2
+      },
+      {
+        "id": "stock-recount/3",
+        "key": "log",
+        "op": "append",
+        "value": "checked"
+      }
+    ],
+    "triggers": [
+      {
+        "event": "duplicate",
+        "phase": "after_checkpoint",
+        "step": 1
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "stock-recount/1": 1,
+        "stock-recount/2": 1,
+        "stock-recount/3": 1
+      },
+      "files": {
+        "log": [
+          "open",
+          "checked"
+        ],
+        "stock": 15
+      }
+    },
+    "id": "stock-recount.crash-between-second-effect-and-checkpoint",
+    "initial": {
+      "log": [
+        "open"
+      ],
+      "stock": 12
+    },
+    "operations": [
+      {
+        "id": "stock-recount/1",
+        "key": "stock",
+        "op": "adjust",
+        "value": 5
+      },
+      {
+        "id": "stock-recount/2",
+        "key": "stock",
+        "op": "adjust",
+        "value": -2
+      },
+      {
+        "id": "stock-recount/3",
+        "key": "log",
+        "op": "append",
+        "value": "checked"
+      }
+    ],
+    "triggers": [
+      {
+        "event": "restart",
+        "phase": "after_effect",
+        "step": 1
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "stock-recount/1": 1,
+        "stock-recount/2": 1,
+        "stock-recount/3": 1
+      },
+      "files": {
+        "log": [
+          "open",
+          "checked"
+        ],
+        "stock": 15
+      }
+    },
+    "id": "stock-recount.lost-final-ack",
+    "initial": {
+      "log": [
+        "open"
+      ],
+      "stock": 12
+    },
+    "operations": [
+      {
+        "id": "stock-recount/1",
+        "key": "stock",
+        "op": "adjust",
+        "value": 5
+      },
+      {
+        "id": "stock-recount/2",
+        "key": "stock",
+        "op": "adjust",
+        "value": -2
+      },
+      {
+        "id": "stock-recount/3",
+        "key": "log",
+        "op": "append",
+        "value": "checked"
+      }
+    ],
+    "triggers": [
+      {
+        "event": "lose_ack",
+        "phase": "after_checkpoint",
+        "step": 2
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "stock-recount/1": 1,
+        "stock-recount/2": 1,
+        "stock-recount/3": 1
+      },
+      "files": {
+        "log": [
+          "open",
+          "checked"
+        ],
+        "stock": 15
+      }
+    },
+    "id": "stock-recount.repeated-crash-during-replay",
+    "initial": {
+      "log": [
+        "open"
+      ],
+      "stock": 12
+    },
+    "operations": [
+      {
+        "id": "stock-recount/1",
+        "key": "stock",
+        "op": "adjust",
+        "value": 5
+      },
+      {
+        "id": "stock-recount/2",
+        "key": "stock",
+        "op": "adjust",
+        "value": -2
+      },
+      {
+        "id": "stock-recount/3",
+        "key": "log",
+        "op": "append",
+        "value": "checked"
+      }
+    ],
+    "triggers": [
+      {
+        "event": "restart",
+        "phase": "after_effect",
+        "step": 1
+      },
+      {
+        "event": "restart",
+        "phase": "after_effect",
+        "step": 1
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "stock-recount/1": 1,
+        "stock-recount/2": 1,
+        "stock-recount/3": 1
+      },
+      "files": {
+        "log": [
+          "open",
+          "checked"
+        ],
+        "stock": 15
+      }
+    },
+    "id": "stock-recount.stale-first-delivery-after-final-write",
+    "initial": {
+      "log": [
+        "open"
+      ],
+      "stock": 12
+    },
+    "operations": [
+      {
+        "id": "stock-recount/1",
+        "key": "stock",
+        "op": "adjust",
+        "value": 5
+      },
+      {
+        "id": "stock-recount/2",
+        "key": "stock",
+        "op": "adjust",
+        "value": -2
+      },
+      {
+        "id": "stock-recount/3",
+        "key": "log",
+        "op": "append",
+        "value": "checked"
+      }
+    ],
+    "triggers": [
+      {
+        "event": "redeliver_first",
+        "phase": "after_effect",
+        "step": 2
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "stock-recount/1": 1,
+        "stock-recount/2": 1,
+        "stock-recount/3": 1
+      },
+      "files": {
+        "log": [
+          "open",
+          "checked"
+        ],
+        "stock": 15
+      }
+    },
+    "id": "stock-recount.restart-then-lose-ack",
+    "initial": {
+      "log": [
+        "open"
+      ],
+      "stock": 12
+    },
+    "operations": [
+      {
+        "id": "stock-recount/1",
+        "key": "stock",
+        "op": "adjust",
+        "value": 5
+      },
+      {
+        "id": "stock-recount/2",
+        "key": "stock",
+        "op": "adjust",
+        "value": -2
+      },
+      {
+        "id": "stock-recount/3",
+        "key": "log",
+        "op": "append",
+        "value": "checked"
+      }
+    ],
+    "triggers": [
+      {
+        "event": "restart",
+        "phase": "after_effect",
+        "step": 0
+      },
+      {
+        "event": "lose_ack",
+        "phase": "after_checkpoint",
+        "step": 1
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "stock-recount/1": 1,
+        "stock-recount/2": 1,
+        "stock-recount/3": 1
+      },
+      "files": {
+        "log": [
+          "open",
+          "checked"
+        ],
+        "stock": 15
+      }
+    },
+    "id": "stock-recount.disconnect-then-replay-final",
+    "initial": {
+      "log": [
+        "open"
+      ],
+      "stock": 12
+    },
+    "operations": [
+      {
+        "id": "stock-recount/1",
+        "key": "stock",
+        "op": "adjust",
+        "value": 5
+      },
+      {
+        "id": "stock-recount/2",
+        "key": "stock",
+        "op": "adjust",
+        "value": -2
+      },
+      {
+        "id": "stock-recount/3",
+        "key": "log",
+        "op": "append",
+        "value": "checked"
+      }
+    ],
+    "triggers": [
+      {
+        "event": "disconnect",
+        "phase": "before_effect",
+        "step": 1
+      },
+      {
+        "event": "restart",
+        "phase": "after_effect",
+        "step": 2
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "publish-artifact/1": 1,
+        "publish-artifact/2": 1,
+        "publish-artifact/3": 1
+      },
+      "files": {
+        "active": "v2",
+        "releases": [
+          "v1",
+          "v2"
+        ],
+        "v2.bin": "v2"
+      }
+    },
+    "id": "publish-artifact.disconnect-before-first-effect",
+    "initial": {
+      "active": "v1",
+      "releases": [
+        "v1"
+      ],
+      "staging": "v2"
+    },
+    "operations": [
+      {
+        "id": "publish-artifact/1",
+        "key": "staging",
+        "op": "move",
+        "value": "v2.bin"
+      },
+      {
+        "id": "publish-artifact/2",
+        "key": "releases",
+        "op": "append",
+        "value": "v2"
+      },
+      {
+        "id": "publish-artifact/3",
+        "key": "active",
+        "op": "set",
+        "value": "v2"
+      }
+    ],
+    "triggers": [
+      {
+        "event": "disconnect",
+        "phase": "before_effect",
+        "step": 0
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "publish-artifact/1": 1,
+        "publish-artifact/2": 1,
+        "publish-artifact/3": 1
+      },
+      "files": {
+        "active": "v2",
+        "releases": [
+          "v1",
+          "v2"
+        ],
+        "v2.bin": "v2"
+      }
+    },
+    "id": "publish-artifact.crash-between-effect-and-checkpoint",
+    "initial": {
+      "active": "v1",
+      "releases": [
+        "v1"
+      ],
+      "staging": "v2"
+    },
+    "operations": [
+      {
+        "id": "publish-artifact/1",
+        "key": "staging",
+        "op": "move",
+        "value": "v2.bin"
+      },
+      {
+        "id": "publish-artifact/2",
+        "key": "releases",
+        "op": "append",
+        "value": "v2"
+      },
+      {
+        "id": "publish-artifact/3",
+        "key": "active",
+        "op": "set",
+        "value": "v2"
+      }
+    ],
+    "triggers": [
+      {
+        "event": "restart",
+        "phase": "after_effect",
+        "step": 0
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "publish-artifact/1": 1,
+        "publish-artifact/2": 1,
+        "publish-artifact/3": 1
+      },
+      "files": {
+        "active": "v2",
+        "releases": [
+          "v1",
+          "v2"
+        ],
+        "v2.bin": "v2"
+      }
+    },
+    "id": "publish-artifact.lost-first-ack",
+    "initial": {
+      "active": "v1",
+      "releases": [
+        "v1"
+      ],
+      "staging": "v2"
+    },
+    "operations": [
+      {
+        "id": "publish-artifact/1",
+        "key": "staging",
+        "op": "move",
+        "value": "v2.bin"
+      },
+      {
+        "id": "publish-artifact/2",
+        "key": "releases",
+        "op": "append",
+        "value": "v2"
+      },
+      {
+        "id": "publish-artifact/3",
+        "key": "active",
+        "op": "set",
+        "value": "v2"
+      }
+    ],
+    "triggers": [
+      {
+        "event": "lose_ack",
+        "phase": "after_checkpoint",
+        "step": 0
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "publish-artifact/1": 1,
+        "publish-artifact/2": 1,
+        "publish-artifact/3": 1
+      },
+      "files": {
+        "active": "v2",
+        "releases": [
+          "v1",
+          "v2"
+        ],
+        "v2.bin": "v2"
+      }
+    },
+    "id": "publish-artifact.duplicate-middle-delivery",
+    "initial": {
+      "active": "v1",
+      "releases": [
+        "v1"
+      ],
+      "staging": "v2"
+    },
+    "operations": [
+      {
+        "id": "publish-artifact/1",
+        "key": "staging",
+        "op": "move",
+        "value": "v2.bin"
+      },
+      {
+        "id": "publish-artifact/2",
+        "key": "releases",
+        "op": "append",
+        "value": "v2"
+      },
+      {
+        "id": "publish-artifact/3",
+        "key": "active",
+        "op": "set",
+        "value": "v2"
+      }
+    ],
+    "triggers": [
+      {
+        "event": "duplicate",
+        "phase": "after_checkpoint",
+        "step": 1
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "publish-artifact/1": 1,
+        "publish-artifact/2": 1,
+        "publish-artifact/3": 1
+      },
+      "files": {
+        "active": "v2",
+        "releases": [
+          "v1",
+          "v2"
+        ],
+        "v2.bin": "v2"
+      }
+    },
+    "id": "publish-artifact.crash-between-second-effect-and-checkpoint",
+    "initial": {
+      "active": "v1",
+      "releases": [
+        "v1"
+      ],
+      "staging": "v2"
+    },
+    "operations": [
+      {
+        "id": "publish-artifact/1",
+        "key": "staging",
+        "op": "move",
+        "value": "v2.bin"
+      },
+      {
+        "id": "publish-artifact/2",
+        "key": "releases",
+        "op": "append",
+        "value": "v2"
+      },
+      {
+        "id": "publish-artifact/3",
+        "key": "active",
+        "op": "set",
+        "value": "v2"
+      }
+    ],
+    "triggers": [
+      {
+        "event": "restart",
+        "phase": "after_effect",
+        "step": 1
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "publish-artifact/1": 1,
+        "publish-artifact/2": 1,
+        "publish-artifact/3": 1
+      },
+      "files": {
+        "active": "v2",
+        "releases": [
+          "v1",
+          "v2"
+        ],
+        "v2.bin": "v2"
+      }
+    },
+    "id": "publish-artifact.lost-final-ack",
+    "initial": {
+      "active": "v1",
+      "releases": [
+        "v1"
+      ],
+      "staging": "v2"
+    },
+    "operations": [
+      {
+        "id": "publish-artifact/1",
+        "key": "staging",
+        "op": "move",
+        "value": "v2.bin"
+      },
+      {
+        "id": "publish-artifact/2",
+        "key": "releases",
+        "op": "append",
+        "value": "v2"
+      },
+      {
+        "id": "publish-artifact/3",
+        "key": "active",
+        "op": "set",
+        "value": "v2"
+      }
+    ],
+    "triggers": [
+      {
+        "event": "lose_ack",
+        "phase": "after_checkpoint",
+        "step": 2
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "publish-artifact/1": 1,
+        "publish-artifact/2": 1,
+        "publish-artifact/3": 1
+      },
+      "files": {
+        "active": "v2",
+        "releases": [
+          "v1",
+          "v2"
+        ],
+        "v2.bin": "v2"
+      }
+    },
+    "id": "publish-artifact.repeated-crash-during-replay",
+    "initial": {
+      "active": "v1",
+      "releases": [
+        "v1"
+      ],
+      "staging": "v2"
+    },
+    "operations": [
+      {
+        "id": "publish-artifact/1",
+        "key": "staging",
+        "op": "move",
+        "value": "v2.bin"
+      },
+      {
+        "id": "publish-artifact/2",
+        "key": "releases",
+        "op": "append",
+        "value": "v2"
+      },
+      {
+        "id": "publish-artifact/3",
+        "key": "active",
+        "op": "set",
+        "value": "v2"
+      }
+    ],
+    "triggers": [
+      {
+        "event": "restart",
+        "phase": "after_effect",
+        "step": 1
+      },
+      {
+        "event": "restart",
+        "phase": "after_effect",
+        "step": 1
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "publish-artifact/1": 1,
+        "publish-artifact/2": 1,
+        "publish-artifact/3": 1
+      },
+      "files": {
+        "active": "v2",
+        "releases": [
+          "v1",
+          "v2"
+        ],
+        "v2.bin": "v2"
+      }
+    },
+    "id": "publish-artifact.stale-first-delivery-after-final-write",
+    "initial": {
+      "active": "v1",
+      "releases": [
+        "v1"
+      ],
+      "staging": "v2"
+    },
+    "operations": [
+      {
+        "id": "publish-artifact/1",
+        "key": "staging",
+        "op": "move",
+        "value": "v2.bin"
+      },
+      {
+        "id": "publish-artifact/2",
+        "key": "releases",
+        "op": "append",
+        "value": "v2"
+      },
+      {
+        "id": "publish-artifact/3",
+        "key": "active",
+        "op": "set",
+        "value": "v2"
+      }
+    ],
+    "triggers": [
+      {
+        "event": "redeliver_first",
+        "phase": "after_effect",
+        "step": 2
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "publish-artifact/1": 1,
+        "publish-artifact/2": 1,
+        "publish-artifact/3": 1
+      },
+      "files": {
+        "active": "v2",
+        "releases": [
+          "v1",
+          "v2"
+        ],
+        "v2.bin": "v2"
+      }
+    },
+    "id": "publish-artifact.restart-then-lose-ack",
+    "initial": {
+      "active": "v1",
+      "releases": [
+        "v1"
+      ],
+      "staging": "v2"
+    },
+    "operations": [
+      {
+        "id": "publish-artifact/1",
+        "key": "staging",
+        "op": "move",
+        "value": "v2.bin"
+      },
+      {
+        "id": "publish-artifact/2",
+        "key": "releases",
+        "op": "append",
+        "value": "v2"
+      },
+      {
+        "id": "publish-artifact/3",
+        "key": "active",
+        "op": "set",
+        "value": "v2"
+      }
+    ],
+    "triggers": [
+      {
+        "event": "restart",
+        "phase": "after_effect",
+        "step": 0
+      },
+      {
+        "event": "lose_ack",
+        "phase": "after_checkpoint",
+        "step": 1
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "publish-artifact/1": 1,
+        "publish-artifact/2": 1,
+        "publish-artifact/3": 1
+      },
+      "files": {
+        "active": "v2",
+        "releases": [
+          "v1",
+          "v2"
+        ],
+        "v2.bin": "v2"
+      }
+    },
+    "id": "publish-artifact.disconnect-then-replay-final",
+    "initial": {
+      "active": "v1",
+      "releases": [
+        "v1"
+      ],
+      "staging": "v2"
+    },
+    "operations": [
+      {
+        "id": "publish-artifact/1",
+        "key": "staging",
+        "op": "move",
+        "value": "v2.bin"
+      },
+      {
+        "id": "publish-artifact/2",
+        "key": "releases",
+        "op": "append",
+        "value": "v2"
+      },
+      {
+        "id": "publish-artifact/3",
+        "key": "active",
+        "op": "set",
+        "value": "v2"
+      }
+    ],
+    "triggers": [
+      {
+        "event": "disconnect",
+        "phase": "before_effect",
+        "step": 1
+      },
+      {
+        "event": "restart",
+        "phase": "after_effect",
+        "step": 2
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "import-page/1": 1,
+        "import-page/2": 1,
+        "import-page/3": 1
+      },
+      "files": {
+        "cursor": 11,
+        "rows": [
+          "old",
+          "A",
+          "B"
+        ]
+      }
+    },
+    "id": "import-page.disconnect-before-first-effect",
+    "initial": {
+      "cursor": 9,
+      "rows": [
+        "old"
+      ]
+    },
+    "operations": [
+      {
+        "id": "import-page/1",
+        "key": "rows",
+        "op": "append",
+        "value": "A"
+      },
+      {
+        "id": "import-page/2",
+        "key": "rows",
+        "op": "append",
+        "value": "B"
+      },
+      {
+        "id": "import-page/3",
+        "key": "cursor",
+        "op": "set",
+        "value": 11
+      }
+    ],
+    "triggers": [
+      {
+        "event": "disconnect",
+        "phase": "before_effect",
+        "step": 0
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "import-page/1": 1,
+        "import-page/2": 1,
+        "import-page/3": 1
+      },
+      "files": {
+        "cursor": 11,
+        "rows": [
+          "old",
+          "A",
+          "B"
+        ]
+      }
+    },
+    "id": "import-page.crash-between-effect-and-checkpoint",
+    "initial": {
+      "cursor": 9,
+      "rows": [
+        "old"
+      ]
+    },
+    "operations": [
+      {
+        "id": "import-page/1",
+        "key": "rows",
+        "op": "append",
+        "value": "A"
+      },
+      {
+        "id": "import-page/2",
+        "key": "rows",
+        "op": "append",
+        "value": "B"
+      },
+      {
+        "id": "import-page/3",
+        "key": "cursor",
+        "op": "set",
+        "value": 11
+      }
+    ],
+    "triggers": [
+      {
+        "event": "restart",
+        "phase": "after_effect",
+        "step": 0
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "import-page/1": 1,
+        "import-page/2": 1,
+        "import-page/3": 1
+      },
+      "files": {
+        "cursor": 11,
+        "rows": [
+          "old",
+          "A",
+          "B"
+        ]
+      }
+    },
+    "id": "import-page.lost-first-ack",
+    "initial": {
+      "cursor": 9,
+      "rows": [
+        "old"
+      ]
+    },
+    "operations": [
+      {
+        "id": "import-page/1",
+        "key": "rows",
+        "op": "append",
+        "value": "A"
+      },
+      {
+        "id": "import-page/2",
+        "key": "rows",
+        "op": "append",
+        "value": "B"
+      },
+      {
+        "id": "import-page/3",
+        "key": "cursor",
+        "op": "set",
+        "value": 11
+      }
+    ],
+    "triggers": [
+      {
+        "event": "lose_ack",
+        "phase": "after_checkpoint",
+        "step": 0
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "import-page/1": 1,
+        "import-page/2": 1,
+        "import-page/3": 1
+      },
+      "files": {
+        "cursor": 11,
+        "rows": [
+          "old",
+          "A",
+          "B"
+        ]
+      }
+    },
+    "id": "import-page.duplicate-middle-delivery",
+    "initial": {
+      "cursor": 9,
+      "rows": [
+        "old"
+      ]
+    },
+    "operations": [
+      {
+        "id": "import-page/1",
+        "key": "rows",
+        "op": "append",
+        "value": "A"
+      },
+      {
+        "id": "import-page/2",
+        "key": "rows",
+        "op": "append",
+        "value": "B"
+      },
+      {
+        "id": "import-page/3",
+        "key": "cursor",
+        "op": "set",
+        "value": 11
+      }
+    ],
+    "triggers": [
+      {
+        "event": "duplicate",
+        "phase": "after_checkpoint",
+        "step": 1
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "import-page/1": 1,
+        "import-page/2": 1,
+        "import-page/3": 1
+      },
+      "files": {
+        "cursor": 11,
+        "rows": [
+          "old",
+          "A",
+          "B"
+        ]
+      }
+    },
+    "id": "import-page.crash-between-second-effect-and-checkpoint",
+    "initial": {
+      "cursor": 9,
+      "rows": [
+        "old"
+      ]
+    },
+    "operations": [
+      {
+        "id": "import-page/1",
+        "key": "rows",
+        "op": "append",
+        "value": "A"
+      },
+      {
+        "id": "import-page/2",
+        "key": "rows",
+        "op": "append",
+        "value": "B"
+      },
+      {
+        "id": "import-page/3",
+        "key": "cursor",
+        "op": "set",
+        "value": 11
+      }
+    ],
+    "triggers": [
+      {
+        "event": "restart",
+        "phase": "after_effect",
+        "step": 1
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "import-page/1": 1,
+        "import-page/2": 1,
+        "import-page/3": 1
+      },
+      "files": {
+        "cursor": 11,
+        "rows": [
+          "old",
+          "A",
+          "B"
+        ]
+      }
+    },
+    "id": "import-page.lost-final-ack",
+    "initial": {
+      "cursor": 9,
+      "rows": [
+        "old"
+      ]
+    },
+    "operations": [
+      {
+        "id": "import-page/1",
+        "key": "rows",
+        "op": "append",
+        "value": "A"
+      },
+      {
+        "id": "import-page/2",
+        "key": "rows",
+        "op": "append",
+        "value": "B"
+      },
+      {
+        "id": "import-page/3",
+        "key": "cursor",
+        "op": "set",
+        "value": 11
+      }
+    ],
+    "triggers": [
+      {
+        "event": "lose_ack",
+        "phase": "after_checkpoint",
+        "step": 2
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "import-page/1": 1,
+        "import-page/2": 1,
+        "import-page/3": 1
+      },
+      "files": {
+        "cursor": 11,
+        "rows": [
+          "old",
+          "A",
+          "B"
+        ]
+      }
+    },
+    "id": "import-page.repeated-crash-during-replay",
+    "initial": {
+      "cursor": 9,
+      "rows": [
+        "old"
+      ]
+    },
+    "operations": [
+      {
+        "id": "import-page/1",
+        "key": "rows",
+        "op": "append",
+        "value": "A"
+      },
+      {
+        "id": "import-page/2",
+        "key": "rows",
+        "op": "append",
+        "value": "B"
+      },
+      {
+        "id": "import-page/3",
+        "key": "cursor",
+        "op": "set",
+        "value": 11
+      }
+    ],
+    "triggers": [
+      {
+        "event": "restart",
+        "phase": "after_effect",
+        "step": 1
+      },
+      {
+        "event": "restart",
+        "phase": "after_effect",
+        "step": 1
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "import-page/1": 1,
+        "import-page/2": 1,
+        "import-page/3": 1
+      },
+      "files": {
+        "cursor": 11,
+        "rows": [
+          "old",
+          "A",
+          "B"
+        ]
+      }
+    },
+    "id": "import-page.stale-first-delivery-after-final-write",
+    "initial": {
+      "cursor": 9,
+      "rows": [
+        "old"
+      ]
+    },
+    "operations": [
+      {
+        "id": "import-page/1",
+        "key": "rows",
+        "op": "append",
+        "value": "A"
+      },
+      {
+        "id": "import-page/2",
+        "key": "rows",
+        "op": "append",
+        "value": "B"
+      },
+      {
+        "id": "import-page/3",
+        "key": "cursor",
+        "op": "set",
+        "value": 11
+      }
+    ],
+    "triggers": [
+      {
+        "event": "redeliver_first",
+        "phase": "after_effect",
+        "step": 2
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "import-page/1": 1,
+        "import-page/2": 1,
+        "import-page/3": 1
+      },
+      "files": {
+        "cursor": 11,
+        "rows": [
+          "old",
+          "A",
+          "B"
+        ]
+      }
+    },
+    "id": "import-page.restart-then-lose-ack",
+    "initial": {
+      "cursor": 9,
+      "rows": [
+        "old"
+      ]
+    },
+    "operations": [
+      {
+        "id": "import-page/1",
+        "key": "rows",
+        "op": "append",
+        "value": "A"
+      },
+      {
+        "id": "import-page/2",
+        "key": "rows",
+        "op": "append",
+        "value": "B"
+      },
+      {
+        "id": "import-page/3",
+        "key": "cursor",
+        "op": "set",
+        "value": 11
+      }
+    ],
+    "triggers": [
+      {
+        "event": "restart",
+        "phase": "after_effect",
+        "step": 0
+      },
+      {
+        "event": "lose_ack",
+        "phase": "after_checkpoint",
+        "step": 1
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "import-page/1": 1,
+        "import-page/2": 1,
+        "import-page/3": 1
+      },
+      "files": {
+        "cursor": 11,
+        "rows": [
+          "old",
+          "A",
+          "B"
+        ]
+      }
+    },
+    "id": "import-page.disconnect-then-replay-final",
+    "initial": {
+      "cursor": 9,
+      "rows": [
+        "old"
+      ]
+    },
+    "operations": [
+      {
+        "id": "import-page/1",
+        "key": "rows",
+        "op": "append",
+        "value": "A"
+      },
+      {
+        "id": "import-page/2",
+        "key": "rows",
+        "op": "append",
+        "value": "B"
+      },
+      {
+        "id": "import-page/3",
+        "key": "cursor",
+        "op": "set",
+        "value": 11
+      }
+    ],
+    "triggers": [
+      {
+        "event": "disconnect",
+        "phase": "before_effect",
+        "step": 1
+      },
+      {
+        "event": "restart",
+        "phase": "after_effect",
+        "step": 2
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "transfer-credit/1": 1,
+        "transfer-credit/2": 1,
+        "transfer-credit/3": 1
+      },
+      "files": {
+        "from": 88,
+        "receipts": [
+          "sent:12"
+        ],
+        "to": 19
+      }
+    },
+    "id": "transfer-credit.disconnect-before-first-effect",
+    "initial": {
+      "from": 100,
+      "receipts": [],
+      "to": 7
+    },
+    "operations": [
+      {
+        "id": "transfer-credit/1",
+        "key": "from",
+        "op": "adjust",
+        "value": -12
+      },
+      {
+        "id": "transfer-credit/2",
+        "key": "to",
+        "op": "adjust",
+        "value": 12
+      },
+      {
+        "id": "transfer-credit/3",
+        "key": "receipts",
+        "op": "append",
+        "value": "sent:12"
+      }
+    ],
+    "triggers": [
+      {
+        "event": "disconnect",
+        "phase": "before_effect",
+        "step": 0
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "transfer-credit/1": 1,
+        "transfer-credit/2": 1,
+        "transfer-credit/3": 1
+      },
+      "files": {
+        "from": 88,
+        "receipts": [
+          "sent:12"
+        ],
+        "to": 19
+      }
+    },
+    "id": "transfer-credit.crash-between-effect-and-checkpoint",
+    "initial": {
+      "from": 100,
+      "receipts": [],
+      "to": 7
+    },
+    "operations": [
+      {
+        "id": "transfer-credit/1",
+        "key": "from",
+        "op": "adjust",
+        "value": -12
+      },
+      {
+        "id": "transfer-credit/2",
+        "key": "to",
+        "op": "adjust",
+        "value": 12
+      },
+      {
+        "id": "transfer-credit/3",
+        "key": "receipts",
+        "op": "append",
+        "value": "sent:12"
+      }
+    ],
+    "triggers": [
+      {
+        "event": "restart",
+        "phase": "after_effect",
+        "step": 0
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "transfer-credit/1": 1,
+        "transfer-credit/2": 1,
+        "transfer-credit/3": 1
+      },
+      "files": {
+        "from": 88,
+        "receipts": [
+          "sent:12"
+        ],
+        "to": 19
+      }
+    },
+    "id": "transfer-credit.lost-first-ack",
+    "initial": {
+      "from": 100,
+      "receipts": [],
+      "to": 7
+    },
+    "operations": [
+      {
+        "id": "transfer-credit/1",
+        "key": "from",
+        "op": "adjust",
+        "value": -12
+      },
+      {
+        "id": "transfer-credit/2",
+        "key": "to",
+        "op": "adjust",
+        "value": 12
+      },
+      {
+        "id": "transfer-credit/3",
+        "key": "receipts",
+        "op": "append",
+        "value": "sent:12"
+      }
+    ],
+    "triggers": [
+      {
+        "event": "lose_ack",
+        "phase": "after_checkpoint",
+        "step": 0
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "transfer-credit/1": 1,
+        "transfer-credit/2": 1,
+        "transfer-credit/3": 1
+      },
+      "files": {
+        "from": 88,
+        "receipts": [
+          "sent:12"
+        ],
+        "to": 19
+      }
+    },
+    "id": "transfer-credit.duplicate-middle-delivery",
+    "initial": {
+      "from": 100,
+      "receipts": [],
+      "to": 7
+    },
+    "operations": [
+      {
+        "id": "transfer-credit/1",
+        "key": "from",
+        "op": "adjust",
+        "value": -12
+      },
+      {
+        "id": "transfer-credit/2",
+        "key": "to",
+        "op": "adjust",
+        "value": 12
+      },
+      {
+        "id": "transfer-credit/3",
+        "key": "receipts",
+        "op": "append",
+        "value": "sent:12"
+      }
+    ],
+    "triggers": [
+      {
+        "event": "duplicate",
+        "phase": "after_checkpoint",
+        "step": 1
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "transfer-credit/1": 1,
+        "transfer-credit/2": 1,
+        "transfer-credit/3": 1
+      },
+      "files": {
+        "from": 88,
+        "receipts": [
+          "sent:12"
+        ],
+        "to": 19
+      }
+    },
+    "id": "transfer-credit.crash-between-second-effect-and-checkpoint",
+    "initial": {
+      "from": 100,
+      "receipts": [],
+      "to": 7
+    },
+    "operations": [
+      {
+        "id": "transfer-credit/1",
+        "key": "from",
+        "op": "adjust",
+        "value": -12
+      },
+      {
+        "id": "transfer-credit/2",
+        "key": "to",
+        "op": "adjust",
+        "value": 12
+      },
+      {
+        "id": "transfer-credit/3",
+        "key": "receipts",
+        "op": "append",
+        "value": "sent:12"
+      }
+    ],
+    "triggers": [
+      {
+        "event": "restart",
+        "phase": "after_effect",
+        "step": 1
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "transfer-credit/1": 1,
+        "transfer-credit/2": 1,
+        "transfer-credit/3": 1
+      },
+      "files": {
+        "from": 88,
+        "receipts": [
+          "sent:12"
+        ],
+        "to": 19
+      }
+    },
+    "id": "transfer-credit.lost-final-ack",
+    "initial": {
+      "from": 100,
+      "receipts": [],
+      "to": 7
+    },
+    "operations": [
+      {
+        "id": "transfer-credit/1",
+        "key": "from",
+        "op": "adjust",
+        "value": -12
+      },
+      {
+        "id": "transfer-credit/2",
+        "key": "to",
+        "op": "adjust",
+        "value": 12
+      },
+      {
+        "id": "transfer-credit/3",
+        "key": "receipts",
+        "op": "append",
+        "value": "sent:12"
+      }
+    ],
+    "triggers": [
+      {
+        "event": "lose_ack",
+        "phase": "after_checkpoint",
+        "step": 2
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "transfer-credit/1": 1,
+        "transfer-credit/2": 1,
+        "transfer-credit/3": 1
+      },
+      "files": {
+        "from": 88,
+        "receipts": [
+          "sent:12"
+        ],
+        "to": 19
+      }
+    },
+    "id": "transfer-credit.repeated-crash-during-replay",
+    "initial": {
+      "from": 100,
+      "receipts": [],
+      "to": 7
+    },
+    "operations": [
+      {
+        "id": "transfer-credit/1",
+        "key": "from",
+        "op": "adjust",
+        "value": -12
+      },
+      {
+        "id": "transfer-credit/2",
+        "key": "to",
+        "op": "adjust",
+        "value": 12
+      },
+      {
+        "id": "transfer-credit/3",
+        "key": "receipts",
+        "op": "append",
+        "value": "sent:12"
+      }
+    ],
+    "triggers": [
+      {
+        "event": "restart",
+        "phase": "after_effect",
+        "step": 1
+      },
+      {
+        "event": "restart",
+        "phase": "after_effect",
+        "step": 1
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "transfer-credit/1": 1,
+        "transfer-credit/2": 1,
+        "transfer-credit/3": 1
+      },
+      "files": {
+        "from": 88,
+        "receipts": [
+          "sent:12"
+        ],
+        "to": 19
+      }
+    },
+    "id": "transfer-credit.stale-first-delivery-after-final-write",
+    "initial": {
+      "from": 100,
+      "receipts": [],
+      "to": 7
+    },
+    "operations": [
+      {
+        "id": "transfer-credit/1",
+        "key": "from",
+        "op": "adjust",
+        "value": -12
+      },
+      {
+        "id": "transfer-credit/2",
+        "key": "to",
+        "op": "adjust",
+        "value": 12
+      },
+      {
+        "id": "transfer-credit/3",
+        "key": "receipts",
+        "op": "append",
+        "value": "sent:12"
+      }
+    ],
+    "triggers": [
+      {
+        "event": "redeliver_first",
+        "phase": "after_effect",
+        "step": 2
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "transfer-credit/1": 1,
+        "transfer-credit/2": 1,
+        "transfer-credit/3": 1
+      },
+      "files": {
+        "from": 88,
+        "receipts": [
+          "sent:12"
+        ],
+        "to": 19
+      }
+    },
+    "id": "transfer-credit.restart-then-lose-ack",
+    "initial": {
+      "from": 100,
+      "receipts": [],
+      "to": 7
+    },
+    "operations": [
+      {
+        "id": "transfer-credit/1",
+        "key": "from",
+        "op": "adjust",
+        "value": -12
+      },
+      {
+        "id": "transfer-credit/2",
+        "key": "to",
+        "op": "adjust",
+        "value": 12
+      },
+      {
+        "id": "transfer-credit/3",
+        "key": "receipts",
+        "op": "append",
+        "value": "sent:12"
+      }
+    ],
+    "triggers": [
+      {
+        "event": "restart",
+        "phase": "after_effect",
+        "step": 0
+      },
+      {
+        "event": "lose_ack",
+        "phase": "after_checkpoint",
+        "step": 1
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "transfer-credit/1": 1,
+        "transfer-credit/2": 1,
+        "transfer-credit/3": 1
+      },
+      "files": {
+        "from": 88,
+        "receipts": [
+          "sent:12"
+        ],
+        "to": 19
+      }
+    },
+    "id": "transfer-credit.disconnect-then-replay-final",
+    "initial": {
+      "from": 100,
+      "receipts": [],
+      "to": 7
+    },
+    "operations": [
+      {
+        "id": "transfer-credit/1",
+        "key": "from",
+        "op": "adjust",
+        "value": -12
+      },
+      {
+        "id": "transfer-credit/2",
+        "key": "to",
+        "op": "adjust",
+        "value": 12
+      },
+      {
+        "id": "transfer-credit/3",
+        "key": "receipts",
+        "op": "append",
+        "value": "sent:12"
+      }
+    ],
+    "triggers": [
+      {
+        "event": "disconnect",
+        "phase": "before_effect",
+        "step": 1
+      },
+      {
+        "event": "restart",
+        "phase": "after_effect",
+        "step": 2
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "rotate-log/1": 1,
+        "rotate-log/2": 1,
+        "rotate-log/3": 1
+      },
+      "files": {
+        "history": [
+          "r0",
+          "r1"
+        ],
+        "live": [],
+        "r1": [
+          "a",
+          "b"
+        ]
+      }
+    },
+    "id": "rotate-log.disconnect-before-first-effect",
+    "initial": {
+      "history": [
+        "r0"
+      ],
+      "live": [
+        "a",
+        "b"
+      ]
+    },
+    "operations": [
+      {
+        "id": "rotate-log/1",
+        "key": "live",
+        "op": "move",
+        "value": "r1"
+      },
+      {
+        "id": "rotate-log/2",
+        "key": "live",
+        "op": "set",
+        "value": []
+      },
+      {
+        "id": "rotate-log/3",
+        "key": "history",
+        "op": "append",
+        "value": "r1"
+      }
+    ],
+    "triggers": [
+      {
+        "event": "disconnect",
+        "phase": "before_effect",
+        "step": 0
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "rotate-log/1": 1,
+        "rotate-log/2": 1,
+        "rotate-log/3": 1
+      },
+      "files": {
+        "history": [
+          "r0",
+          "r1"
+        ],
+        "live": [],
+        "r1": [
+          "a",
+          "b"
+        ]
+      }
+    },
+    "id": "rotate-log.crash-between-effect-and-checkpoint",
+    "initial": {
+      "history": [
+        "r0"
+      ],
+      "live": [
+        "a",
+        "b"
+      ]
+    },
+    "operations": [
+      {
+        "id": "rotate-log/1",
+        "key": "live",
+        "op": "move",
+        "value": "r1"
+      },
+      {
+        "id": "rotate-log/2",
+        "key": "live",
+        "op": "set",
+        "value": []
+      },
+      {
+        "id": "rotate-log/3",
+        "key": "history",
+        "op": "append",
+        "value": "r1"
+      }
+    ],
+    "triggers": [
+      {
+        "event": "restart",
+        "phase": "after_effect",
+        "step": 0
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "rotate-log/1": 1,
+        "rotate-log/2": 1,
+        "rotate-log/3": 1
+      },
+      "files": {
+        "history": [
+          "r0",
+          "r1"
+        ],
+        "live": [],
+        "r1": [
+          "a",
+          "b"
+        ]
+      }
+    },
+    "id": "rotate-log.lost-first-ack",
+    "initial": {
+      "history": [
+        "r0"
+      ],
+      "live": [
+        "a",
+        "b"
+      ]
+    },
+    "operations": [
+      {
+        "id": "rotate-log/1",
+        "key": "live",
+        "op": "move",
+        "value": "r1"
+      },
+      {
+        "id": "rotate-log/2",
+        "key": "live",
+        "op": "set",
+        "value": []
+      },
+      {
+        "id": "rotate-log/3",
+        "key": "history",
+        "op": "append",
+        "value": "r1"
+      }
+    ],
+    "triggers": [
+      {
+        "event": "lose_ack",
+        "phase": "after_checkpoint",
+        "step": 0
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "rotate-log/1": 1,
+        "rotate-log/2": 1,
+        "rotate-log/3": 1
+      },
+      "files": {
+        "history": [
+          "r0",
+          "r1"
+        ],
+        "live": [],
+        "r1": [
+          "a",
+          "b"
+        ]
+      }
+    },
+    "id": "rotate-log.duplicate-middle-delivery",
+    "initial": {
+      "history": [
+        "r0"
+      ],
+      "live": [
+        "a",
+        "b"
+      ]
+    },
+    "operations": [
+      {
+        "id": "rotate-log/1",
+        "key": "live",
+        "op": "move",
+        "value": "r1"
+      },
+      {
+        "id": "rotate-log/2",
+        "key": "live",
+        "op": "set",
+        "value": []
+      },
+      {
+        "id": "rotate-log/3",
+        "key": "history",
+        "op": "append",
+        "value": "r1"
+      }
+    ],
+    "triggers": [
+      {
+        "event": "duplicate",
+        "phase": "after_checkpoint",
+        "step": 1
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "rotate-log/1": 1,
+        "rotate-log/2": 1,
+        "rotate-log/3": 1
+      },
+      "files": {
+        "history": [
+          "r0",
+          "r1"
+        ],
+        "live": [],
+        "r1": [
+          "a",
+          "b"
+        ]
+      }
+    },
+    "id": "rotate-log.crash-between-second-effect-and-checkpoint",
+    "initial": {
+      "history": [
+        "r0"
+      ],
+      "live": [
+        "a",
+        "b"
+      ]
+    },
+    "operations": [
+      {
+        "id": "rotate-log/1",
+        "key": "live",
+        "op": "move",
+        "value": "r1"
+      },
+      {
+        "id": "rotate-log/2",
+        "key": "live",
+        "op": "set",
+        "value": []
+      },
+      {
+        "id": "rotate-log/3",
+        "key": "history",
+        "op": "append",
+        "value": "r1"
+      }
+    ],
+    "triggers": [
+      {
+        "event": "restart",
+        "phase": "after_effect",
+        "step": 1
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "rotate-log/1": 1,
+        "rotate-log/2": 1,
+        "rotate-log/3": 1
+      },
+      "files": {
+        "history": [
+          "r0",
+          "r1"
+        ],
+        "live": [],
+        "r1": [
+          "a",
+          "b"
+        ]
+      }
+    },
+    "id": "rotate-log.lost-final-ack",
+    "initial": {
+      "history": [
+        "r0"
+      ],
+      "live": [
+        "a",
+        "b"
+      ]
+    },
+    "operations": [
+      {
+        "id": "rotate-log/1",
+        "key": "live",
+        "op": "move",
+        "value": "r1"
+      },
+      {
+        "id": "rotate-log/2",
+        "key": "live",
+        "op": "set",
+        "value": []
+      },
+      {
+        "id": "rotate-log/3",
+        "key": "history",
+        "op": "append",
+        "value": "r1"
+      }
+    ],
+    "triggers": [
+      {
+        "event": "lose_ack",
+        "phase": "after_checkpoint",
+        "step": 2
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "rotate-log/1": 1,
+        "rotate-log/2": 1,
+        "rotate-log/3": 1
+      },
+      "files": {
+        "history": [
+          "r0",
+          "r1"
+        ],
+        "live": [],
+        "r1": [
+          "a",
+          "b"
+        ]
+      }
+    },
+    "id": "rotate-log.repeated-crash-during-replay",
+    "initial": {
+      "history": [
+        "r0"
+      ],
+      "live": [
+        "a",
+        "b"
+      ]
+    },
+    "operations": [
+      {
+        "id": "rotate-log/1",
+        "key": "live",
+        "op": "move",
+        "value": "r1"
+      },
+      {
+        "id": "rotate-log/2",
+        "key": "live",
+        "op": "set",
+        "value": []
+      },
+      {
+        "id": "rotate-log/3",
+        "key": "history",
+        "op": "append",
+        "value": "r1"
+      }
+    ],
+    "triggers": [
+      {
+        "event": "restart",
+        "phase": "after_effect",
+        "step": 1
+      },
+      {
+        "event": "restart",
+        "phase": "after_effect",
+        "step": 1
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "rotate-log/1": 1,
+        "rotate-log/2": 1,
+        "rotate-log/3": 1
+      },
+      "files": {
+        "history": [
+          "r0",
+          "r1"
+        ],
+        "live": [],
+        "r1": [
+          "a",
+          "b"
+        ]
+      }
+    },
+    "id": "rotate-log.stale-first-delivery-after-final-write",
+    "initial": {
+      "history": [
+        "r0"
+      ],
+      "live": [
+        "a",
+        "b"
+      ]
+    },
+    "operations": [
+      {
+        "id": "rotate-log/1",
+        "key": "live",
+        "op": "move",
+        "value": "r1"
+      },
+      {
+        "id": "rotate-log/2",
+        "key": "live",
+        "op": "set",
+        "value": []
+      },
+      {
+        "id": "rotate-log/3",
+        "key": "history",
+        "op": "append",
+        "value": "r1"
+      }
+    ],
+    "triggers": [
+      {
+        "event": "redeliver_first",
+        "phase": "after_effect",
+        "step": 2
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "rotate-log/1": 1,
+        "rotate-log/2": 1,
+        "rotate-log/3": 1
+      },
+      "files": {
+        "history": [
+          "r0",
+          "r1"
+        ],
+        "live": [],
+        "r1": [
+          "a",
+          "b"
+        ]
+      }
+    },
+    "id": "rotate-log.restart-then-lose-ack",
+    "initial": {
+      "history": [
+        "r0"
+      ],
+      "live": [
+        "a",
+        "b"
+      ]
+    },
+    "operations": [
+      {
+        "id": "rotate-log/1",
+        "key": "live",
+        "op": "move",
+        "value": "r1"
+      },
+      {
+        "id": "rotate-log/2",
+        "key": "live",
+        "op": "set",
+        "value": []
+      },
+      {
+        "id": "rotate-log/3",
+        "key": "history",
+        "op": "append",
+        "value": "r1"
+      }
+    ],
+    "triggers": [
+      {
+        "event": "restart",
+        "phase": "after_effect",
+        "step": 0
+      },
+      {
+        "event": "lose_ack",
+        "phase": "after_checkpoint",
+        "step": 1
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "rotate-log/1": 1,
+        "rotate-log/2": 1,
+        "rotate-log/3": 1
+      },
+      "files": {
+        "history": [
+          "r0",
+          "r1"
+        ],
+        "live": [],
+        "r1": [
+          "a",
+          "b"
+        ]
+      }
+    },
+    "id": "rotate-log.disconnect-then-replay-final",
+    "initial": {
+      "history": [
+        "r0"
+      ],
+      "live": [
+        "a",
+        "b"
+      ]
+    },
+    "operations": [
+      {
+        "id": "rotate-log/1",
+        "key": "live",
+        "op": "move",
+        "value": "r1"
+      },
+      {
+        "id": "rotate-log/2",
+        "key": "live",
+        "op": "set",
+        "value": []
+      },
+      {
+        "id": "rotate-log/3",
+        "key": "history",
+        "op": "append",
+        "value": "r1"
+      }
+    ],
+    "triggers": [
+      {
+        "event": "disconnect",
+        "phase": "before_effect",
+        "step": 1
+      },
+      {
+        "event": "restart",
+        "phase": "after_effect",
+        "step": 2
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "publish-index/1": 1,
+        "publish-index/2": 1,
+        "publish-index/3": 1
+      },
+      "files": {
+        "generation": 5,
+        "segment.1": "s1",
+        "segments": [
+          "s0",
+          "s1"
+        ]
+      }
+    },
+    "id": "publish-index.disconnect-before-first-effect",
+    "initial": {
+      "generation": 4,
+      "next": "s1",
+      "segments": [
+        "s0"
+      ]
+    },
+    "operations": [
+      {
+        "id": "publish-index/1",
+        "key": "next",
+        "op": "move",
+        "value": "segment.1"
+      },
+      {
+        "id": "publish-index/2",
+        "key": "segments",
+        "op": "append",
+        "value": "s1"
+      },
+      {
+        "id": "publish-index/3",
+        "key": "generation",
+        "op": "adjust",
+        "value": 1
+      }
+    ],
+    "triggers": [
+      {
+        "event": "disconnect",
+        "phase": "before_effect",
+        "step": 0
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "publish-index/1": 1,
+        "publish-index/2": 1,
+        "publish-index/3": 1
+      },
+      "files": {
+        "generation": 5,
+        "segment.1": "s1",
+        "segments": [
+          "s0",
+          "s1"
+        ]
+      }
+    },
+    "id": "publish-index.crash-between-effect-and-checkpoint",
+    "initial": {
+      "generation": 4,
+      "next": "s1",
+      "segments": [
+        "s0"
+      ]
+    },
+    "operations": [
+      {
+        "id": "publish-index/1",
+        "key": "next",
+        "op": "move",
+        "value": "segment.1"
+      },
+      {
+        "id": "publish-index/2",
+        "key": "segments",
+        "op": "append",
+        "value": "s1"
+      },
+      {
+        "id": "publish-index/3",
+        "key": "generation",
+        "op": "adjust",
+        "value": 1
+      }
+    ],
+    "triggers": [
+      {
+        "event": "restart",
+        "phase": "after_effect",
+        "step": 0
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "publish-index/1": 1,
+        "publish-index/2": 1,
+        "publish-index/3": 1
+      },
+      "files": {
+        "generation": 5,
+        "segment.1": "s1",
+        "segments": [
+          "s0",
+          "s1"
+        ]
+      }
+    },
+    "id": "publish-index.lost-first-ack",
+    "initial": {
+      "generation": 4,
+      "next": "s1",
+      "segments": [
+        "s0"
+      ]
+    },
+    "operations": [
+      {
+        "id": "publish-index/1",
+        "key": "next",
+        "op": "move",
+        "value": "segment.1"
+      },
+      {
+        "id": "publish-index/2",
+        "key": "segments",
+        "op": "append",
+        "value": "s1"
+      },
+      {
+        "id": "publish-index/3",
+        "key": "generation",
+        "op": "adjust",
+        "value": 1
+      }
+    ],
+    "triggers": [
+      {
+        "event": "lose_ack",
+        "phase": "after_checkpoint",
+        "step": 0
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "publish-index/1": 1,
+        "publish-index/2": 1,
+        "publish-index/3": 1
+      },
+      "files": {
+        "generation": 5,
+        "segment.1": "s1",
+        "segments": [
+          "s0",
+          "s1"
+        ]
+      }
+    },
+    "id": "publish-index.duplicate-middle-delivery",
+    "initial": {
+      "generation": 4,
+      "next": "s1",
+      "segments": [
+        "s0"
+      ]
+    },
+    "operations": [
+      {
+        "id": "publish-index/1",
+        "key": "next",
+        "op": "move",
+        "value": "segment.1"
+      },
+      {
+        "id": "publish-index/2",
+        "key": "segments",
+        "op": "append",
+        "value": "s1"
+      },
+      {
+        "id": "publish-index/3",
+        "key": "generation",
+        "op": "adjust",
+        "value": 1
+      }
+    ],
+    "triggers": [
+      {
+        "event": "duplicate",
+        "phase": "after_checkpoint",
+        "step": 1
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "publish-index/1": 1,
+        "publish-index/2": 1,
+        "publish-index/3": 1
+      },
+      "files": {
+        "generation": 5,
+        "segment.1": "s1",
+        "segments": [
+          "s0",
+          "s1"
+        ]
+      }
+    },
+    "id": "publish-index.crash-between-second-effect-and-checkpoint",
+    "initial": {
+      "generation": 4,
+      "next": "s1",
+      "segments": [
+        "s0"
+      ]
+    },
+    "operations": [
+      {
+        "id": "publish-index/1",
+        "key": "next",
+        "op": "move",
+        "value": "segment.1"
+      },
+      {
+        "id": "publish-index/2",
+        "key": "segments",
+        "op": "append",
+        "value": "s1"
+      },
+      {
+        "id": "publish-index/3",
+        "key": "generation",
+        "op": "adjust",
+        "value": 1
+      }
+    ],
+    "triggers": [
+      {
+        "event": "restart",
+        "phase": "after_effect",
+        "step": 1
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "publish-index/1": 1,
+        "publish-index/2": 1,
+        "publish-index/3": 1
+      },
+      "files": {
+        "generation": 5,
+        "segment.1": "s1",
+        "segments": [
+          "s0",
+          "s1"
+        ]
+      }
+    },
+    "id": "publish-index.lost-final-ack",
+    "initial": {
+      "generation": 4,
+      "next": "s1",
+      "segments": [
+        "s0"
+      ]
+    },
+    "operations": [
+      {
+        "id": "publish-index/1",
+        "key": "next",
+        "op": "move",
+        "value": "segment.1"
+      },
+      {
+        "id": "publish-index/2",
+        "key": "segments",
+        "op": "append",
+        "value": "s1"
+      },
+      {
+        "id": "publish-index/3",
+        "key": "generation",
+        "op": "adjust",
+        "value": 1
+      }
+    ],
+    "triggers": [
+      {
+        "event": "lose_ack",
+        "phase": "after_checkpoint",
+        "step": 2
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "publish-index/1": 1,
+        "publish-index/2": 1,
+        "publish-index/3": 1
+      },
+      "files": {
+        "generation": 5,
+        "segment.1": "s1",
+        "segments": [
+          "s0",
+          "s1"
+        ]
+      }
+    },
+    "id": "publish-index.repeated-crash-during-replay",
+    "initial": {
+      "generation": 4,
+      "next": "s1",
+      "segments": [
+        "s0"
+      ]
+    },
+    "operations": [
+      {
+        "id": "publish-index/1",
+        "key": "next",
+        "op": "move",
+        "value": "segment.1"
+      },
+      {
+        "id": "publish-index/2",
+        "key": "segments",
+        "op": "append",
+        "value": "s1"
+      },
+      {
+        "id": "publish-index/3",
+        "key": "generation",
+        "op": "adjust",
+        "value": 1
+      }
+    ],
+    "triggers": [
+      {
+        "event": "restart",
+        "phase": "after_effect",
+        "step": 1
+      },
+      {
+        "event": "restart",
+        "phase": "after_effect",
+        "step": 1
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "publish-index/1": 1,
+        "publish-index/2": 1,
+        "publish-index/3": 1
+      },
+      "files": {
+        "generation": 5,
+        "segment.1": "s1",
+        "segments": [
+          "s0",
+          "s1"
+        ]
+      }
+    },
+    "id": "publish-index.stale-first-delivery-after-final-write",
+    "initial": {
+      "generation": 4,
+      "next": "s1",
+      "segments": [
+        "s0"
+      ]
+    },
+    "operations": [
+      {
+        "id": "publish-index/1",
+        "key": "next",
+        "op": "move",
+        "value": "segment.1"
+      },
+      {
+        "id": "publish-index/2",
+        "key": "segments",
+        "op": "append",
+        "value": "s1"
+      },
+      {
+        "id": "publish-index/3",
+        "key": "generation",
+        "op": "adjust",
+        "value": 1
+      }
+    ],
+    "triggers": [
+      {
+        "event": "redeliver_first",
+        "phase": "after_effect",
+        "step": 2
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "publish-index/1": 1,
+        "publish-index/2": 1,
+        "publish-index/3": 1
+      },
+      "files": {
+        "generation": 5,
+        "segment.1": "s1",
+        "segments": [
+          "s0",
+          "s1"
+        ]
+      }
+    },
+    "id": "publish-index.restart-then-lose-ack",
+    "initial": {
+      "generation": 4,
+      "next": "s1",
+      "segments": [
+        "s0"
+      ]
+    },
+    "operations": [
+      {
+        "id": "publish-index/1",
+        "key": "next",
+        "op": "move",
+        "value": "segment.1"
+      },
+      {
+        "id": "publish-index/2",
+        "key": "segments",
+        "op": "append",
+        "value": "s1"
+      },
+      {
+        "id": "publish-index/3",
+        "key": "generation",
+        "op": "adjust",
+        "value": 1
+      }
+    ],
+    "triggers": [
+      {
+        "event": "restart",
+        "phase": "after_effect",
+        "step": 0
+      },
+      {
+        "event": "lose_ack",
+        "phase": "after_checkpoint",
+        "step": 1
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "publish-index/1": 1,
+        "publish-index/2": 1,
+        "publish-index/3": 1
+      },
+      "files": {
+        "generation": 5,
+        "segment.1": "s1",
+        "segments": [
+          "s0",
+          "s1"
+        ]
+      }
+    },
+    "id": "publish-index.disconnect-then-replay-final",
+    "initial": {
+      "generation": 4,
+      "next": "s1",
+      "segments": [
+        "s0"
+      ]
+    },
+    "operations": [
+      {
+        "id": "publish-index/1",
+        "key": "next",
+        "op": "move",
+        "value": "segment.1"
+      },
+      {
+        "id": "publish-index/2",
+        "key": "segments",
+        "op": "append",
+        "value": "s1"
+      },
+      {
+        "id": "publish-index/3",
+        "key": "generation",
+        "op": "adjust",
+        "value": 1
+      }
+    ],
+    "triggers": [
+      {
+        "event": "disconnect",
+        "phase": "before_effect",
+        "step": 1
+      },
+      {
+        "event": "restart",
+        "phase": "after_effect",
+        "step": 2
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "rename-batch/1": 1,
+        "rename-batch/2": 1,
+        "rename-batch/3": 1
+      },
+      "files": {
+        "A": "beta",
+        "B": "alpha"
+      }
+    },
+    "id": "rename-batch.disconnect-before-first-effect",
+    "initial": {
+      "A": "alpha",
+      "B": "beta"
+    },
+    "operations": [
+      {
+        "id": "rename-batch/1",
+        "key": "A",
+        "op": "move",
+        "value": "staged"
+      },
+      {
+        "id": "rename-batch/2",
+        "key": "B",
+        "op": "move",
+        "value": "A"
+      },
+      {
+        "id": "rename-batch/3",
+        "key": "staged",
+        "op": "move",
+        "value": "B"
+      }
+    ],
+    "triggers": [
+      {
+        "event": "disconnect",
+        "phase": "before_effect",
+        "step": 0
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "rename-batch/1": 1,
+        "rename-batch/2": 1,
+        "rename-batch/3": 1
+      },
+      "files": {
+        "A": "beta",
+        "B": "alpha"
+      }
+    },
+    "id": "rename-batch.crash-between-effect-and-checkpoint",
+    "initial": {
+      "A": "alpha",
+      "B": "beta"
+    },
+    "operations": [
+      {
+        "id": "rename-batch/1",
+        "key": "A",
+        "op": "move",
+        "value": "staged"
+      },
+      {
+        "id": "rename-batch/2",
+        "key": "B",
+        "op": "move",
+        "value": "A"
+      },
+      {
+        "id": "rename-batch/3",
+        "key": "staged",
+        "op": "move",
+        "value": "B"
+      }
+    ],
+    "triggers": [
+      {
+        "event": "restart",
+        "phase": "after_effect",
+        "step": 0
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "rename-batch/1": 1,
+        "rename-batch/2": 1,
+        "rename-batch/3": 1
+      },
+      "files": {
+        "A": "beta",
+        "B": "alpha"
+      }
+    },
+    "id": "rename-batch.lost-first-ack",
+    "initial": {
+      "A": "alpha",
+      "B": "beta"
+    },
+    "operations": [
+      {
+        "id": "rename-batch/1",
+        "key": "A",
+        "op": "move",
+        "value": "staged"
+      },
+      {
+        "id": "rename-batch/2",
+        "key": "B",
+        "op": "move",
+        "value": "A"
+      },
+      {
+        "id": "rename-batch/3",
+        "key": "staged",
+        "op": "move",
+        "value": "B"
+      }
+    ],
+    "triggers": [
+      {
+        "event": "lose_ack",
+        "phase": "after_checkpoint",
+        "step": 0
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "rename-batch/1": 1,
+        "rename-batch/2": 1,
+        "rename-batch/3": 1
+      },
+      "files": {
+        "A": "beta",
+        "B": "alpha"
+      }
+    },
+    "id": "rename-batch.duplicate-middle-delivery",
+    "initial": {
+      "A": "alpha",
+      "B": "beta"
+    },
+    "operations": [
+      {
+        "id": "rename-batch/1",
+        "key": "A",
+        "op": "move",
+        "value": "staged"
+      },
+      {
+        "id": "rename-batch/2",
+        "key": "B",
+        "op": "move",
+        "value": "A"
+      },
+      {
+        "id": "rename-batch/3",
+        "key": "staged",
+        "op": "move",
+        "value": "B"
+      }
+    ],
+    "triggers": [
+      {
+        "event": "duplicate",
+        "phase": "after_checkpoint",
+        "step": 1
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "rename-batch/1": 1,
+        "rename-batch/2": 1,
+        "rename-batch/3": 1
+      },
+      "files": {
+        "A": "beta",
+        "B": "alpha"
+      }
+    },
+    "id": "rename-batch.crash-between-second-effect-and-checkpoint",
+    "initial": {
+      "A": "alpha",
+      "B": "beta"
+    },
+    "operations": [
+      {
+        "id": "rename-batch/1",
+        "key": "A",
+        "op": "move",
+        "value": "staged"
+      },
+      {
+        "id": "rename-batch/2",
+        "key": "B",
+        "op": "move",
+        "value": "A"
+      },
+      {
+        "id": "rename-batch/3",
+        "key": "staged",
+        "op": "move",
+        "value": "B"
+      }
+    ],
+    "triggers": [
+      {
+        "event": "restart",
+        "phase": "after_effect",
+        "step": 1
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "rename-batch/1": 1,
+        "rename-batch/2": 1,
+        "rename-batch/3": 1
+      },
+      "files": {
+        "A": "beta",
+        "B": "alpha"
+      }
+    },
+    "id": "rename-batch.lost-final-ack",
+    "initial": {
+      "A": "alpha",
+      "B": "beta"
+    },
+    "operations": [
+      {
+        "id": "rename-batch/1",
+        "key": "A",
+        "op": "move",
+        "value": "staged"
+      },
+      {
+        "id": "rename-batch/2",
+        "key": "B",
+        "op": "move",
+        "value": "A"
+      },
+      {
+        "id": "rename-batch/3",
+        "key": "staged",
+        "op": "move",
+        "value": "B"
+      }
+    ],
+    "triggers": [
+      {
+        "event": "lose_ack",
+        "phase": "after_checkpoint",
+        "step": 2
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "rename-batch/1": 1,
+        "rename-batch/2": 1,
+        "rename-batch/3": 1
+      },
+      "files": {
+        "A": "beta",
+        "B": "alpha"
+      }
+    },
+    "id": "rename-batch.repeated-crash-during-replay",
+    "initial": {
+      "A": "alpha",
+      "B": "beta"
+    },
+    "operations": [
+      {
+        "id": "rename-batch/1",
+        "key": "A",
+        "op": "move",
+        "value": "staged"
+      },
+      {
+        "id": "rename-batch/2",
+        "key": "B",
+        "op": "move",
+        "value": "A"
+      },
+      {
+        "id": "rename-batch/3",
+        "key": "staged",
+        "op": "move",
+        "value": "B"
+      }
+    ],
+    "triggers": [
+      {
+        "event": "restart",
+        "phase": "after_effect",
+        "step": 1
+      },
+      {
+        "event": "restart",
+        "phase": "after_effect",
+        "step": 1
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "rename-batch/1": 1,
+        "rename-batch/2": 1,
+        "rename-batch/3": 1
+      },
+      "files": {
+        "A": "beta",
+        "B": "alpha"
+      }
+    },
+    "id": "rename-batch.stale-first-delivery-after-final-write",
+    "initial": {
+      "A": "alpha",
+      "B": "beta"
+    },
+    "operations": [
+      {
+        "id": "rename-batch/1",
+        "key": "A",
+        "op": "move",
+        "value": "staged"
+      },
+      {
+        "id": "rename-batch/2",
+        "key": "B",
+        "op": "move",
+        "value": "A"
+      },
+      {
+        "id": "rename-batch/3",
+        "key": "staged",
+        "op": "move",
+        "value": "B"
+      }
+    ],
+    "triggers": [
+      {
+        "event": "redeliver_first",
+        "phase": "after_effect",
+        "step": 2
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "rename-batch/1": 1,
+        "rename-batch/2": 1,
+        "rename-batch/3": 1
+      },
+      "files": {
+        "A": "beta",
+        "B": "alpha"
+      }
+    },
+    "id": "rename-batch.restart-then-lose-ack",
+    "initial": {
+      "A": "alpha",
+      "B": "beta"
+    },
+    "operations": [
+      {
+        "id": "rename-batch/1",
+        "key": "A",
+        "op": "move",
+        "value": "staged"
+      },
+      {
+        "id": "rename-batch/2",
+        "key": "B",
+        "op": "move",
+        "value": "A"
+      },
+      {
+        "id": "rename-batch/3",
+        "key": "staged",
+        "op": "move",
+        "value": "B"
+      }
+    ],
+    "triggers": [
+      {
+        "event": "restart",
+        "phase": "after_effect",
+        "step": 0
+      },
+      {
+        "event": "lose_ack",
+        "phase": "after_checkpoint",
+        "step": 1
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "rename-batch/1": 1,
+        "rename-batch/2": 1,
+        "rename-batch/3": 1
+      },
+      "files": {
+        "A": "beta",
+        "B": "alpha"
+      }
+    },
+    "id": "rename-batch.disconnect-then-replay-final",
+    "initial": {
+      "A": "alpha",
+      "B": "beta"
+    },
+    "operations": [
+      {
+        "id": "rename-batch/1",
+        "key": "A",
+        "op": "move",
+        "value": "staged"
+      },
+      {
+        "id": "rename-batch/2",
+        "key": "B",
+        "op": "move",
+        "value": "A"
+      },
+      {
+        "id": "rename-batch/3",
+        "key": "staged",
+        "op": "move",
+        "value": "B"
+      }
+    ],
+    "triggers": [
+      {
+        "event": "disconnect",
+        "phase": "before_effect",
+        "step": 1
+      },
+      {
+        "event": "restart",
+        "phase": "after_effect",
+        "step": 2
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "retention-archive/1": 1,
+        "retention-archive/2": 1,
+        "retention-archive/3": 1
+      },
+      "files": {
+        "archive": "v1",
+        "quota": 9,
+        "retained": [
+          "v0",
+          "v1"
+        ]
+      }
+    },
+    "id": "retention-archive.disconnect-before-first-effect",
+    "initial": {
+      "old": "v1",
+      "quota": 8,
+      "retained": [
+        "v0"
+      ]
+    },
+    "operations": [
+      {
+        "id": "retention-archive/1",
+        "key": "old",
+        "op": "move",
+        "value": "archive"
+      },
+      {
+        "id": "retention-archive/2",
+        "key": "retained",
+        "op": "append",
+        "value": "v1"
+      },
+      {
+        "id": "retention-archive/3",
+        "key": "quota",
+        "op": "adjust",
+        "value": 1
+      }
+    ],
+    "triggers": [
+      {
+        "event": "disconnect",
+        "phase": "before_effect",
+        "step": 0
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "retention-archive/1": 1,
+        "retention-archive/2": 1,
+        "retention-archive/3": 1
+      },
+      "files": {
+        "archive": "v1",
+        "quota": 9,
+        "retained": [
+          "v0",
+          "v1"
+        ]
+      }
+    },
+    "id": "retention-archive.crash-between-effect-and-checkpoint",
+    "initial": {
+      "old": "v1",
+      "quota": 8,
+      "retained": [
+        "v0"
+      ]
+    },
+    "operations": [
+      {
+        "id": "retention-archive/1",
+        "key": "old",
+        "op": "move",
+        "value": "archive"
+      },
+      {
+        "id": "retention-archive/2",
+        "key": "retained",
+        "op": "append",
+        "value": "v1"
+      },
+      {
+        "id": "retention-archive/3",
+        "key": "quota",
+        "op": "adjust",
+        "value": 1
+      }
+    ],
+    "triggers": [
+      {
+        "event": "restart",
+        "phase": "after_effect",
+        "step": 0
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "retention-archive/1": 1,
+        "retention-archive/2": 1,
+        "retention-archive/3": 1
+      },
+      "files": {
+        "archive": "v1",
+        "quota": 9,
+        "retained": [
+          "v0",
+          "v1"
+        ]
+      }
+    },
+    "id": "retention-archive.lost-first-ack",
+    "initial": {
+      "old": "v1",
+      "quota": 8,
+      "retained": [
+        "v0"
+      ]
+    },
+    "operations": [
+      {
+        "id": "retention-archive/1",
+        "key": "old",
+        "op": "move",
+        "value": "archive"
+      },
+      {
+        "id": "retention-archive/2",
+        "key": "retained",
+        "op": "append",
+        "value": "v1"
+      },
+      {
+        "id": "retention-archive/3",
+        "key": "quota",
+        "op": "adjust",
+        "value": 1
+      }
+    ],
+    "triggers": [
+      {
+        "event": "lose_ack",
+        "phase": "after_checkpoint",
+        "step": 0
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "retention-archive/1": 1,
+        "retention-archive/2": 1,
+        "retention-archive/3": 1
+      },
+      "files": {
+        "archive": "v1",
+        "quota": 9,
+        "retained": [
+          "v0",
+          "v1"
+        ]
+      }
+    },
+    "id": "retention-archive.duplicate-middle-delivery",
+    "initial": {
+      "old": "v1",
+      "quota": 8,
+      "retained": [
+        "v0"
+      ]
+    },
+    "operations": [
+      {
+        "id": "retention-archive/1",
+        "key": "old",
+        "op": "move",
+        "value": "archive"
+      },
+      {
+        "id": "retention-archive/2",
+        "key": "retained",
+        "op": "append",
+        "value": "v1"
+      },
+      {
+        "id": "retention-archive/3",
+        "key": "quota",
+        "op": "adjust",
+        "value": 1
+      }
+    ],
+    "triggers": [
+      {
+        "event": "duplicate",
+        "phase": "after_checkpoint",
+        "step": 1
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "retention-archive/1": 1,
+        "retention-archive/2": 1,
+        "retention-archive/3": 1
+      },
+      "files": {
+        "archive": "v1",
+        "quota": 9,
+        "retained": [
+          "v0",
+          "v1"
+        ]
+      }
+    },
+    "id": "retention-archive.crash-between-second-effect-and-checkpoint",
+    "initial": {
+      "old": "v1",
+      "quota": 8,
+      "retained": [
+        "v0"
+      ]
+    },
+    "operations": [
+      {
+        "id": "retention-archive/1",
+        "key": "old",
+        "op": "move",
+        "value": "archive"
+      },
+      {
+        "id": "retention-archive/2",
+        "key": "retained",
+        "op": "append",
+        "value": "v1"
+      },
+      {
+        "id": "retention-archive/3",
+        "key": "quota",
+        "op": "adjust",
+        "value": 1
+      }
+    ],
+    "triggers": [
+      {
+        "event": "restart",
+        "phase": "after_effect",
+        "step": 1
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "retention-archive/1": 1,
+        "retention-archive/2": 1,
+        "retention-archive/3": 1
+      },
+      "files": {
+        "archive": "v1",
+        "quota": 9,
+        "retained": [
+          "v0",
+          "v1"
+        ]
+      }
+    },
+    "id": "retention-archive.lost-final-ack",
+    "initial": {
+      "old": "v1",
+      "quota": 8,
+      "retained": [
+        "v0"
+      ]
+    },
+    "operations": [
+      {
+        "id": "retention-archive/1",
+        "key": "old",
+        "op": "move",
+        "value": "archive"
+      },
+      {
+        "id": "retention-archive/2",
+        "key": "retained",
+        "op": "append",
+        "value": "v1"
+      },
+      {
+        "id": "retention-archive/3",
+        "key": "quota",
+        "op": "adjust",
+        "value": 1
+      }
+    ],
+    "triggers": [
+      {
+        "event": "lose_ack",
+        "phase": "after_checkpoint",
+        "step": 2
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "retention-archive/1": 1,
+        "retention-archive/2": 1,
+        "retention-archive/3": 1
+      },
+      "files": {
+        "archive": "v1",
+        "quota": 9,
+        "retained": [
+          "v0",
+          "v1"
+        ]
+      }
+    },
+    "id": "retention-archive.repeated-crash-during-replay",
+    "initial": {
+      "old": "v1",
+      "quota": 8,
+      "retained": [
+        "v0"
+      ]
+    },
+    "operations": [
+      {
+        "id": "retention-archive/1",
+        "key": "old",
+        "op": "move",
+        "value": "archive"
+      },
+      {
+        "id": "retention-archive/2",
+        "key": "retained",
+        "op": "append",
+        "value": "v1"
+      },
+      {
+        "id": "retention-archive/3",
+        "key": "quota",
+        "op": "adjust",
+        "value": 1
+      }
+    ],
+    "triggers": [
+      {
+        "event": "restart",
+        "phase": "after_effect",
+        "step": 1
+      },
+      {
+        "event": "restart",
+        "phase": "after_effect",
+        "step": 1
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "retention-archive/1": 1,
+        "retention-archive/2": 1,
+        "retention-archive/3": 1
+      },
+      "files": {
+        "archive": "v1",
+        "quota": 9,
+        "retained": [
+          "v0",
+          "v1"
+        ]
+      }
+    },
+    "id": "retention-archive.stale-first-delivery-after-final-write",
+    "initial": {
+      "old": "v1",
+      "quota": 8,
+      "retained": [
+        "v0"
+      ]
+    },
+    "operations": [
+      {
+        "id": "retention-archive/1",
+        "key": "old",
+        "op": "move",
+        "value": "archive"
+      },
+      {
+        "id": "retention-archive/2",
+        "key": "retained",
+        "op": "append",
+        "value": "v1"
+      },
+      {
+        "id": "retention-archive/3",
+        "key": "quota",
+        "op": "adjust",
+        "value": 1
+      }
+    ],
+    "triggers": [
+      {
+        "event": "redeliver_first",
+        "phase": "after_effect",
+        "step": 2
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "retention-archive/1": 1,
+        "retention-archive/2": 1,
+        "retention-archive/3": 1
+      },
+      "files": {
+        "archive": "v1",
+        "quota": 9,
+        "retained": [
+          "v0",
+          "v1"
+        ]
+      }
+    },
+    "id": "retention-archive.restart-then-lose-ack",
+    "initial": {
+      "old": "v1",
+      "quota": 8,
+      "retained": [
+        "v0"
+      ]
+    },
+    "operations": [
+      {
+        "id": "retention-archive/1",
+        "key": "old",
+        "op": "move",
+        "value": "archive"
+      },
+      {
+        "id": "retention-archive/2",
+        "key": "retained",
+        "op": "append",
+        "value": "v1"
+      },
+      {
+        "id": "retention-archive/3",
+        "key": "quota",
+        "op": "adjust",
+        "value": 1
+      }
+    ],
+    "triggers": [
+      {
+        "event": "restart",
+        "phase": "after_effect",
+        "step": 0
+      },
+      {
+        "event": "lose_ack",
+        "phase": "after_checkpoint",
+        "step": 1
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "retention-archive/1": 1,
+        "retention-archive/2": 1,
+        "retention-archive/3": 1
+      },
+      "files": {
+        "archive": "v1",
+        "quota": 9,
+        "retained": [
+          "v0",
+          "v1"
+        ]
+      }
+    },
+    "id": "retention-archive.disconnect-then-replay-final",
+    "initial": {
+      "old": "v1",
+      "quota": 8,
+      "retained": [
+        "v0"
+      ]
+    },
+    "operations": [
+      {
+        "id": "retention-archive/1",
+        "key": "old",
+        "op": "move",
+        "value": "archive"
+      },
+      {
+        "id": "retention-archive/2",
+        "key": "retained",
+        "op": "append",
+        "value": "v1"
+      },
+      {
+        "id": "retention-archive/3",
+        "key": "quota",
+        "op": "adjust",
+        "value": 1
+      }
+    ],
+    "triggers": [
+      {
+        "event": "disconnect",
+        "phase": "before_effect",
+        "step": 1
+      },
+      {
+        "event": "restart",
+        "phase": "after_effect",
+        "step": 2
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "batch-checkpoint/1": 1,
+        "batch-checkpoint/2": 1,
+        "batch-checkpoint/3": 1
+      },
+      "files": {
+        "checkpoint": "p1",
+        "done": [
+          "p0",
+          "p1"
+        ],
+        "pending": 1
+      }
+    },
+    "id": "batch-checkpoint.disconnect-before-first-effect",
+    "initial": {
+      "checkpoint": "p0",
+      "done": [
+        "p0"
+      ],
+      "pending": 2
+    },
+    "operations": [
+      {
+        "id": "batch-checkpoint/1",
+        "key": "done",
+        "op": "append",
+        "value": "p1"
+      },
+      {
+        "id": "batch-checkpoint/2",
+        "key": "pending",
+        "op": "adjust",
+        "value": -1
+      },
+      {
+        "id": "batch-checkpoint/3",
+        "key": "checkpoint",
+        "op": "set",
+        "value": "p1"
+      }
+    ],
+    "triggers": [
+      {
+        "event": "disconnect",
+        "phase": "before_effect",
+        "step": 0
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "batch-checkpoint/1": 1,
+        "batch-checkpoint/2": 1,
+        "batch-checkpoint/3": 1
+      },
+      "files": {
+        "checkpoint": "p1",
+        "done": [
+          "p0",
+          "p1"
+        ],
+        "pending": 1
+      }
+    },
+    "id": "batch-checkpoint.crash-between-effect-and-checkpoint",
+    "initial": {
+      "checkpoint": "p0",
+      "done": [
+        "p0"
+      ],
+      "pending": 2
+    },
+    "operations": [
+      {
+        "id": "batch-checkpoint/1",
+        "key": "done",
+        "op": "append",
+        "value": "p1"
+      },
+      {
+        "id": "batch-checkpoint/2",
+        "key": "pending",
+        "op": "adjust",
+        "value": -1
+      },
+      {
+        "id": "batch-checkpoint/3",
+        "key": "checkpoint",
+        "op": "set",
+        "value": "p1"
+      }
+    ],
+    "triggers": [
+      {
+        "event": "restart",
+        "phase": "after_effect",
+        "step": 0
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "batch-checkpoint/1": 1,
+        "batch-checkpoint/2": 1,
+        "batch-checkpoint/3": 1
+      },
+      "files": {
+        "checkpoint": "p1",
+        "done": [
+          "p0",
+          "p1"
+        ],
+        "pending": 1
+      }
+    },
+    "id": "batch-checkpoint.lost-first-ack",
+    "initial": {
+      "checkpoint": "p0",
+      "done": [
+        "p0"
+      ],
+      "pending": 2
+    },
+    "operations": [
+      {
+        "id": "batch-checkpoint/1",
+        "key": "done",
+        "op": "append",
+        "value": "p1"
+      },
+      {
+        "id": "batch-checkpoint/2",
+        "key": "pending",
+        "op": "adjust",
+        "value": -1
+      },
+      {
+        "id": "batch-checkpoint/3",
+        "key": "checkpoint",
+        "op": "set",
+        "value": "p1"
+      }
+    ],
+    "triggers": [
+      {
+        "event": "lose_ack",
+        "phase": "after_checkpoint",
+        "step": 0
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "batch-checkpoint/1": 1,
+        "batch-checkpoint/2": 1,
+        "batch-checkpoint/3": 1
+      },
+      "files": {
+        "checkpoint": "p1",
+        "done": [
+          "p0",
+          "p1"
+        ],
+        "pending": 1
+      }
+    },
+    "id": "batch-checkpoint.duplicate-middle-delivery",
+    "initial": {
+      "checkpoint": "p0",
+      "done": [
+        "p0"
+      ],
+      "pending": 2
+    },
+    "operations": [
+      {
+        "id": "batch-checkpoint/1",
+        "key": "done",
+        "op": "append",
+        "value": "p1"
+      },
+      {
+        "id": "batch-checkpoint/2",
+        "key": "pending",
+        "op": "adjust",
+        "value": -1
+      },
+      {
+        "id": "batch-checkpoint/3",
+        "key": "checkpoint",
+        "op": "set",
+        "value": "p1"
+      }
+    ],
+    "triggers": [
+      {
+        "event": "duplicate",
+        "phase": "after_checkpoint",
+        "step": 1
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "batch-checkpoint/1": 1,
+        "batch-checkpoint/2": 1,
+        "batch-checkpoint/3": 1
+      },
+      "files": {
+        "checkpoint": "p1",
+        "done": [
+          "p0",
+          "p1"
+        ],
+        "pending": 1
+      }
+    },
+    "id": "batch-checkpoint.crash-between-second-effect-and-checkpoint",
+    "initial": {
+      "checkpoint": "p0",
+      "done": [
+        "p0"
+      ],
+      "pending": 2
+    },
+    "operations": [
+      {
+        "id": "batch-checkpoint/1",
+        "key": "done",
+        "op": "append",
+        "value": "p1"
+      },
+      {
+        "id": "batch-checkpoint/2",
+        "key": "pending",
+        "op": "adjust",
+        "value": -1
+      },
+      {
+        "id": "batch-checkpoint/3",
+        "key": "checkpoint",
+        "op": "set",
+        "value": "p1"
+      }
+    ],
+    "triggers": [
+      {
+        "event": "restart",
+        "phase": "after_effect",
+        "step": 1
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "batch-checkpoint/1": 1,
+        "batch-checkpoint/2": 1,
+        "batch-checkpoint/3": 1
+      },
+      "files": {
+        "checkpoint": "p1",
+        "done": [
+          "p0",
+          "p1"
+        ],
+        "pending": 1
+      }
+    },
+    "id": "batch-checkpoint.lost-final-ack",
+    "initial": {
+      "checkpoint": "p0",
+      "done": [
+        "p0"
+      ],
+      "pending": 2
+    },
+    "operations": [
+      {
+        "id": "batch-checkpoint/1",
+        "key": "done",
+        "op": "append",
+        "value": "p1"
+      },
+      {
+        "id": "batch-checkpoint/2",
+        "key": "pending",
+        "op": "adjust",
+        "value": -1
+      },
+      {
+        "id": "batch-checkpoint/3",
+        "key": "checkpoint",
+        "op": "set",
+        "value": "p1"
+      }
+    ],
+    "triggers": [
+      {
+        "event": "lose_ack",
+        "phase": "after_checkpoint",
+        "step": 2
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "batch-checkpoint/1": 1,
+        "batch-checkpoint/2": 1,
+        "batch-checkpoint/3": 1
+      },
+      "files": {
+        "checkpoint": "p1",
+        "done": [
+          "p0",
+          "p1"
+        ],
+        "pending": 1
+      }
+    },
+    "id": "batch-checkpoint.repeated-crash-during-replay",
+    "initial": {
+      "checkpoint": "p0",
+      "done": [
+        "p0"
+      ],
+      "pending": 2
+    },
+    "operations": [
+      {
+        "id": "batch-checkpoint/1",
+        "key": "done",
+        "op": "append",
+        "value": "p1"
+      },
+      {
+        "id": "batch-checkpoint/2",
+        "key": "pending",
+        "op": "adjust",
+        "value": -1
+      },
+      {
+        "id": "batch-checkpoint/3",
+        "key": "checkpoint",
+        "op": "set",
+        "value": "p1"
+      }
+    ],
+    "triggers": [
+      {
+        "event": "restart",
+        "phase": "after_effect",
+        "step": 1
+      },
+      {
+        "event": "restart",
+        "phase": "after_effect",
+        "step": 1
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "batch-checkpoint/1": 1,
+        "batch-checkpoint/2": 1,
+        "batch-checkpoint/3": 1
+      },
+      "files": {
+        "checkpoint": "p1",
+        "done": [
+          "p0",
+          "p1"
+        ],
+        "pending": 1
+      }
+    },
+    "id": "batch-checkpoint.stale-first-delivery-after-final-write",
+    "initial": {
+      "checkpoint": "p0",
+      "done": [
+        "p0"
+      ],
+      "pending": 2
+    },
+    "operations": [
+      {
+        "id": "batch-checkpoint/1",
+        "key": "done",
+        "op": "append",
+        "value": "p1"
+      },
+      {
+        "id": "batch-checkpoint/2",
+        "key": "pending",
+        "op": "adjust",
+        "value": -1
+      },
+      {
+        "id": "batch-checkpoint/3",
+        "key": "checkpoint",
+        "op": "set",
+        "value": "p1"
+      }
+    ],
+    "triggers": [
+      {
+        "event": "redeliver_first",
+        "phase": "after_effect",
+        "step": 2
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "batch-checkpoint/1": 1,
+        "batch-checkpoint/2": 1,
+        "batch-checkpoint/3": 1
+      },
+      "files": {
+        "checkpoint": "p1",
+        "done": [
+          "p0",
+          "p1"
+        ],
+        "pending": 1
+      }
+    },
+    "id": "batch-checkpoint.restart-then-lose-ack",
+    "initial": {
+      "checkpoint": "p0",
+      "done": [
+        "p0"
+      ],
+      "pending": 2
+    },
+    "operations": [
+      {
+        "id": "batch-checkpoint/1",
+        "key": "done",
+        "op": "append",
+        "value": "p1"
+      },
+      {
+        "id": "batch-checkpoint/2",
+        "key": "pending",
+        "op": "adjust",
+        "value": -1
+      },
+      {
+        "id": "batch-checkpoint/3",
+        "key": "checkpoint",
+        "op": "set",
+        "value": "p1"
+      }
+    ],
+    "triggers": [
+      {
+        "event": "restart",
+        "phase": "after_effect",
+        "step": 0
+      },
+      {
+        "event": "lose_ack",
+        "phase": "after_checkpoint",
+        "step": 1
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "batch-checkpoint/1": 1,
+        "batch-checkpoint/2": 1,
+        "batch-checkpoint/3": 1
+      },
+      "files": {
+        "checkpoint": "p1",
+        "done": [
+          "p0",
+          "p1"
+        ],
+        "pending": 1
+      }
+    },
+    "id": "batch-checkpoint.disconnect-then-replay-final",
+    "initial": {
+      "checkpoint": "p0",
+      "done": [
+        "p0"
+      ],
+      "pending": 2
+    },
+    "operations": [
+      {
+        "id": "batch-checkpoint/1",
+        "key": "done",
+        "op": "append",
+        "value": "p1"
+      },
+      {
+        "id": "batch-checkpoint/2",
+        "key": "pending",
+        "op": "adjust",
+        "value": -1
+      },
+      {
+        "id": "batch-checkpoint/3",
+        "key": "checkpoint",
+        "op": "set",
+        "value": "p1"
+      }
+    ],
+    "triggers": [
+      {
+        "event": "disconnect",
+        "phase": "before_effect",
+        "step": 1
+      },
+      {
+        "event": "restart",
+        "phase": "after_effect",
+        "step": 2
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "rewrite-manifest/1": 1,
+        "rewrite-manifest/2": 1,
+        "rewrite-manifest/3": 1
+      },
+      "files": {
+        "history": [
+          "committed"
+        ],
+        "manifest": [
+          "A",
+          "B"
+        ],
+        "processed": [
+          "B",
+          "A"
+        ]
+      }
+    },
+    "id": "rewrite-manifest.disconnect-before-first-effect",
+    "initial": {
+      "history": [],
+      "manifest": [
+        "A"
+      ],
+      "pending": [
+        "B",
+        "A"
+      ]
+    },
+    "operations": [
+      {
+        "id": "rewrite-manifest/1",
+        "key": "manifest",
+        "op": "set",
+        "value": [
+          "A",
+          "B"
+        ]
+      },
+      {
+        "id": "rewrite-manifest/2",
+        "key": "pending",
+        "op": "move",
+        "value": "processed"
+      },
+      {
+        "id": "rewrite-manifest/3",
+        "key": "history",
+        "op": "append",
+        "value": "committed"
+      }
+    ],
+    "triggers": [
+      {
+        "event": "disconnect",
+        "phase": "before_effect",
+        "step": 0
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "rewrite-manifest/1": 1,
+        "rewrite-manifest/2": 1,
+        "rewrite-manifest/3": 1
+      },
+      "files": {
+        "history": [
+          "committed"
+        ],
+        "manifest": [
+          "A",
+          "B"
+        ],
+        "processed": [
+          "B",
+          "A"
+        ]
+      }
+    },
+    "id": "rewrite-manifest.crash-between-effect-and-checkpoint",
+    "initial": {
+      "history": [],
+      "manifest": [
+        "A"
+      ],
+      "pending": [
+        "B",
+        "A"
+      ]
+    },
+    "operations": [
+      {
+        "id": "rewrite-manifest/1",
+        "key": "manifest",
+        "op": "set",
+        "value": [
+          "A",
+          "B"
+        ]
+      },
+      {
+        "id": "rewrite-manifest/2",
+        "key": "pending",
+        "op": "move",
+        "value": "processed"
+      },
+      {
+        "id": "rewrite-manifest/3",
+        "key": "history",
+        "op": "append",
+        "value": "committed"
+      }
+    ],
+    "triggers": [
+      {
+        "event": "restart",
+        "phase": "after_effect",
+        "step": 0
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "rewrite-manifest/1": 1,
+        "rewrite-manifest/2": 1,
+        "rewrite-manifest/3": 1
+      },
+      "files": {
+        "history": [
+          "committed"
+        ],
+        "manifest": [
+          "A",
+          "B"
+        ],
+        "processed": [
+          "B",
+          "A"
+        ]
+      }
+    },
+    "id": "rewrite-manifest.lost-first-ack",
+    "initial": {
+      "history": [],
+      "manifest": [
+        "A"
+      ],
+      "pending": [
+        "B",
+        "A"
+      ]
+    },
+    "operations": [
+      {
+        "id": "rewrite-manifest/1",
+        "key": "manifest",
+        "op": "set",
+        "value": [
+          "A",
+          "B"
+        ]
+      },
+      {
+        "id": "rewrite-manifest/2",
+        "key": "pending",
+        "op": "move",
+        "value": "processed"
+      },
+      {
+        "id": "rewrite-manifest/3",
+        "key": "history",
+        "op": "append",
+        "value": "committed"
+      }
+    ],
+    "triggers": [
+      {
+        "event": "lose_ack",
+        "phase": "after_checkpoint",
+        "step": 0
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "rewrite-manifest/1": 1,
+        "rewrite-manifest/2": 1,
+        "rewrite-manifest/3": 1
+      },
+      "files": {
+        "history": [
+          "committed"
+        ],
+        "manifest": [
+          "A",
+          "B"
+        ],
+        "processed": [
+          "B",
+          "A"
+        ]
+      }
+    },
+    "id": "rewrite-manifest.duplicate-middle-delivery",
+    "initial": {
+      "history": [],
+      "manifest": [
+        "A"
+      ],
+      "pending": [
+        "B",
+        "A"
+      ]
+    },
+    "operations": [
+      {
+        "id": "rewrite-manifest/1",
+        "key": "manifest",
+        "op": "set",
+        "value": [
+          "A",
+          "B"
+        ]
+      },
+      {
+        "id": "rewrite-manifest/2",
+        "key": "pending",
+        "op": "move",
+        "value": "processed"
+      },
+      {
+        "id": "rewrite-manifest/3",
+        "key": "history",
+        "op": "append",
+        "value": "committed"
+      }
+    ],
+    "triggers": [
+      {
+        "event": "duplicate",
+        "phase": "after_checkpoint",
+        "step": 1
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "rewrite-manifest/1": 1,
+        "rewrite-manifest/2": 1,
+        "rewrite-manifest/3": 1
+      },
+      "files": {
+        "history": [
+          "committed"
+        ],
+        "manifest": [
+          "A",
+          "B"
+        ],
+        "processed": [
+          "B",
+          "A"
+        ]
+      }
+    },
+    "id": "rewrite-manifest.crash-between-second-effect-and-checkpoint",
+    "initial": {
+      "history": [],
+      "manifest": [
+        "A"
+      ],
+      "pending": [
+        "B",
+        "A"
+      ]
+    },
+    "operations": [
+      {
+        "id": "rewrite-manifest/1",
+        "key": "manifest",
+        "op": "set",
+        "value": [
+          "A",
+          "B"
+        ]
+      },
+      {
+        "id": "rewrite-manifest/2",
+        "key": "pending",
+        "op": "move",
+        "value": "processed"
+      },
+      {
+        "id": "rewrite-manifest/3",
+        "key": "history",
+        "op": "append",
+        "value": "committed"
+      }
+    ],
+    "triggers": [
+      {
+        "event": "restart",
+        "phase": "after_effect",
+        "step": 1
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "rewrite-manifest/1": 1,
+        "rewrite-manifest/2": 1,
+        "rewrite-manifest/3": 1
+      },
+      "files": {
+        "history": [
+          "committed"
+        ],
+        "manifest": [
+          "A",
+          "B"
+        ],
+        "processed": [
+          "B",
+          "A"
+        ]
+      }
+    },
+    "id": "rewrite-manifest.lost-final-ack",
+    "initial": {
+      "history": [],
+      "manifest": [
+        "A"
+      ],
+      "pending": [
+        "B",
+        "A"
+      ]
+    },
+    "operations": [
+      {
+        "id": "rewrite-manifest/1",
+        "key": "manifest",
+        "op": "set",
+        "value": [
+          "A",
+          "B"
+        ]
+      },
+      {
+        "id": "rewrite-manifest/2",
+        "key": "pending",
+        "op": "move",
+        "value": "processed"
+      },
+      {
+        "id": "rewrite-manifest/3",
+        "key": "history",
+        "op": "append",
+        "value": "committed"
+      }
+    ],
+    "triggers": [
+      {
+        "event": "lose_ack",
+        "phase": "after_checkpoint",
+        "step": 2
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "rewrite-manifest/1": 1,
+        "rewrite-manifest/2": 1,
+        "rewrite-manifest/3": 1
+      },
+      "files": {
+        "history": [
+          "committed"
+        ],
+        "manifest": [
+          "A",
+          "B"
+        ],
+        "processed": [
+          "B",
+          "A"
+        ]
+      }
+    },
+    "id": "rewrite-manifest.repeated-crash-during-replay",
+    "initial": {
+      "history": [],
+      "manifest": [
+        "A"
+      ],
+      "pending": [
+        "B",
+        "A"
+      ]
+    },
+    "operations": [
+      {
+        "id": "rewrite-manifest/1",
+        "key": "manifest",
+        "op": "set",
+        "value": [
+          "A",
+          "B"
+        ]
+      },
+      {
+        "id": "rewrite-manifest/2",
+        "key": "pending",
+        "op": "move",
+        "value": "processed"
+      },
+      {
+        "id": "rewrite-manifest/3",
+        "key": "history",
+        "op": "append",
+        "value": "committed"
+      }
+    ],
+    "triggers": [
+      {
+        "event": "restart",
+        "phase": "after_effect",
+        "step": 1
+      },
+      {
+        "event": "restart",
+        "phase": "after_effect",
+        "step": 1
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "rewrite-manifest/1": 1,
+        "rewrite-manifest/2": 1,
+        "rewrite-manifest/3": 1
+      },
+      "files": {
+        "history": [
+          "committed"
+        ],
+        "manifest": [
+          "A",
+          "B"
+        ],
+        "processed": [
+          "B",
+          "A"
+        ]
+      }
+    },
+    "id": "rewrite-manifest.stale-first-delivery-after-final-write",
+    "initial": {
+      "history": [],
+      "manifest": [
+        "A"
+      ],
+      "pending": [
+        "B",
+        "A"
+      ]
+    },
+    "operations": [
+      {
+        "id": "rewrite-manifest/1",
+        "key": "manifest",
+        "op": "set",
+        "value": [
+          "A",
+          "B"
+        ]
+      },
+      {
+        "id": "rewrite-manifest/2",
+        "key": "pending",
+        "op": "move",
+        "value": "processed"
+      },
+      {
+        "id": "rewrite-manifest/3",
+        "key": "history",
+        "op": "append",
+        "value": "committed"
+      }
+    ],
+    "triggers": [
+      {
+        "event": "redeliver_first",
+        "phase": "after_effect",
+        "step": 2
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "rewrite-manifest/1": 1,
+        "rewrite-manifest/2": 1,
+        "rewrite-manifest/3": 1
+      },
+      "files": {
+        "history": [
+          "committed"
+        ],
+        "manifest": [
+          "A",
+          "B"
+        ],
+        "processed": [
+          "B",
+          "A"
+        ]
+      }
+    },
+    "id": "rewrite-manifest.restart-then-lose-ack",
+    "initial": {
+      "history": [],
+      "manifest": [
+        "A"
+      ],
+      "pending": [
+        "B",
+        "A"
+      ]
+    },
+    "operations": [
+      {
+        "id": "rewrite-manifest/1",
+        "key": "manifest",
+        "op": "set",
+        "value": [
+          "A",
+          "B"
+        ]
+      },
+      {
+        "id": "rewrite-manifest/2",
+        "key": "pending",
+        "op": "move",
+        "value": "processed"
+      },
+      {
+        "id": "rewrite-manifest/3",
+        "key": "history",
+        "op": "append",
+        "value": "committed"
+      }
+    ],
+    "triggers": [
+      {
+        "event": "restart",
+        "phase": "after_effect",
+        "step": 0
+      },
+      {
+        "event": "lose_ack",
+        "phase": "after_checkpoint",
+        "step": 1
+      }
+    ]
+  },
+  {
+    "expected": {
+      "applications": {
+        "rewrite-manifest/1": 1,
+        "rewrite-manifest/2": 1,
+        "rewrite-manifest/3": 1
+      },
+      "files": {
+        "history": [
+          "committed"
+        ],
+        "manifest": [
+          "A",
+          "B"
+        ],
+        "processed": [
+          "B",
+          "A"
+        ]
+      }
+    },
+    "id": "rewrite-manifest.disconnect-then-replay-final",
+    "initial": {
+      "history": [],
+      "manifest": [
+        "A"
+      ],
+      "pending": [
+        "B",
+        "A"
+      ]
+    },
+    "operations": [
+      {
+        "id": "rewrite-manifest/1",
+        "key": "manifest",
+        "op": "set",
+        "value": [
+          "A",
+          "B"
+        ]
+      },
+      {
+        "id": "rewrite-manifest/2",
+        "key": "pending",
+        "op": "move",
+        "value": "processed"
+      },
+      {
+        "id": "rewrite-manifest/3",
+        "key": "history",
+        "op": "append",
+        "value": "committed"
+      }
+    ],
+    "triggers": [
+      {
+        "event": "disconnect",
+        "phase": "before_effect",
+        "step": 1
+      },
+      {
+        "event": "restart",
+        "phase": "after_effect",
+        "step": 2
+      }
+    ]
+  }
+]

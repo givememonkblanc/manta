@@ -1,8 +1,9 @@
 mod dispatch;
 mod schema;
 
+use super::api::LeaseQuery;
 use axum::Json;
-use axum::extract::State;
+use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use serde_json::{Value, json};
@@ -11,7 +12,11 @@ use super::HubState;
 
 /// Built-in Streamable HTTP MCP endpoint (`POST /mcp`) exposing all Hub device-control
 /// and shared DFS tools directly to `agy`, `codex`, or any external MCP client.
-pub async fn mcp_handler(State(state): State<HubState>, Json(req): Json<Value>) -> Response {
+pub async fn mcp_handler(
+    State(state): State<HubState>,
+    Query(lease): Query<LeaseQuery>,
+    Json(req): Json<Value>,
+) -> Response {
     let Some(method) = req.get("method").and_then(|v| v.as_str()) else {
         return (
             StatusCode::BAD_REQUEST,
@@ -78,10 +83,13 @@ pub async fn mcp_handler(State(state): State<HubState>, Json(req): Json<Value>) 
                 }))
                 .into_response();
             };
-            let args = params
+            let mut args = params
                 .get("arguments")
                 .cloned()
                 .unwrap_or_else(|| json!({}));
+            if let (Some(owner), Some(params)) = (lease.owner, args.as_object_mut()) {
+                params.insert("owner".into(), json!(owner));
+            }
             let result = dispatch::execute_hub_mcp_tool(&state, name, args).await;
             Json(json!({
                 "jsonrpc": "2.0",

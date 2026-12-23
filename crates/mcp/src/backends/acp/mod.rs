@@ -9,13 +9,13 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use rustcode_core::{
     AgentEvent, AgentMode, ApprovalHandler, CancellationToken, ImageAttachment, McpServerSpec,
-    TokenUsage,
+    Message, TokenUsage,
 };
 use serde_json::{Value, json};
 use tokio::sync::{Mutex, mpsc};
 
-use super::ExternalModelOption;
 use super::rpc::{IncomingRpc, StdioJsonRpc};
+use super::{ExternalModelOption, ExternalSessionSummary, resolve_external_session_id};
 use protocol::{
     AcpUpdateCtx, handle_permission_request, mcp_specs_to_acp_json, parse_prompt_usage,
 };
@@ -60,6 +60,7 @@ impl AcpClientConfig {
 pub struct AcpStdioClient {
     rpc: Arc<StdioJsonRpc>,
     active_sink: Arc<Mutex<Option<mpsc::UnboundedSender<AgentEvent>>>>,
+    history_collector: Arc<Mutex<Option<Vec<Message>>>>,
     session_id: Mutex<String>,
     current_model: Mutex<String>,
     preferred_model: Mutex<Option<String>>,
@@ -80,6 +81,7 @@ impl AcpStdioClient {
 
         let active_sink: Arc<Mutex<Option<mpsc::UnboundedSender<AgentEvent>>>> =
             Arc::new(Mutex::new(None));
+        let history_collector: Arc<Mutex<Option<Vec<Message>>>> = Arc::new(Mutex::new(None));
         let context_window = Arc::new(AtomicUsize::new(1_048_576));
         let estimated_ctx_tokens = Arc::new(AtomicUsize::new(0));
 
@@ -87,6 +89,7 @@ impl AcpStdioClient {
         let r_approval = Arc::clone(&cfg.approval);
         let mut update_ctx = AcpUpdateCtx {
             sink: Arc::clone(&active_sink),
+            history_collector: Arc::clone(&history_collector),
             ctx_window: Arc::clone(&context_window),
             ctx_used: Arc::clone(&estimated_ctx_tokens),
             tool_names: HashMap::new(),
@@ -129,6 +132,7 @@ impl AcpStdioClient {
         let client = Self {
             rpc,
             active_sink,
+            history_collector,
             session_id: Mutex::new(String::new()),
             current_model: Mutex::new(String::new()),
             preferred_model: Mutex::new(
@@ -276,6 +280,88 @@ impl AcpStdioClient {
         Ok(sid)
     }
 
+    pub async fn list_sessions(&self) -> Result<Vec<ExternalSessionSummary>> {
+        self.list_sessions_scoped(false).await
+    }
+
+    pub async fn list_sessions_scoped(
+        &self,
+        all_workspaces: bool,
+    ) -> Result<Vec<ExternalSessionSummary>> {
+        let params = if all_workspaces {
+            json!({})
+        } else {
+            json!({ "cwd": self.cwd.display().to_string() })
+        };
+        let res = self
+            .rpc
+            .request("session/list", params, Duration::from_secs(15))
+            .await
+            .context("ACP session/list failed")?;
+        Ok(parse_acp_session_list(&res))
+    }
+
+    pub async fn resume_session(&self, id_or_prefix: &str) -> Result<(String, Vec<Message>)> {
+        let sessions = self.list_sessions().await.unwrap_or_default();
+        let target_id = resolve_external_session_id(&sessions, id_or_prefix)?;
+
+        let params = json!({
+            "sessionId": target_id,
+            "cwd": self.cwd.display().to_string(),
+            "mcpServers": self.mcp_servers_json,
+        });
+
+        *self.history_collector.lock().await = Some(Vec::new());
+        let load_res = self
+            .rpc
+            .request("session/load", params.clone(), Duration::from_secs(45))
+            .await;
+        let res = match load_res {
+            Ok(v) => v,
+            Err(_) => self
+                .rpc
+                .request("session/resume", params, Duration::from_secs(45))
+                .await
+                .with_context(|| format!("ACP session/load and session/resume failed for '{target_id}'"))?,
+        };
+        let history = self.history_collector.lock().await.take().unwrap_or_default();
+
+        let sid = res
+            .get("sessionId")
+            .and_then(|v| v.as_str())
+            .unwrap_or(&target_id)
+            .to_string();
+        *self.session_id.lock().await = sid.clone();
+
+        if let Some(cur) = res
+            .pointer("/models/currentModelId")
+            .and_then(|v| v.as_str())
+        {
+            *self.current_model.lock().await = cur.to_string();
+        }
+        if let Some(arr) = res
+            .pointer("/models/availableModels")
+            .and_then(|v| v.as_array())
+        {
+            let models: Vec<ExternalModelOption> = arr
+                .iter()
+                .filter_map(|m| {
+                    let id = m.get("modelId")?.as_str()?.to_string();
+                    let name = m
+                        .get("name")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or(&id)
+                        .to_string();
+                    Some(ExternalModelOption { id, name })
+                })
+                .collect();
+            if !models.is_empty() {
+                *self.available_models.lock().await = models;
+            }
+        }
+        Ok((sid, history))
+    }
+
     pub async fn set_mode(&self, mode: AgentMode) -> Result<()> {
         let mode_id = match mode {
             AgentMode::Plan => "plan",
@@ -391,5 +477,113 @@ impl AcpStdioClient {
             });
         }
         Ok(usage)
+    }
+}
+
+fn parse_acp_session_list(res: &Value) -> Vec<ExternalSessionSummary> {
+    res.get("sessions")
+        .or_else(|| res.get("data"))
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|s| {
+                    let id = s
+                        .get("sessionId")
+                        .or_else(|| s.get("id"))
+                        .and_then(|v| v.as_str())?
+                        .trim();
+                    if id.is_empty() {
+                        return None;
+                    }
+                    let title = s
+                        .get("title")
+                        .or_else(|| s.get("name"))
+                        .and_then(|v| v.as_str())
+                        .map(str::trim)
+                        .filter(|t| !t.is_empty())
+                        .unwrap_or("(untitled)")
+                        .lines()
+                        .next()
+                        .unwrap_or("(untitled)")
+                        .chars()
+                        .take(80)
+                        .collect();
+                    let message_count = s
+                        .get("messageCount")
+                        .or_else(|| s.get("message_count"))
+                        .and_then(|v| v.as_u64())
+                        .unwrap_or(0) as usize;
+                    let updated_at_epoch_secs = s
+                        .get("updatedAt")
+                        .or_else(|| s.get("updated_at_epoch_secs"))
+                        .and_then(|v| v.as_u64())
+                        .unwrap_or(0);
+                    let workspace = s
+                        .get("cwd")
+                        .or_else(|| s.get("workspace"))
+                        .and_then(|v| v.as_str())
+                        .unwrap_or_default()
+                        .to_string();
+                    Some(ExternalSessionSummary {
+                        id: id.to_string(),
+                        title,
+                        message_count,
+                        updated_at_epoch_secs,
+                        workspace,
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_acp_session_list() {
+        let list = parse_acp_session_list(&json!({
+            "sessions": [
+                {"sessionId": "abc-123", "title": "Build feature", "messageCount": 6},
+                {"sessionId": "def-456"}
+            ]
+        }));
+        assert_eq!(list.len(), 2);
+        assert_eq!(list[0].id, "abc-123");
+        assert_eq!(list[0].title, "Build feature");
+        assert_eq!(list[0].message_count, 6);
+        assert_eq!(list[1].title, "(untitled)");
+    }
+
+    #[tokio::test]
+    async fn acp_update_ctx_collects_replayed_history() {
+        let collector = Arc::new(Mutex::new(Some(Vec::new())));
+        let mut ctx = AcpUpdateCtx {
+            sink: Arc::new(Mutex::new(None)),
+            history_collector: Arc::clone(&collector),
+            ctx_window: Arc::new(AtomicUsize::new(0)),
+            ctx_used: Arc::new(AtomicUsize::new(0)),
+            tool_names: HashMap::new(),
+        };
+        ctx.handle_update(&json!({
+            "sessionUpdate": "user_message_chunk",
+            "content": {"type": "text", "text": "hel"}
+        }))
+        .await;
+        ctx.handle_update(&json!({
+            "sessionUpdate": "user_message_chunk",
+            "content": {"type": "text", "text": "lo"}
+        }))
+        .await;
+        ctx.handle_update(&json!({
+            "sessionUpdate": "agent_message_chunk",
+            "content": {"type": "text", "text": "world"}
+        }))
+        .await;
+        let hist = collector.lock().await.take().unwrap();
+        assert_eq!(hist.len(), 2);
+        assert_eq!(hist[0].content, "hello");
+        assert_eq!(hist[1].content, "world");
     }
 }

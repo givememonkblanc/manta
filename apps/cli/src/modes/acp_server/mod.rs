@@ -1,3 +1,4 @@
+mod approval;
 mod protocol;
 
 use std::collections::HashMap;
@@ -64,6 +65,7 @@ pub async fn run(base_cli: Cli) -> Result<()> {
     let sessions: Arc<Mutex<HashMap<String, Arc<AcpSession>>>> =
         Arc::new(Mutex::new(HashMap::new()));
 
+    let pending = approval::Pending::default();
     while let Ok(Some(line)) = lines.next_line().await {
         let trimmed = line.trim();
         if trimmed.is_empty() {
@@ -91,7 +93,7 @@ pub async fn run(base_cli: Cli) -> Result<()> {
         let params = msg.get("params").cloned().unwrap_or_else(|| json!({}));
 
         if method.is_empty() {
-            // Client response to an agent request (ignore).
+            pending.answer(&msg);
             continue;
         }
 
@@ -112,8 +114,8 @@ pub async fn run(base_cli: Cli) -> Result<()> {
                         }
                     },
                     "agentInfo": {
-                        "name": "rustcode",
-                        "title": "RustCode",
+                        "name": "manta",
+                        "title": "Manta",
                         "version": env!("CARGO_PKG_VERSION")
                     },
                     "authMethods": []
@@ -123,13 +125,15 @@ pub async fn run(base_cli: Cli) -> Result<()> {
             "authenticate" => {
                 send_result(&out_tx, id, json!({}));
             }
-            "session/new" => match create_session(&base_cli, &params, None).await {
-                Ok((session_id, session, meta, _)) => {
-                    sessions.lock().await.insert(session_id, session);
-                    send_result(&out_tx, id, meta);
+            "session/new" => {
+                match create_session(&base_cli, &params, &pending, &out_tx, None).await {
+                    Ok((session_id, session, meta, _)) => {
+                        sessions.lock().await.insert(session_id, session);
+                        send_result(&out_tx, id, meta);
+                    }
+                    Err(e) => send_error(&out_tx, id, -32000, format!("session/new failed: {e:#}")),
                 }
-                Err(e) => send_error(&out_tx, id, -32000, format!("session/new failed: {e:#}")),
-            },
+            }
             "session/load" => {
                 let sid = params
                     .get("sessionId")
@@ -145,7 +149,9 @@ pub async fn run(base_cli: Cli) -> Result<()> {
                     );
                     continue;
                 };
-                match create_session(&base_cli, &params, Some(requested_sid)).await {
+                match create_session(&base_cli, &params, &pending, &out_tx, Some(requested_sid))
+                    .await
+                {
                     Ok((session_id, session, meta, replayed_history)) => {
                         sessions.lock().await.insert(session_id.clone(), session);
                         // Replay loaded conversation history via ACP session/update notifications.
@@ -202,9 +208,7 @@ pub async fn run(base_cli: Cli) -> Result<()> {
                         continue;
                     };
                     ag.set_mode(next_mode);
-                    if enable_auto {
-                        ag.set_auto_approve(true);
-                    }
+                    ag.set_auto_approve(base_cli.auto || enable_auto);
                     send_update(
                         &out_tx,
                         sid,
@@ -299,9 +303,7 @@ pub async fn run(base_cli: Cli) -> Result<()> {
                         "mode" => {
                             if let Some((next_mode, enable_auto)) = parse_acp_mode(val) {
                                 ag.set_mode(next_mode);
-                                if enable_auto {
-                                    ag.set_auto_approve(true);
-                                }
+                                ag.set_auto_approve(base_cli.auto || enable_auto);
                                 send_result(&out_tx, id, json!({ "configOptions": [] }));
                             } else {
                                 send_error(
@@ -373,6 +375,13 @@ pub async fn run(base_cli: Cli) -> Result<()> {
         }
     }
 
+    pending.close();
+    for session in sessions.lock().await.values() {
+        if let Some(cancel) = session.active_cancel.lock().await.as_ref() {
+            cancel.cancel();
+        }
+    }
+    drop(sessions);
     drop(out_tx);
     let _ = writer.await;
     Ok(())
@@ -381,6 +390,8 @@ pub async fn run(base_cli: Cli) -> Result<()> {
 async fn create_session(
     base_cli: &Cli,
     params: &Value,
+    pending: &approval::Pending,
+    out: &mpsc::UnboundedSender<String>,
     resume_id: Option<&str>,
 ) -> Result<(String, Arc<AcpSession>, Value, Vec<rustcode_core::Message>)> {
     let mut cli = base_cli.clone();
@@ -389,13 +400,17 @@ async fn create_session(
     {
         cli.cwd = Some(PathBuf::from(cwd));
     }
-    // ACP sessions spawned by HAPI/Zed run headless without terminal approval stdin.
-    cli.auto = true;
+    let approval = Arc::new(approval::AcpApproval {
+        session: Default::default(),
+        pending: pending.clone(),
+        out: out.clone(),
+    });
 
     // Connect any MCP servers passed by the ACP client (e.g., HAPI's built-in peer/title/media MCP tools)
     // directly into the Agent's active ToolRegistry!
     let extra_mcp = parse_acp_mcp_servers(params);
-    let mut runtime = build_runtime_with_extra_mcp(&cli, false, &extra_mcp).await?;
+    let mut runtime =
+        build_runtime_with_extra_mcp(&cli, false, &extra_mcp, Some(approval.clone())).await?;
 
     let mut replayed_history = Vec::new();
     if let Some(rid) = resume_id {
@@ -416,6 +431,7 @@ async fn create_session(
     }
 
     let session_id = runtime.agent.session_id().to_string();
+    let _ = approval.session.set(session_id.clone());
     let current_mode = runtime.agent.mode().as_str().to_string();
     let current_model = runtime.provider_cfg.model.clone();
     let provider_label = format!(
@@ -485,6 +501,7 @@ async fn handle_prompt(
     let forwarder = tokio::spawn(async move {
         let mut running_tools: Vec<(String, String)> = Vec::new();
         let mut cancelled = false;
+        let mut meta = Value::Null;
         while let Some(ev) = ev_rx.recv().await {
             match ev {
                 AgentEvent::TextDelta(text) => {
@@ -565,7 +582,7 @@ async fn handle_prompt(
                         }),
                     );
                 }
-                AgentEvent::ToolCallRejected { call, reason } => {
+                AgentEvent::ToolCallRejected { call, reason, .. } => {
                     send_update(
                         &fwd_tx,
                         &fwd_sid,
@@ -582,6 +599,16 @@ async fn handle_prompt(
                         }),
                     );
                 }
+                AgentEvent::RunState {
+                    run_id,
+                    outcome,
+                    usage,
+                } => {
+                    meta = json!({"manta":{"runId":run_id,"outcome":outcome,"usage":usage}});
+                }
+                AgentEvent::GraphNode { .. }
+                | AgentEvent::ModelRequest { .. }
+                | AgentEvent::RecoveryChecked { .. } => {}
                 AgentEvent::TurnCompleted { total_usage, .. } => {
                     send_update(
                         &fwd_tx,
@@ -599,16 +626,29 @@ async fn handle_prompt(
                 AgentEvent::Status(_) | AgentEvent::AssistantMessageEnd { .. } => {}
             }
         }
-        cancelled
+        (cancelled, meta)
     });
 
     let run_res = {
         let mut ag = sess.agent.lock().await;
-        ag.run_turn_cancellable_with_images(prompt_text, prompt_images, ev_tx, cancel.clone())
-            .await
+        rustcode_storage::reef::observe_turn(
+            "native",
+            ag.provider().model().to_owned(),
+            ev_tx,
+            |ev_tx| {
+                ag.run_turn_cancellable_with_images(
+                    prompt_text,
+                    prompt_images,
+                    ev_tx,
+                    cancel.clone(),
+                )
+            },
+        )
+        .await
     };
     *sess.active_cancel.lock().await = None;
-    let was_cancelled = forwarder.await.unwrap_or(false) || cancel.is_cancelled();
+    let (cancelled, meta) = forwarder.await.unwrap_or_default();
+    let was_cancelled = cancelled || cancel.is_cancelled();
 
     match run_res {
         Ok(()) => {
@@ -617,7 +657,23 @@ async fn handle_prompt(
             } else {
                 "end_turn"
             };
-            send_result(&out_tx, req_id, json!({ "stopReason": stop_reason }));
+            send_result(
+                &out_tx,
+                req_id,
+                json!({ "stopReason": stop_reason,"_meta":meta }),
+            );
+        }
+        Err(e) if e.is::<rustcode_core::agent::EmptyModelResponse>() => {
+            if let Some(id) = req_id {
+                let msg = json!({
+                    "jsonrpc": "2.0", "id": id,
+                    "error": {
+                        "code": -32000, "message": e.to_string(),
+                        "data": { "kind": "empty_model_response", "cancelled": was_cancelled, "_meta": meta }
+                    }
+                });
+                let _ = out_tx.send(msg.to_string());
+            }
         }
         Err(e) => {
             send_error(&out_tx, req_id, -32000, format!("{e:#}"));

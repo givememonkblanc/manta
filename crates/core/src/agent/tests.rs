@@ -12,6 +12,20 @@ use crate::provider::{ChatResponse, ProviderKind};
 use crate::tool::{AutoApproveHandler, Tool, ToolOutput};
 use crate::types::{ToolCall, ToolDefinition};
 
+#[test]
+fn native_agents_share_the_manta_identity() {
+    let main = AgentConfig::default().system_prompt;
+    assert!(main.starts_with("You are Manta (만타)"));
+    for prompt in [
+        main,
+        subagent::SubagentSpec::explorer().system_prompt,
+        subagent::SubagentSpec::worker().system_prompt,
+    ] {
+        assert!(prompt.contains("Manta"));
+        assert!(!prompt.to_ascii_lowercase().contains("rustcode"));
+    }
+}
+
 struct MockProvider {
     responses: Mutex<Vec<ChatResponse>>,
 }
@@ -33,7 +47,9 @@ impl LlmProvider for MockProvider {
         _tools: &[ToolDefinition],
         delta_tx: mpsc::UnboundedSender<String>,
     ) -> Result<ChatResponse> {
-        let resp = self.responses.lock().unwrap().remove(0);
+        let mut responses = self.responses.lock().unwrap();
+        anyhow::ensure!(!responses.is_empty(), "no scripted response");
+        let resp = responses.remove(0);
         if !resp.content.is_empty() {
             let _ = delta_tx.send(resp.content.clone());
         }
@@ -203,6 +219,99 @@ async fn agent_runs_multiple_readonly_tools_in_parallel() {
 }
 
 #[tokio::test]
+async fn mixed_calls_parallelize_adjacent_reads_and_finish_before_the_barrier() {
+    let active = Arc::new(AtomicUsize::new(0));
+    let peak = Arc::new(AtomicUsize::new(0));
+    let mut registry = ToolRegistry::new();
+    registry.register(EchoTool {
+        delay_ms: 5,
+        active,
+        max_concurrent: peak.clone(),
+    });
+    let calls = ["echo", "echo", "unavailable", "echo", "echo"]
+        .into_iter()
+        .enumerate()
+        .map(|(i, name)| ToolCall {
+            id: i.to_string(),
+            name: name.into(),
+            arguments: json!({"text": i.to_string()}),
+        })
+        .collect();
+    let provider = Arc::new(MockProvider {
+        responses: Mutex::new(vec![ChatResponse {
+            content: String::new(),
+            tool_calls: calls,
+            usage: TokenUsage::default(),
+        }]),
+    });
+    let mut agent = Agent::new(
+        provider,
+        Arc::new(registry),
+        Arc::new(AutoApproveHandler),
+        ToolContext::new(std::env::temp_dir()),
+        AgentConfig {
+            max_steps: 1,
+            ..Default::default()
+        },
+    );
+    let (tx, mut events) = mpsc::unbounded_channel();
+    let err = agent.run_turn("inspect", tx).await.unwrap_err();
+    assert!(err.to_string().contains("no scripted response"));
+    assert_eq!(peak.load(Ordering::SeqCst), 2);
+    let mut finished = Vec::new();
+    while let Ok(event) = events.try_recv() {
+        match event {
+            AgentEvent::ToolCallStarted { call, .. } if call.id == "3" => {
+                assert_eq!(finished, ["0", "1", "2"]);
+            }
+            AgentEvent::ToolCallFinished { result } => finished.push(result.tool_call_id),
+            AgentEvent::TurnCompleted { .. } => panic!("failed synthesis marked complete"),
+            _ => {}
+        }
+    }
+    assert_eq!(finished, ["0", "1", "2", "3", "4"]);
+}
+
+#[tokio::test]
+async fn empty_first_response_is_retried_once_and_charged_to_usage() {
+    for final_text in ["done", ""] {
+        let responses = ["", final_text].map(|text| ChatResponse {
+            content: text.into(),
+            tool_calls: vec![],
+            usage: TokenUsage {
+                input_tokens: 12,
+                ..Default::default()
+            },
+        });
+        let provider = Arc::new(MockProvider {
+            responses: Mutex::new(responses.into()),
+        });
+        let mut agent = Agent::new(
+            provider,
+            Arc::new(ToolRegistry::new()),
+            Arc::new(AutoApproveHandler),
+            ToolContext::new(std::env::temp_dir()),
+            AgentConfig::default(),
+        );
+        let (tx, mut events) = mpsc::unbounded_channel();
+        let result = agent.run_turn("hello", tx).await;
+        assert_eq!(result.is_ok(), !final_text.is_empty());
+        if let Err(error) = &result {
+            assert!(error.is::<EmptyModelResponse>());
+        }
+        assert_eq!(agent.session_usage().input_tokens, 24);
+        let mut completed = false;
+        while let Ok(event) = events.try_recv() {
+            if let AgentEvent::TurnCompleted { total_usage, .. } = event {
+                assert_eq!(total_usage.input_tokens, 24);
+                completed = true;
+            }
+        }
+        assert_eq!(completed, result.is_ok());
+    }
+}
+
+#[tokio::test]
 async fn agent_compacts_history() {
     let provider = Arc::new(MockProvider {
         responses: Mutex::new(vec![ChatResponse {
@@ -249,6 +358,7 @@ fn stale_tool_outputs_are_pruned_while_recent_turns_stay_intact() {
             tool_name: "read_file".into(),
             output: big_output.clone(),
             is_error: false,
+            exit_code: None,
             images: vec![ImageAttachment {
                 label: "old.png".into(),
                 mime_type: "image/png".into(),
@@ -263,6 +373,7 @@ fn stale_tool_outputs_are_pruned_while_recent_turns_stay_intact() {
             tool_name: "read_file".into(),
             output: big_output.clone(),
             is_error: false,
+            exit_code: None,
             images: vec![],
         }),
     ];

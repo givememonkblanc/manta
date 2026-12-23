@@ -1,0 +1,93 @@
+{
+  "binary_sha256": "02ebcfb93e5bcd53264521e3da9f1f75cdb1405badf97c24c18af8ba28e908c0",
+  "cases": [
+    {
+      "case": "unchecked-control",
+      "cli_exit": 0,
+      "checks": 0,
+      "file_correct": false,
+      "model_saw_failure": false,
+      "accepted": true
+    },
+    {
+      "case": "repair",
+      "cli_exit": 0,
+      "checks": 2,
+      "file_correct": true,
+      "model_saw_failure": true,
+      "accepted": true
+    },
+    {
+      "case": "already-valid",
+      "cli_exit": 0,
+      "checks": 1,
+      "file_correct": true,
+      "model_saw_failure": false,
+      "accepted": true
+    },
+    {
+      "case": "exhausted",
+      "cli_exit": 1,
+      "checks": 3,
+      "file_correct": false,
+      "model_saw_failure": true,
+      "accepted": true
+    },
+    {
+      "case": "no-repair",
+      "cli_exit": 1,
+      "checks": 1,
+      "file_correct": false,
+      "model_saw_failure": true,
+      "accepted": true
+    },
+    {
+      "case": "diagnostic",
+      "cli_exit": 1,
+      "checks": 1,
+      "file_correct": false,
+      "model_saw_failure": true,
+      "accepted": true
+    },
+    {
+      "case": "shell-repair",
+      "cli_exit": 0,
+      "checks": 2,
+      "file_correct": true,
+      "model_saw_failure": true,
+      "accepted": true
+    },
+    {
+      "case": "step-limit-pass",
+      "cli_exit": 0,
+      "checks": 1,
+      "file_correct": true,
+      "model_saw_failure": false,
+      "accepted": true
+    },
+    {
+      "case": "step-limit-fail",
+      "cli_exit": 1,
+      "checks": 1,
+      "file_correct": false,
+      "model_saw_failure": false,
+      "accepted": true
+    },
+    {
+      "case": "deny",
+      "cli_exit": 1,
+      "checks": 0,
+      "file_correct": false,
+      "model_saw_failure": false,
+      "accepted": true
+    },
+    {
+      "case": "plan",
+      "cli_exit": 2,
+      "checks": 0,
+      "file_correct": false,
+      "model_saw_failure": false,
+      "accepted": true
+    }
+  ]
+}

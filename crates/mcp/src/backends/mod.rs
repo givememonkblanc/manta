@@ -7,10 +7,10 @@ pub use codex::protocol as codex_protocol;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use anyhow::Result;
+use anyhow::{Result, bail};
 use rustcode_core::{
     AgentEvent, AgentMode, ApprovalHandler, CancellationToken, ImageAttachment, McpServerSpec,
-    TokenUsage,
+    Message, TokenUsage,
 };
 use tokio::sync::mpsc;
 
@@ -21,6 +21,43 @@ pub use codex::{CodexAppServerClient, CodexClientConfig};
 pub struct ExternalModelOption {
     pub id: String,
     pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExternalSessionSummary {
+    pub id: String,
+    pub title: String,
+    pub message_count: usize,
+    pub updated_at_epoch_secs: u64,
+    pub workspace: String,
+}
+
+pub(crate) fn resolve_external_session_id(
+    sessions: &[ExternalSessionSummary],
+    id_or_prefix: &str,
+) -> Result<String> {
+    let prefix = id_or_prefix.trim();
+    if prefix.is_empty() {
+        bail!("Session ID cannot be empty");
+    }
+    if let Some(exact) = sessions.iter().find(|s| s.id == prefix) {
+        return Ok(exact.id.clone());
+    }
+    let matches: Vec<&ExternalSessionSummary> = sessions
+        .iter()
+        .filter(|s| s.id.starts_with(prefix))
+        .collect();
+    match matches.len() {
+        0 => Ok(prefix.to_string()),
+        1 => Ok(matches[0].id.clone()),
+        n => {
+            let ids: Vec<&str> = matches.iter().take(5).map(|s| s.id.as_str()).collect();
+            bail!(
+                "Ambiguous session prefix '{prefix}' matched {n} sessions ({}). Specify a longer prefix.",
+                ids.join(", ")
+            );
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -172,6 +209,27 @@ impl ExternalAgentClient {
         match self {
             Self::Agy(c) => c.start_new_session().await,
             Self::Codex(c) => c.start_new_session().await,
+        }
+    }
+
+    pub async fn list_sessions(&self) -> Result<Vec<ExternalSessionSummary>> {
+        self.list_sessions_scoped(false).await
+    }
+
+    pub async fn list_sessions_scoped(
+        &self,
+        all_workspaces: bool,
+    ) -> Result<Vec<ExternalSessionSummary>> {
+        match self {
+            Self::Agy(c) => c.list_sessions_scoped(all_workspaces).await,
+            Self::Codex(c) => c.list_sessions_scoped(all_workspaces).await,
+        }
+    }
+
+    pub async fn resume_session(&self, id_or_prefix: &str) -> Result<(String, Vec<Message>)> {
+        match self {
+            Self::Agy(c) => c.resume_session(id_or_prefix).await,
+            Self::Codex(c) => c.resume_session(id_or_prefix).await,
         }
     }
 

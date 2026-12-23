@@ -1,4 +1,6 @@
-/target
+target/
+__pycache__/
+*.pyc
 .env
 .env.*
 *.log

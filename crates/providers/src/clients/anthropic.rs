@@ -272,21 +272,8 @@ impl LlmProvider for AnthropicProvider {
 
         let mut tool_calls = Vec::new();
         for b in tool_blocks.into_values() {
-            if b.name.is_empty() {
-                continue;
-            }
-            let arguments = if b.input_json.trim().is_empty() {
-                json!({})
-            } else {
-                match serde_json::from_str::<Value>(&b.input_json) {
-                    Ok(v) => v,
-                    Err(e) => bail!(
-                        "Anthropic emitted invalid JSON arguments for tool '{}': {e} (raw: {})",
-                        b.name,
-                        b.input_json
-                    ),
-                }
-            };
+            let arguments =
+                rustcode_core::provider::InvalidToolBatch::parse(&b.name, &b.input_json, &usage)?;
             tool_calls.push(ToolCall {
                 id: b.id,
                 name: b.name,

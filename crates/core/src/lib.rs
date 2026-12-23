@@ -7,6 +7,7 @@ pub use agent::subagent;
 pub use domain::{config, context, event, mode, types};
 pub use ports::{hooks, provider, storage, tool};
 
+pub use agent::ledger::{ExecutionLedger, RunOutcome};
 pub use agent::{Agent, AgentConfig, SteeringHandle, UndoOutcome};
 pub use domain::config::{
     HookEvent, HookRule, LspServerSpec, McpServerSpec, McpTransportSpec, PermissionAction,
@@ -20,7 +21,7 @@ pub use domain::context::{
 pub use domain::event::AgentEvent;
 pub use domain::mode::AgentMode;
 pub use domain::types::{
-    ImageAttachment, Message, Role, TokenUsage, ToolCall, ToolDefinition, ToolResult,
+    ExpectedFile, ImageAttachment, Message, Role, TokenUsage, ToolCall, ToolDefinition, ToolResult,
 };
 pub use ports::hooks::{PostEditListener, ShellHookRunner};
 pub use ports::provider::{ChatResponse, LlmProvider, ProviderConfig, ProviderKind};

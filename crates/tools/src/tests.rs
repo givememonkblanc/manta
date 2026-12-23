@@ -352,3 +352,18 @@ async fn regression_symlink_escape_patch_compose_and_read_bounds() {
 
     let _ = std::fs::remove_dir_all(&tmp);
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn shell_deadline_includes_inherited_output_pipes() {
+    let ctx = ToolContext::new(std::env::temp_dir());
+    let result = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        shell::RunCommandTool.execute(json!({"command":"sleep 15 &","timeout_secs":1}), &ctx),
+    )
+    .await
+    .expect("background child kept the shell pipe open past the deadline")
+    .unwrap();
+    assert!(result.is_error && result.content.contains("timed out"));
+    assert!(result.exit_code.is_none());
+}

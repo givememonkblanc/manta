@@ -157,8 +157,10 @@ impl Tool for DeviceScreenshotTool {
             });
         }
         Ok(ToolOutput {
+            unknown_effect: false,
             content: res.output,
             is_error: !res.ok,
+            exit_code: None,
             images,
         })
     }

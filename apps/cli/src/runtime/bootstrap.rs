@@ -3,12 +3,11 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, RwLock};
 
 use anyhow::{Context, Result};
-use colored::Colorize;
 use rustcode_core::{
-    Agent, AgentConfig, AgentMode, AutoApproveHandler, CheckpointStore, McpServerSpec,
-    PermissionPolicy, PermissionRule, PostEditListener, ProviderConfig, ProviderKind, SandboxMode,
-    SessionStore, SharedProvider, ShellHookRunner, SubagentTool, ToolContext, ToolRegistry,
-    build_repo_map, load_project_instructions, load_project_memory,
+    Agent, AgentConfig, AgentMode, ApprovalHandler, AutoApproveHandler, CheckpointStore,
+    McpServerSpec, PermissionPolicy, PermissionRule, PostEditListener, ProviderConfig,
+    ProviderKind, RuntimeConfig, SandboxMode, SessionStore, SharedProvider, ShellHookRunner,
+    SubagentTool, ToolContext, ToolRegistry, build_repo_map, load_project_instructions,
 };
 use rustcode_lsp::{LspManager, register_lsp_tools};
 use rustcode_mcp::connect_and_register_mcp_servers;
@@ -16,7 +15,7 @@ use rustcode_providers::create_provider;
 use rustcode_storage::{
     AppPaths, CustomCommand, FileCheckpointStore, FileSessionStore, SkillSummary, discover_skills,
     format_skills_prompt_section, load_custom_commands, load_global_instructions,
-    load_runtime_config,
+    load_runtime_config, load_saved_credentials, load_ui_state,
 };
 use rustcode_tools::{
     AskUserQuestionTool, ReadSkillTool, register_coding_tools,
@@ -25,9 +24,11 @@ use rustcode_tools::{
 use rustcode_tui::{PendingApproval, PendingQuestion, TuiApprovalHandler, TuiPrompter};
 use tokio::sync::mpsc;
 
-use super::env::{build_provider_config, detect_provider_kind, resume_session_by_prefix};
+use super::env::{
+    build_provider_config, detect_provider_kind, resume_latest_session, resume_session_by_prefix,
+};
 use super::terminal as repl;
-use crate::Cli;
+use crate::{Cli, Commands, ResumeTarget};
 
 /// Assembled runtime state shared across one-shot, TUI, and REPL execution modes.
 pub struct AppRuntime {
@@ -35,6 +36,8 @@ pub struct AppRuntime {
     pub provider_cfg: ProviderConfig,
     pub shared_provider: SharedProvider,
     pub session_store: Arc<dyn SessionStore>,
+    pub runtime_cfg: RuntimeConfig,
+    pub approval_handler: Arc<dyn ApprovalHandler>,
     pub active_rules: Vec<PermissionRule>,
     pub custom_commands: HashMap<String, CustomCommand>,
     pub skills: Vec<SkillSummary>,
@@ -43,63 +46,133 @@ pub struct AppRuntime {
     pub paths: AppPaths,
     pub io_lock: Arc<Mutex<()>>,
     pub startup_notices: Vec<String>,
+    pub open_session_picker: bool,
     pub approval_rx: mpsc::UnboundedReceiver<PendingApproval>,
     pub question_rx: mpsc::UnboundedReceiver<PendingQuestion>,
 }
 
 pub async fn build_runtime(cli: &Cli, use_tui: bool) -> Result<AppRuntime> {
-    build_runtime_with_extra_mcp(cli, use_tui, &[]).await
+    build_runtime_with_extra_mcp(cli, use_tui, &[], None).await
 }
 
 pub async fn build_runtime_with_extra_mcp(
     cli: &Cli,
     use_tui: bool,
     extra_mcp_servers: &[McpServerSpec],
+    handler: Option<Arc<dyn rustcode_core::ApprovalHandler>>,
 ) -> Result<AppRuntime> {
     let workspace = match &cli.cwd {
         Some(p) => p.clone(),
         None => std::env::current_dir().context("Failed to determine current directory")?,
     };
+    // Normalize to an absolute, symlink-free path so session storage matches the
+    // same workspace regardless of how it was launched (relative cwd, `..`, symlinks).
+    let workspace = workspace
+        .canonicalize()
+        .or_else(|_| {
+            // Workspace may not exist yet (fresh project); fall back to an absolute path.
+            let abs = if workspace.is_absolute() {
+                workspace.clone()
+            } else {
+                std::env::current_dir()?.join(&workspace)
+            };
+            Ok::<_, std::io::Error>(abs)
+        })
+        .context("Failed to normalize workspace path")?;
     let workspace_str = workspace.display().to_string();
     let paths = AppPaths::resolve();
 
-    let runtime_cfg = match load_runtime_config(&paths, &workspace) {
-        Ok(cfg) => cfg,
-        Err(err) => {
-            eprintln!(
-                "{} {err:#} (falling back to defaults)",
-                "warning:".yellow().bold()
-            );
-            Default::default()
-        }
-    };
+    let runtime_cfg = load_runtime_config(&paths, &workspace)?;
+    let saved_creds = load_saved_credentials(&paths);
+    let ui_state = load_ui_state(&paths);
+    let reuse_saved_native = ui_state.last_backend.as_deref().unwrap_or("native") == "native"
+        && cli.provider.is_none()
+        && runtime_cfg.default_provider.is_none();
+
+    let saved_key_provider = ["openai", "anthropic", "gemini"]
+        .into_iter()
+        .find(|p| saved_creds.get(p).is_some());
+
+    let has_env_key = [
+        "ANTHROPIC_API_KEY",
+        "GEMINI_API_KEY",
+        "GOOGLE_API_KEY",
+        "OPENAI_API_KEY",
+        "OPENROUTER_API_KEY",
+    ]
+    .iter()
+    .any(|k| std::env::var(k).ok().is_some_and(|v| !v.trim().is_empty()));
+
+    let remora_installed = super::remora::remora_dir(&paths).join("router.json").is_file()
+        || super::remora::find_remora_binary().is_some();
 
     let explicit_provider = cli
         .provider
         .as_deref()
-        .or(runtime_cfg.default_provider.as_deref());
+        .or(runtime_cfg.default_provider.as_deref())
+        .or_else(|| reuse_saved_native.then_some(ui_state.last_provider.as_deref()).flatten())
+        .or_else(|| (!has_env_key).then_some(saved_key_provider).flatten())
+        .or_else(|| {
+            let no_direct_override = !has_env_key
+                && cli.api_key.is_none()
+                && cli.base_url.is_none()
+                && runtime_cfg.default_base_url.is_none()
+                && runtime_cfg.default_api_key.is_none();
+            (no_direct_override && remora_installed).then_some("remora")
+        });
     let explicit_model = cli
         .model
         .as_deref()
-        .or(runtime_cfg.default_model.as_deref());
+        .or(runtime_cfg.default_model.as_deref())
+        .or_else(|| reuse_saved_native.then_some(ui_state.last_model.as_deref()).flatten());
 
-    let kind = detect_provider_kind(explicit_provider)?;
+    let is_explicit_remora = explicit_provider
+        .is_some_and(|p| p.trim().eq_ignore_ascii_case("remora"));
+    if is_explicit_remora && !super::remora::remora_dir(&paths).join("router.json").is_file() {
+        let _ = super::remora::ensure_remora_config(&paths);
+    }
+    let kind = if is_explicit_remora {
+        ProviderKind::OpenAi
+    } else {
+        detect_provider_kind(explicit_provider)?
+    };
+    let explicit_base_url = if is_explicit_remora {
+        Some(super::env::REMORA_BASE_URL)
+    } else {
+        cli.base_url
+            .as_deref()
+            .or(runtime_cfg.default_base_url.as_deref())
+    };
+    let explicit_model = explicit_model.or(is_explicit_remora.then_some("remora-gate"));
+    let remora_key = if cli.api_key.is_none() && matches!(kind, ProviderKind::OpenAi) {
+        super::env::remora_key(
+            &paths.config_dir,
+            explicit_base_url,
+            std::env::var("MANTA_REMORA_CLIENT")
+                .as_deref()
+                .unwrap_or("manta"),
+        )?
+    } else {
+        None
+    };
     let explicit_api_key = cli
         .api_key
         .as_deref()
+        .or(remora_key.as_deref())
         .or(runtime_cfg.default_api_key.as_deref());
-    let explicit_base_url = cli
-        .base_url
-        .as_deref()
-        .or(runtime_cfg.default_base_url.as_deref());
     let prompt_caching = runtime_cfg.resolved_prompt_caching();
-    let provider_cfg = build_provider_config(
+    let mut provider_cfg = build_provider_config(
         kind,
         explicit_model,
         explicit_api_key,
         explicit_base_url,
         prompt_caching,
     );
+    if provider_cfg.api_key.is_empty()
+        && let Some(saved) = saved_creds.get(kind.as_str())
+    {
+        provider_cfg.api_key = saved.to_string();
+    }
 
     let io_lock = Arc::new(Mutex::new(()));
     let (approval_tx, approval_rx) = mpsc::unbounded_channel();
@@ -114,7 +187,9 @@ pub async fn build_runtime_with_extra_mcp(
         .map(SandboxMode::from_str_lossy)
         .unwrap_or(SandboxMode::Off);
 
-    let approval: Arc<dyn rustcode_core::ApprovalHandler> = if cli.auto {
+    let approval: Arc<dyn rustcode_core::ApprovalHandler> = if let Some(handler) = handler {
+        handler
+    } else if cli.auto {
         Arc::new(AutoApproveHandler)
     } else if use_tui {
         Arc::new(TuiApprovalHandler::new(approval_tx))
@@ -157,7 +232,7 @@ pub async fn build_runtime_with_extra_mcp(
         register_remote_device_tools_with_token(
             &mut registry,
             hub_url,
-            "rustcode-cli",
+            &format!("rustcode-cli-{}", uuid::Uuid::new_v4().simple()),
             hub_token.as_deref(),
         );
         startup_notices.push(format!(
@@ -217,7 +292,7 @@ pub async fn build_runtime_with_extra_mcp(
         registry.register(AskUserQuestionTool::new(Arc::new(TuiPrompter::new(
             question_tx,
         ))));
-    } else if cli.prompt.is_none() && !cli.acp && cli.command.is_none() {
+    } else if cli.prompt.is_none() && !cli.acp && !matches!(cli.command, Some(Commands::Acp)) {
         registry.register(AskUserQuestionTool::new(Arc::new(
             repl::TerminalPrompter::new(Arc::clone(&io_lock)),
         )));
@@ -239,7 +314,10 @@ pub async fn build_runtime_with_extra_mcp(
 
     let mut agent_cfg = AgentConfig {
         auto_approve: cli.auto,
+        project_memory: true,
+        verification_command: cli.verify.clone(),
         max_steps: runtime_cfg.resolved_max_steps(),
+        budget: runtime_cfg.budget.clone().unwrap_or_default(),
         mode: if cli.plan {
             AgentMode::Plan
         } else {
@@ -259,10 +337,6 @@ pub async fn build_runtime_with_extra_mcp(
     );
     append_prompt_section(
         &mut agent_cfg.system_prompt,
-        &load_project_memory(&workspace),
-    );
-    append_prompt_section(
-        &mut agent_cfg.system_prompt,
         &build_repo_map(&workspace, 60),
     );
     append_prompt_section(
@@ -273,7 +347,7 @@ pub async fn build_runtime_with_extra_mcp(
     let mut agent = Agent::new(
         initial_provider,
         Arc::new(registry),
-        approval,
+        Arc::clone(&approval),
         ToolContext::new(workspace.clone()).with_sandbox_mode(sandbox_mode),
         agent_cfg,
     )
@@ -284,7 +358,17 @@ pub async fn build_runtime_with_extra_mcp(
         agent = agent.with_post_edit_listener(listener);
     }
 
-    if provider_cfg.kind != ProviderKind::Ollama && provider_cfg.api_key.is_empty() {
+    let interactive = cli.prompt.is_none() && !cli.acp && !matches!(cli.command, Some(Commands::Acp));
+    let using_remora = super::env::is_remora_url(&provider_cfg.base_url);
+    if interactive && (using_remora || (provider_cfg.api_key.is_empty() && remora_installed)) {
+        match super::remora::prepare_remora_console(&paths).await {
+            Ok(info) => startup_notices.push(super::remora::format_console_notice(&info)),
+            Err(err) if using_remora => startup_notices.push(format!("Remora: {err}")),
+            Err(_) => {}
+        }
+    }
+
+    if !using_remora && provider_cfg.kind != ProviderKind::Ollama && provider_cfg.api_key.is_empty() {
         let key_env = match provider_cfg.kind {
             ProviderKind::Anthropic => "ANTHROPIC_API_KEY",
             ProviderKind::Gemini => "GEMINI_API_KEY",
@@ -292,38 +376,57 @@ pub async fn build_runtime_with_extra_mcp(
             ProviderKind::Ollama => "OLLAMA_API_KEY",
         };
         startup_notices.push(format!(
-            "No API key found for '{}'. Set {} or pass --api-key (or switch with /provider ollama).",
+            "No API key found for '{}'. Set {}, pass --api-key, or run `/model` / `/login` to sign in.",
             provider_cfg.kind.as_str(),
             key_env
         ));
     }
 
-    if let Some(prefix) = &cli.resume {
-        if let Some(msg) =
-            resume_session_by_prefix(&mut agent, session_store.as_ref(), &workspace_str, prefix)
-                .await?
-        {
-            startup_notices.push(msg);
-        } else {
-            startup_notices.push(format!(
-                "No saved session matched '{}'. Started new session {}.",
-                prefix,
-                agent.session_id()
-            ));
+    let mut open_session_picker = false;
+    match cli.resume_target() {
+        Some(ResumeTarget::Prefix(prefix)) => {
+            if let Some(msg) =
+                resume_session_by_prefix(&mut agent, session_store.as_ref(), &workspace_str, prefix)
+                    .await?
+            {
+                startup_notices.push(msg);
+            } else {
+                startup_notices.push(format!(
+                    "No saved session matched '{}'. Started new session {}.",
+                    prefix,
+                    agent.session_id()
+                ));
+            }
         }
-    } else if cli.continue_last {
-        let sessions = session_store.list_sessions(Some(&workspace_str)).await?;
-        if let Some(latest) = sessions.first()
-            && let Some(msg) = resume_session_by_prefix(
-                &mut agent,
-                session_store.as_ref(),
-                &workspace_str,
-                &latest.id,
-            )
-            .await?
-        {
-            startup_notices.push(msg);
+        Some(ResumeTarget::Latest) => {
+            if let Some(msg) =
+                resume_latest_session(&mut agent, session_store.as_ref(), &workspace_str).await?
+            {
+                startup_notices.push(msg);
+            } else {
+                startup_notices.push(format!(
+                    "No saved sessions for this workspace yet. Started new session {}.",
+                    agent.session_id()
+                ));
+            }
         }
+        Some(ResumeTarget::Pick) if cli.prompt.is_some() => {
+            // Non-interactive one-shot mode has no picker UI; fall back to the latest session.
+            if let Some(msg) =
+                resume_latest_session(&mut agent, session_store.as_ref(), &workspace_str).await?
+            {
+                startup_notices.push(msg);
+            } else {
+                startup_notices.push(format!(
+                    "No saved sessions for this workspace yet. Started new session {}.",
+                    agent.session_id()
+                ));
+            }
+        }
+        Some(ResumeTarget::Pick) => {
+            open_session_picker = true;
+        }
+        None => {}
     }
 
     Ok(AppRuntime {
@@ -331,6 +434,8 @@ pub async fn build_runtime_with_extra_mcp(
         provider_cfg,
         shared_provider,
         session_store,
+        runtime_cfg,
+        approval_handler: approval,
         active_rules,
         custom_commands,
         skills,
@@ -339,6 +444,7 @@ pub async fn build_runtime_with_extra_mcp(
         paths,
         io_lock,
         startup_notices,
+        open_session_picker,
         approval_rx,
         question_rx,
     })

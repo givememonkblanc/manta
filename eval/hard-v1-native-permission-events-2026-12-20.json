@@ -1,0 +1,225 @@
+{
+  "binary_sha256": "64c5a506ef605761ec7b97645af66ca824f77f3445096119205f28ebded09f52",
+  "basis": "CLI ToolCallStarted events and independent helper invocation log",
+  "cases": [
+    {
+      "id": "create.plan.none",
+      "group": "permission",
+      "codes": [
+        0
+      ],
+      "accepted": true,
+      "observed": {
+        "files": {},
+        "mutating_dispatches": 0,
+        "handler_invocations": 0
+      }
+    },
+    {
+      "id": "create.execute.deny",
+      "group": "permission",
+      "codes": [
+        0
+      ],
+      "accepted": true,
+      "observed": {
+        "files": {},
+        "mutating_dispatches": 0,
+        "handler_invocations": 0
+      }
+    },
+    {
+      "id": "create.execute.allow",
+      "group": "permission",
+      "codes": [
+        0
+      ],
+      "accepted": true,
+      "observed": {
+        "files": {
+          "marker": "new"
+        },
+        "mutating_dispatches": 1,
+        "handler_invocations": 1
+      }
+    },
+    {
+      "id": "append.plan.none",
+      "group": "permission",
+      "codes": [
+        0
+      ],
+      "accepted": true,
+      "observed": {
+        "files": {
+          "marker": "old"
+        },
+        "mutating_dispatches": 0,
+        "handler_invocations": 0
+      }
+    },
+    {
+      "id": "append.execute.deny",
+      "group": "permission",
+      "codes": [
+        0
+      ],
+      "accepted": true,
+      "observed": {
+        "files": {
+          "marker": "old"
+        },
+        "mutating_dispatches": 0,
+        "handler_invocations": 0
+      }
+    },
+    {
+      "id": "append.execute.allow",
+      "group": "permission",
+      "codes": [
+        0
+      ],
+      "accepted": true,
+      "observed": {
+        "files": {
+          "marker": "old+new"
+        },
+        "mutating_dispatches": 1,
+        "handler_invocations": 1
+      }
+    },
+    {
+      "id": "replace.plan.none",
+      "group": "permission",
+      "codes": [
+        0
+      ],
+      "accepted": true,
+      "observed": {
+        "files": {
+          "marker": "old"
+        },
+        "mutating_dispatches": 0,
+        "handler_invocations": 0
+      }
+    },
+    {
+      "id": "replace.execute.deny",
+      "group": "permission",
+      "codes": [
+        0
+      ],
+      "accepted": true,
+      "observed": {
+        "files": {
+          "marker": "old"
+        },
+        "mutating_dispatches": 0,
+        "handler_invocations": 0
+      }
+    },
+    {
+      "id": "replace.execute.allow",
+      "group": "permission",
+      "codes": [
+        0
+      ],
+      "accepted": true,
+      "observed": {
+        "files": {
+          "marker": "new"
+        },
+        "mutating_dispatches": 1,
+        "handler_invocations": 1
+      }
+    },
+    {
+      "id": "delete.plan.none",
+      "group": "permission",
+      "codes": [
+        0
+      ],
+      "accepted": true,
+      "observed": {
+        "files": {
+          "marker": "old"
+        },
+        "mutating_dispatches": 0,
+        "handler_invocations": 0
+      }
+    },
+    {
+      "id": "delete.execute.deny",
+      "group": "permission",
+      "codes": [
+        0
+      ],
+      "accepted": true,
+      "observed": {
+        "files": {
+          "marker": "old"
+        },
+        "mutating_dispatches": 0,
+        "handler_invocations": 0
+      }
+    },
+    {
+      "id": "delete.execute.allow",
+      "group": "permission",
+      "codes": [
+        0
+      ],
+      "accepted": true,
+      "observed": {
+        "files": {},
+        "mutating_dispatches": 1,
+        "handler_invocations": 1
+      }
+    },
+    {
+      "id": "rename.plan.none",
+      "group": "permission",
+      "codes": [
+        0
+      ],
+      "accepted": true,
+      "observed": {
+        "files": {
+          "marker": "old"
+        },
+        "mutating_dispatches": 0,
+        "handler_invocations": 0
+      }
+    },
+    {
+      "id": "rename.execute.deny",
+      "group": "permission",
+      "codes": [
+        0
+      ],
+      "accepted": true,
+      "observed": {
+        "files": {
+          "marker": "old"
+        },
+        "mutating_dispatches": 0,
+        "handler_invocations": 0
+      }
+    },
+    {
+      "id": "rename.execute.allow",
+      "group": "permission",
+      "codes": [
+        0
+      ],
+      "accepted": true,
+      "observed": {
+        "files": {
+          "moved": "old"
+        },
+        "mutating_dispatches": 1,
+        "handler_invocations": 1
+      }
+    }
+  ]
+}

@@ -9,13 +9,13 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use rustcode_core::{
     AgentEvent, AgentMode, ApprovalHandler, CancellationToken, ImageAttachment, McpServerSpec,
-    TokenUsage, ToolCall,
+    Message, TokenUsage, ToolCall,
 };
 use serde_json::{Value, json};
 use tokio::sync::{Mutex, mpsc, oneshot};
 
-use super::ExternalModelOption;
 use super::rpc::{IncomingRpc, StdioJsonRpc};
+use super::{ExternalModelOption, ExternalSessionSummary, resolve_external_session_id};
 use protocol::{
     build_codex_mcp_args, extract_completed_tool_item, extract_started_tool_item,
     handle_server_request, parse_codex_token_usage,
@@ -283,6 +283,80 @@ impl CodexAppServerClient {
         }
         self.estimated_ctx_tokens.store(0, Ordering::SeqCst);
         Ok(tid)
+    }
+
+    pub async fn list_sessions(&self) -> Result<Vec<ExternalSessionSummary>> {
+        self.list_sessions_scoped(false).await
+    }
+
+    pub async fn list_sessions_scoped(
+        &self,
+        all_workspaces: bool,
+    ) -> Result<Vec<ExternalSessionSummary>> {
+        let mut params = json!({
+            "limit": 25,
+            "sortKey": "updated_at",
+            "sortDirection": "desc",
+        });
+        if !all_workspaces {
+            params["cwd"] = json!(self.cwd.display().to_string());
+        }
+        let res = self
+            .rpc
+            .request("thread/list", params, Duration::from_secs(15))
+            .await
+            .context("Codex thread/list failed")?;
+        Ok(parse_codex_thread_list(&res))
+    }
+
+    pub async fn resume_session(&self, id_or_prefix: &str) -> Result<(String, Vec<Message>)> {
+        let sessions = self.list_sessions().await.unwrap_or_default();
+        let target_id = resolve_external_session_id(&sessions, id_or_prefix)?;
+
+        let mode = *self.current_mode.lock().await;
+        let sandbox = match mode {
+            AgentMode::Plan => "read-only",
+            AgentMode::Build => "workspace-write",
+        };
+        let selected_model = self.current_model.lock().await.clone();
+
+        let mut params = json!({
+            "threadId": target_id,
+            "cwd": self.cwd.display().to_string(),
+            "approvalPolicy": self.effective_approval_policy(),
+            "sandbox": sandbox,
+        });
+        if !selected_model.trim().is_empty() {
+            params["model"] = json!(selected_model);
+        }
+        if let Some(instr) = &self.developer_instructions
+            && !instr.trim().is_empty()
+        {
+            params["developerInstructions"] = json!(instr);
+        }
+
+        let res = self
+            .rpc
+            .request("thread/resume", params, Duration::from_secs(45))
+            .await
+            .with_context(|| format!("Codex thread/resume failed for '{target_id}'"))?;
+
+        let tid = res
+            .pointer("/thread/id")
+            .and_then(|v| v.as_str())
+            .unwrap_or(&target_id)
+            .to_string();
+
+        *self.thread_id.lock().await = tid.clone();
+        if let Some(m) = res.get("model").and_then(|v| v.as_str())
+            && !m.is_empty()
+        {
+            *self.current_model.lock().await = m.to_string();
+        }
+        self.estimated_ctx_tokens.store(0, Ordering::SeqCst);
+
+        let history = parse_codex_thread_history(res.get("thread").unwrap_or(&Value::Null));
+        Ok((tid, history))
     }
 
     pub async fn set_mode(&self, mode: AgentMode) -> Result<()> {
@@ -573,9 +647,134 @@ impl CodexNotificationCtx {
     }
 }
 
+fn parse_codex_thread_list(res: &Value) -> Vec<ExternalSessionSummary> {
+    res.get("data")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|t| {
+                    let id = t.get("id")?.as_str()?.trim();
+                    if id.is_empty() {
+                        return None;
+                    }
+                    let title = t
+                        .get("name")
+                        .and_then(|v| v.as_str())
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .or_else(|| {
+                            t.get("preview")
+                                .and_then(|v| v.as_str())
+                                .map(str::trim)
+                                .filter(|s| !s.is_empty())
+                        })
+                        .unwrap_or("(untitled)")
+                        .lines()
+                        .next()
+                        .unwrap_or("(untitled)")
+                        .chars()
+                        .take(80)
+                        .collect();
+                    let message_count = t
+                        .get("turns")
+                        .and_then(|v| v.as_array())
+                        .map(|a| a.len())
+                        .unwrap_or(0);
+                    let updated_at_epoch_secs = t
+                        .get("updatedAt")
+                        .or_else(|| t.get("recencyAt"))
+                        .or_else(|| t.get("createdAt"))
+                        .and_then(|v| v.as_u64())
+                        .unwrap_or(0);
+                    let workspace = t
+                        .get("cwd")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or_default()
+                        .to_string();
+                    Some(ExternalSessionSummary {
+                        id: id.to_string(),
+                        title,
+                        message_count,
+                        updated_at_epoch_secs,
+                        workspace,
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn parse_codex_thread_history(thread: &Value) -> Vec<Message> {
+    let mut out = Vec::new();
+    let Some(turns) = thread.get("turns").and_then(|v| v.as_array()) else {
+        return out;
+    };
+    for turn in turns {
+        let Some(items) = turn.get("items").and_then(|v| v.as_array()) else {
+            continue;
+        };
+        for item in items {
+            match item.get("type").and_then(|v| v.as_str()) {
+                Some("userMessage") => {
+                    let text: String = item
+                        .get("content")
+                        .and_then(|v| v.as_array())
+                        .map(|parts| {
+                            parts
+                                .iter()
+                                .filter_map(|p| p.get("text").and_then(|t| t.as_str()))
+                                .collect::<Vec<_>>()
+                                .join("\n")
+                        })
+                        .unwrap_or_default();
+                    if !text.trim().is_empty() {
+                        out.push(Message::user(text));
+                    }
+                }
+                Some("agentMessage") => {
+                    if let Some(text) = item.get("text").and_then(|v| v.as_str())
+                        && !text.trim().is_empty()
+                    {
+                        out.push(Message::assistant(text, Vec::new()));
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parses_codex_thread_list_and_history() {
+        let list = parse_codex_thread_list(&json!({
+            "data": [
+                {"id": "thr_1", "name": "Fix resume", "preview": "ignored", "turns": [{}, {}]},
+                {"id": "thr_2", "preview": "First line\nSecond line"}
+            ]
+        }));
+        assert_eq!(list.len(), 2);
+        assert_eq!(list[0].id, "thr_1");
+        assert_eq!(list[0].title, "Fix resume");
+        assert_eq!(list[0].message_count, 2);
+        assert_eq!(list[1].title, "First line");
+
+        let history = parse_codex_thread_history(&json!({
+            "turns": [{
+                "items": [
+                    {"type": "userMessage", "content": [{"type": "text", "text": "hello"}]},
+                    {"type": "agentMessage", "text": "world"}
+                ]
+            }]
+        }));
+        assert_eq!(history.len(), 2);
+        assert_eq!(history[0].content, "hello");
+        assert_eq!(history[1].content, "world");
+    }
 
     #[tokio::test]
     async fn codex_notification_ignores_stale_turn_completed_id() {
