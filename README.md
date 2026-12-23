@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/manta-banner.png" alt="Manta — Scratch-built Rust coding agent" width="100%">
+  <img src="docs/brand/social.png" alt="Manta — Scratch-built Rust coding agent" width="100%">
 </p>
 
 <p align="center">

@@ -1,0 +1,31 @@
+name: "Suggest a change · 기능 제안"
+description: "Propose a focused improvement with an example of success."
+title: "[Idea] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        English and Korean are welcome. 한국어로 작성하셔도 됩니다.
+        Use synthetic examples only. Never post credentials, private prompts, customer records or security vulnerabilities here.
+        보안 취약점은 공개하지 말고 SECURITY.md의 비공개 제보 절차를 확인해 주세요.
+  - type: textarea
+    id: problem
+    attributes:
+      label: "What is difficult today? · 불편한 점"
+      description: "Name the component and the specific task."
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: "What would success look like? · 성공 조건"
+      description: "Describe an input and an observable result. Include a case that should stay blocked where relevant."
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: "Current workaround · 현재 대안"
+      description: "Describe any alternatives you have tried."
+    validations:
+      required: false

@@ -1,0 +1,24 @@
+name: "Ask a question · 질문"
+description: "Get help running a component or understanding a decision."
+title: "[Question] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        English and Korean are welcome. 한국어로 작성하셔도 됩니다.
+        Use synthetic examples only. Never post credentials, private prompts, customer records or security vulnerabilities here.
+        보안 취약점은 공개하지 말고 SECURITY.md의 비공개 제보 절차를 확인해 주세요.
+  - type: textarea
+    id: goal
+    attributes:
+      label: "What are you trying to do? · 질문"
+      description: "Name the component and the result you expected."
+    validations:
+      required: true
+  - type: textarea
+    id: tried
+    attributes:
+      label: "What have you tried? · 시도한 방법"
+      description: "Include the documentation step and a minimal example if useful."
+    validations:
+      required: false

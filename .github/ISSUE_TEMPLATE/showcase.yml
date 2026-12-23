@@ -1,0 +1,31 @@
+name: "Show your work · 사용 사례"
+description: "Share an experiment, an integration or a policy others can reproduce."
+title: "[Showcase] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        English and Korean are welcome. 한국어로 작성하셔도 됩니다.
+        Use synthetic examples only. Never post credentials, private prompts, customer records or security vulnerabilities here.
+        보안 취약점은 공개하지 말고 SECURITY.md의 비공개 제보 절차를 확인해 주세요.
+  - type: textarea
+    id: built
+    attributes:
+      label: "What did you build? · 만든 것"
+      description: "Describe the problem, component and result in a few lines."
+    validations:
+      required: true
+  - type: textarea
+    id: recipe
+    attributes:
+      label: "How can someone reproduce it? · 재현 방법"
+      description: "Give the smallest set of steps with synthetic inputs. Label mock and live results separately."
+    validations:
+      required: true
+  - type: textarea
+    id: lesson
+    attributes:
+      label: "What surprised you? · 배운 점"
+      description: "Include a limitation or a decision you would change."
+    validations:
+      required: false

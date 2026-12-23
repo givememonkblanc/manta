@@ -1,0 +1,38 @@
+name: "Report a bug · 오류 신고"
+description: "Report a reproducible defect without private data."
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        English and Korean are welcome. 한국어로 작성하셔도 됩니다.
+        Use synthetic examples only. Never post credentials, private prompts, customer records or security vulnerabilities here.
+        보안 취약점은 공개하지 말고 SECURITY.md의 비공개 제보 절차를 확인해 주세요.
+  - type: textarea
+    id: version
+    attributes:
+      label: "Component and environment · 실행 환경"
+      description: "Component, version or commit, OS and relevant toolchain versions."
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: "Steps to reproduce · 재현 방법"
+      description: "Use a local fixture. For routing bugs include the policy and simulated provider status."
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: "Expected behavior · 기대한 동작"
+      description: "For gateway failures include allowed routes, status and expected charges."
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: "Observed behavior · 실제 동작"
+      description: "Share a sanitized result, including attempts and charges if applicable."
+    validations:
+      required: true
