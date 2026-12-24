@@ -98,8 +98,14 @@ impl TerminalGuard {
     fn enter() -> Result<Self> {
         enable_raw_mode()?;
         let mut stdout = io::stdout();
-        // Leave mouse capture OFF by default so native terminal drag-select & copy always work.
-        execute!(stdout, EnterAlternateScreen, EnableBracketedPaste)?;
+        // Enable mouse capture by default so multi-line drag auto-copy (sidebar/border safe)
+        // and wheel scrolling work out of the box. Hold Shift or run `/mouse` for native select.
+        execute!(
+            stdout,
+            EnterAlternateScreen,
+            EnableMouseCapture,
+            EnableBracketedPaste
+        )?;
         Ok(Self)
     }
 }
@@ -133,7 +139,7 @@ pub async fn run_tui(
     let mut term_events = EventStream::new();
     let mut tick = tokio::time::interval(Duration::from_millis(85));
     let mut needs_redraw = true;
-    let mut mouse_captured = false;
+    let mut mouse_captured = true;
 
     while !app.should_quit {
         if needs_redraw {
@@ -374,11 +380,21 @@ fn copy_text_to_clipboard(text: &str) {
             &[("pbcopy", &[])]
         } else if cfg!(target_os = "windows") {
             &[("clip", &[])]
+        } else if std::env::var_os("WSL_DISTRO_NAME").is_some()
+            || std::env::var_os("WSL_INTEROP").is_some()
+        {
+            &[
+                ("clip.exe", &[]),
+                ("wl-copy", &[]),
+                ("xclip", &["-selection", "clipboard"]),
+                ("xsel", &["--clipboard", "--input"]),
+            ]
         } else {
             &[
                 ("wl-copy", &[]),
                 ("xclip", &["-selection", "clipboard"]),
                 ("xsel", &["--clipboard", "--input"]),
+                ("clip.exe", &[]),
             ]
         };
         for (cmd, args) in candidates {

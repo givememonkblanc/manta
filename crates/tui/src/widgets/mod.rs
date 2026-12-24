@@ -10,9 +10,10 @@ use ratatui::style::Modifier;
 
 use crate::app::{TextSelection, TuiApp};
 
-/// Computes the column bounds `(min_x, max_x_exclusive)` to clamp drag-selection so
-/// multi-line chat drags never pull in the right sidebar border or text.
-pub fn selection_column_bounds(area: Rect, app: &TuiApp, sel: &TextSelection) -> (u16, u16) {
+/// Computes the inner `(min_x, max_x_exclusive, min_y, max_y_exclusive)` bounds for a drag
+/// selection so dragging across the conversation pane never pulls in box borders, the right
+/// sidebar, or the prompt box below.
+pub fn selection_bounds(area: Rect, app: &TuiApp, sel: &TextSelection) -> (u16, u16, u16, u16) {
     let any_modal = app.pending_approval.is_some()
         || app.pending_question.is_some()
         || app.session_picker.is_some()
@@ -20,7 +21,7 @@ pub fn selection_column_bounds(area: Rect, app: &TuiApp, sel: &TextSelection) ->
         || app.api_key_prompt.is_some()
         || app.auth_modal.is_some();
 
-    if !any_modal && app.show_sidebar && area.width >= 84 {
+    if !any_modal {
         let usable_width = area.width.saturating_sub(2) as usize;
         let input_height = (app.input.display_rows_for_width(usable_width) as u16 + 2)
             .clamp(3, 10);
@@ -33,21 +34,41 @@ pub fn selection_column_bounds(area: Rect, app: &TuiApp, sel: &TextSelection) ->
                 Constraint::Length(1),
             ])
             .split(area);
-        let body = Layout::default()
-            .direction(Direction::Horizontal)
-            .constraints([Constraint::Percentage(72), Constraint::Percentage(28)])
-            .split(root[1]);
-        let chat = body[0];
-        let side = body[1];
+        let body_area = root[1];
         let (sx, sy) = sel.start;
-        if sy >= chat.y && sy < chat.y + chat.height {
-            if sx < chat.x + chat.width {
-                return (chat.x, chat.x + chat.width);
+        if sy >= body_area.y && sy < body_area.y + body_area.height {
+            let pane = if app.show_sidebar && area.width >= 84 {
+                let body = Layout::default()
+                    .direction(Direction::Horizontal)
+                    .constraints([Constraint::Percentage(72), Constraint::Percentage(28)])
+                    .split(body_area);
+                if sx < body[0].x + body[0].width {
+                    body[0]
+                } else {
+                    body[1]
+                }
+            } else {
+                body_area
+            };
+            if pane.width > 2 && pane.height > 2 {
+                return (
+                    pane.x + 1,
+                    pane.x + pane.width - 1,
+                    pane.y + 1,
+                    pane.y + pane.height - 1,
+                );
             }
-            return (side.x, side.x + side.width);
+            return (pane.x, pane.x + pane.width, pane.y, pane.y + pane.height);
         }
     }
-    (area.x, area.x + area.width)
+    (area.x, area.x + area.width, area.y, area.y + area.height)
+}
+
+/// Computes the column bounds `(min_x, max_x_exclusive)` to clamp drag-selection so
+/// multi-line chat drags never pull in the right sidebar border or text.
+pub fn selection_column_bounds(area: Rect, app: &TuiApp, sel: &TextSelection) -> (u16, u16) {
+    let (min_x, max_x, _, _) = selection_bounds(area, app, sel);
+    (min_x, max_x)
 }
 
 fn cell_display_width(sym: &str) -> u16 {
@@ -83,14 +104,13 @@ pub fn extract_selection_text(buf: &Buffer, app: &TuiApp, sel: &TextSelection) -
         return String::new();
     }
     let ((sc, sr), (ec, er)) = sel.normalized();
-    let (bound_min_x, bound_max_x) = selection_column_bounds(area, app, sel);
-    if bound_min_x >= bound_max_x {
+    let (bound_min_x, bound_max_x, bound_min_y, bound_max_y) = selection_bounds(area, app, sel);
+    if bound_min_x >= bound_max_x || bound_min_y >= bound_max_y {
         return String::new();
     }
 
-    let max_y = area.y + area.height - 1;
-    let r_start = sr.clamp(area.y, max_y);
-    let r_end = er.clamp(area.y, max_y);
+    let r_start = sr.clamp(bound_min_y, bound_max_y - 1);
+    let r_end = er.clamp(bound_min_y, bound_max_y - 1);
 
     let mut lines = Vec::new();
     for y in r_start..=r_end {
@@ -206,13 +226,12 @@ fn highlight_selection(frame: &mut Frame, app: &TuiApp, sel: &TextSelection) {
         return;
     }
     let ((sc, sr), (ec, er)) = sel.normalized();
-    let (bound_min_x, bound_max_x) = selection_column_bounds(area, app, sel);
-    if bound_min_x >= bound_max_x {
+    let (bound_min_x, bound_max_x, bound_min_y, bound_max_y) = selection_bounds(area, app, sel);
+    if bound_min_x >= bound_max_x || bound_min_y >= bound_max_y {
         return;
     }
-    let max_y = area.y + area.height - 1;
-    let r_start = sr.clamp(area.y, max_y);
-    let r_end = er.clamp(area.y, max_y);
+    let r_start = sr.clamp(bound_min_y, bound_max_y - 1);
+    let r_end = er.clamp(bound_min_y, bound_max_y - 1);
     let buf = frame.buffer_mut();
 
     for y in r_start..=r_end {

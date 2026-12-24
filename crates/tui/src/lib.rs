@@ -234,6 +234,20 @@ mod tests {
         let extracted = widgets::extract_selection_text(buf, &app, &sel);
         assert!(extracted.contains("한글 드래그 복사 테스트"));
         assert!(!extracted.contains("Session"));
+        assert!(!extracted.contains('│'));
+
+        // Multi-line drag all the way down across the chat pane must stay inside inner borders
+        let multi = app::TextSelection {
+            start: (1, 2),
+            end: (119, 34),
+            dragging: false,
+        };
+        let multi_text = widgets::extract_selection_text(buf, &app, &multi);
+        assert!(multi_text.contains("한글 드래그 복사 테스트"));
+        assert!(!multi_text.contains("Conversation"));
+        assert!(!multi_text.lines().any(|l| l.ends_with('│')));
+        assert!(!multi_text.contains("Session"));
+        assert!(!multi_text.contains("Prompt"));
 
         // Verify chat block selection mode (highlight, per-entry expand, code block extraction)
         app.entries.push(ChatEntry::Assistant(

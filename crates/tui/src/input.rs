@@ -344,7 +344,7 @@ const SLASH_COMMANDS: &[(&str, &str)] = &[
     ("/status", "Show session info, cost, checkpoints, and usage"),
     ("/copy", "Copy last assistant response to clipboard"),
     ("/select", "Select a message, code block, or tool box to expand/copy (Ctrl+E)"),
-    ("/mouse", "Toggle mouse capture (OFF = native drag select, ON = wheel scroll)"),
+    ("/mouse", "Toggle mouse capture (ON = drag auto-copy & wheel scroll, OFF = terminal select)"),
     ("/doctor", "Check auth, providers, local backends, and workspace"),
     ("/clear", "Start a fresh session and clear history"),
     ("/exit", "Quit manta"),
