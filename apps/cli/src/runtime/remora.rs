@@ -407,26 +407,126 @@ pub async fn prepare_remora_console(paths: &AppPaths) -> std::result::Result<Rem
 
 pub fn format_console_notice(info: &RemoraConsoleInfo) -> String {
     let started = if info.started_now {
-        " (로컬 Remora 자동 시작됨)"
+        " (started locally)"
     } else {
         ""
     };
     let ttl = if info.one_time {
-        " · 1회용 로그인, 60초 유효"
+        " · 60s link"
     } else {
         ""
     };
     if !info.has_models {
         format!(
-            "Remora 초기 설정{started}: 브라우저에서 아래 주소를 열어 API 키를 연결하세요{ttl}\n{}\n(`/remora` 로 브라우저 바로 열기 · `/remora copy` 로 링크만 복사)",
+            "Remora setup{started}: connect an API key in `/login` or open the console{ttl}\n{}",
             info.url
         )
     } else {
         format!(
-            "Remora Console{started} (API 키·라우팅·비용 관리{ttl}):\n{}\n(`/remora` 로 브라우저 바로 열기 · `/remora copy` 로 링크만 복사)",
+            "Remora Console{started}{ttl}: {}",
             info.url
         )
     }
+}
+
+fn form_encode(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for b in input.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(b as char);
+            }
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
+}
+
+async fn loopback_post_form(
+    path: &str,
+    body: &str,
+    cookie: Option<&str>,
+) -> Option<(u16, String, String)> {
+    let mut stream = tokio::time::timeout(
+        Duration::from_millis(450),
+        TcpStream::connect("127.0.0.1:8343"),
+    )
+    .await
+    .ok()?
+    .ok()?;
+    let mut req = format!(
+        "POST {path} HTTP/1.1\r\nHost: 127.0.0.1:8343\r\nConnection: close\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: {}\r\n",
+        body.len()
+    );
+    if let Some(c) = cookie {
+        req.push_str(&format!("Cookie: {c}\r\n"));
+    }
+    req.push_str("\r\n");
+    req.push_str(body);
+    tokio::time::timeout(Duration::from_millis(600), stream.write_all(req.as_bytes()))
+        .await
+        .ok()?
+        .ok()?;
+    let mut buf = Vec::new();
+    tokio::time::timeout(Duration::from_millis(1200), stream.read_to_end(&mut buf))
+        .await
+        .ok()?
+        .ok()?;
+    let text = String::from_utf8_lossy(&buf);
+    let (head, resp_body) = text.split_once("\r\n\r\n")?;
+    let status = head
+        .lines()
+        .next()?
+        .split_whitespace()
+        .nth(1)?
+        .parse::<u16>()
+        .ok()?;
+    Some((status, head.to_owned(), resp_body.to_owned()))
+}
+
+/// Syncs an API key saved in Manta `/login` directly into the local Remora router
+/// so users do not need to open a browser just to paste their key twice.
+pub async fn sync_api_key_to_remora(paths: &AppPaths, provider: &str, api_key: &str) -> bool {
+    let prov = provider.trim().to_ascii_lowercase();
+    if !matches!(prov.as_str(), "openai" | "anthropic" | "gemini") || api_key.trim().is_empty() {
+        return false;
+    }
+    if !super::model_picker::remora_is_reachable().await {
+        return false;
+    }
+    let dir = remora_dir(paths);
+    let Some(op_key) = read_local_key(&dir, "operator.key") else {
+        return false;
+    };
+    let login_body = format!("token={}", form_encode(&op_key));
+    let Some((login_status, login_head, _)) =
+        loopback_post_form("/console/login", &login_body, None).await
+    else {
+        return false;
+    };
+    if !(200..400).contains(&login_status) {
+        return false;
+    }
+    let cookie = login_head.lines().find_map(|line| {
+        let lower = line.to_ascii_lowercase();
+        if lower.starts_with("set-cookie:") {
+            let val = line.split_once(':')?.1.trim();
+            Some(val.split(';').next()?.trim().to_owned())
+        } else {
+            None
+        }
+    });
+    let Some(cookie) = cookie else {
+        return false;
+    };
+    let body = format!(
+        "provider={}&api_key={}",
+        form_encode(&prov),
+        form_encode(api_key.trim())
+    );
+    loopback_post_form("/console/providers", &body, Some(&cookie))
+        .await
+        .is_some_and(|(code, _, _)| (200..400).contains(&code))
 }
 
 pub async fn open_or_copy_remora_console(
@@ -439,8 +539,8 @@ pub async fn open_or_copy_remora_console(
     {
         let bin = install_remora_binary()
             .await
-            .map_err(|e| format!("Remora 자동 설치 실패: {e:#}"))?;
-        installed_msg = Some(format!("✓ Remora 자동 설치 완료 (`{}`).", bin.display()));
+            .map_err(|e| format!("Remora auto-install failed: {e:#}"))?;
+        installed_msg = Some(format!("Installed Remora ({}).", bin.display()));
     }
     let info = prepare_remora_console(paths).await?;
     let mut notes = Vec::new();
@@ -450,12 +550,15 @@ pub async fn open_or_copy_remora_console(
     notes.push(format_console_notice(&info));
     if open_browser {
         match crate::runtime::doctor::open_url_in_browser(&info.url) {
-            Ok(tool) => notes.push(format!("✓ 브라우저로 열었습니다 (`{tool}`).")),
-            Err(err) => notes.push(format!("브라우저 자동 열기 실패 ({err}) — 위 주소를 직접 열어주세요.")),
+            Ok(_) => notes.push("Opened in browser (link also copied).".to_string()),
+            Err(_) => {
+                if crate::runtime::doctor::copy_to_clipboard(&info.url).is_ok() {
+                    notes.push("Link copied to clipboard — paste in your browser.".to_string());
+                }
+            }
         }
-    }
-    if let Ok(tool) = crate::runtime::doctor::copy_to_clipboard(&info.url) {
-        notes.push(format!("✓ 클립보드에 링크가 복사되었습니다 (`{tool}`)."));
+    } else if crate::runtime::doctor::copy_to_clipboard(&info.url).is_ok() {
+        notes.push("Link copied to clipboard.".to_string());
     }
     Ok(notes.join("\n"))
 }

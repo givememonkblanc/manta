@@ -62,18 +62,17 @@ pub fn missing_cli_install_hint(backend: &str) -> String {
     match backend.trim().to_ascii_lowercase().as_str() {
         "codex" => {
             "Codex CLI (`codex`) is not installed.\n\
-             - Tip: You do **not** need Codex CLI to use your ChatGPT account — run `/login chatgpt` (native OAuth).\n\
+             - Tip: You do not need Codex CLI to use ChatGPT — run `/login chatgpt`.\n\
              - To install Codex CLI anyway: `npm install -g @openai/codex`."
                 .to_string()
         }
         "agy" => {
             "Google Antigravity CLI (`agy`) is not installed or not on your `PATH`.\n\
-             - Install `agy` and verify `which agy`, then retry `/login agy`.\n\
-             - Or connect immediately without external CLIs: run `/login` and choose **ChatGPT (OAuth)** or **Gemini / OpenAI / Anthropic API key**."
+             - Install `agy` and retry `/login agy`, or run `/login` to connect ChatGPT or a Gemini API key."
                 .to_string()
         }
         other => format!(
-            "`{other}` CLI is not installed on your `PATH`. Install it first or run `/login` to use ChatGPT OAuth or an API key."
+            "`{other}` CLI is not installed on your `PATH`. Install it first or run `/login` to use ChatGPT or an API key."
         ),
     }
 }
@@ -128,15 +127,19 @@ pub fn native_provider_is_ready(cfg: &ProviderConfig, ollama_up: bool) -> bool {
     }
 }
 
-/// Builds a unified `/model` & `/login` picker across native ChatGPT OAuth, Remora,
-/// API-key providers (OpenAI / Anthropic / Gemini), local Ollama, and external CLIs (Codex / AGY).
+/// Builds a unified `/model` & `/login` picker.
+/// - In `/model` (`login_only == false`), ready-to-use models appear at the top and
+///   unconfigured providers sit cleanly at the bottom under `Connect Provider`.
+/// - In `/login` (`login_only == true`), only clean setup/sign-in actions are shown.
 pub async fn build_unified_model_picker(
     paths: &AppPaths,
     active_native: Option<&ProviderConfig>,
     active_external: Option<&ExternalAgentClient>,
     login_only: bool,
 ) -> Vec<ModelPickerItem> {
-    let mut items = Vec::new();
+    let mut ready_items = Vec::new();
+    let mut setup_items = Vec::new();
+
     let saved_creds = load_saved_credentials(paths);
     let ui_state = load_ui_state(paths);
 
@@ -163,7 +166,7 @@ pub async fn build_unified_model_picker(
         None => String::new(),
     };
 
-    // 0. Recently used models pinned at the top (MRU)
+    // 0. Recently used models pinned at the very top (MRU)
     if !login_only {
         for recent in ui_state.recent_models.iter().take(3) {
             let (is_current, action, detail) = match recent.backend.as_str() {
@@ -201,7 +204,7 @@ pub async fn build_unified_model_picker(
                     recent.provider.clone(),
                 ),
             };
-            items.push(ModelPickerItem {
+            ready_items.push(ModelPickerItem {
                 id: recent.model.clone(),
                 group: "★ Recent".into(),
                 detail,
@@ -211,17 +214,115 @@ pub async fn build_unified_model_picker(
         }
     }
 
-    // 1. Native ChatGPT OAuth (works standalone without installing Codex CLI)
+    // 1. Remora (live routed models first when running)
+    {
+        let active_is_remora = active_native.is_some_and(|cfg| is_remora_url(&cfg.base_url));
+        let remora_token = remora_key(
+            &paths.config_dir,
+            Some(REMORA_BASE_URL),
+            &remora_product_name(),
+        )
+        .ok()
+        .flatten();
+        let remora_up = remora_is_reachable().await;
+
+        if !login_only && remora_up {
+            let mut probe_cfg = ProviderConfig::new(
+                ProviderKind::OpenAi,
+                remora_token.clone().unwrap_or_default(),
+            );
+            probe_cfg.model = active_native
+                .filter(|c| is_remora_url(&c.base_url))
+                .map(|c| c.model.clone())
+                .unwrap_or_else(|| "remora-gate".to_string());
+            probe_cfg.base_url = REMORA_BASE_URL.to_string();
+            let live = list_available_models(&probe_cfg).await;
+            let mut remora_models: Vec<String> = if live.is_empty() {
+                vec!["remora-gate".to_string()]
+            } else {
+                live.into_iter()
+                    .filter(|id| {
+                        // Hide internal test/alias clutter unless currently active.
+                        let is_cur = active_is_remora
+                            && active_native.is_some_and(|cfg| cfg.model == *id);
+                        is_cur
+                            || (!id.starts_with("smol-")
+                                && !matches!(
+                                    id.as_str(),
+                                    "coding-gpt" | "coding-neon" | "text-auto"
+                                ))
+                    })
+                    .collect()
+            };
+            remora_models.sort_by_key(|id| match id.as_str() {
+                "remora-gate" => (0, id.clone()),
+                "coding-auto" => (1, id.clone()),
+                _ => (2, id.clone()),
+            });
+            for id in remora_models {
+                let is_current =
+                    active_is_remora && active_native.is_some_and(|cfg| cfg.model == id);
+                let detail = if remora_token.is_none() {
+                    "key missing".into()
+                } else if id == "remora-gate" {
+                    "auto · smart cost routing".into()
+                } else if id.ends_with("-auto") {
+                    "auto route".into()
+                } else {
+                    "via Remora".into()
+                };
+                ready_items.push(ModelPickerItem {
+                    id: id.clone(),
+                    group: "Remora".into(),
+                    detail,
+                    is_current,
+                    action: ModelPickerAction::SelectNative {
+                        provider: "remora".into(),
+                        model: id,
+                    },
+                });
+            }
+        } else {
+            let remora_installed =
+                super::remora::find_remora_binary().is_some() || remora_token.is_some();
+            let model = active_native
+                .filter(|c| is_remora_url(&c.base_url))
+                .map(|c| c.model.clone())
+                .unwrap_or_else(|| "remora-gate".to_string());
+            let (id, detail) = if remora_up {
+                ("Remora (remora-gate)".into(), "running · smart cost routing".into())
+            } else if remora_installed {
+                ("Start Remora (remora-gate)".into(), "installed · auto-starts on select".into())
+            } else {
+                (
+                    "Install Remora (-43% API bill)".into(),
+                    "auto-downloads locally".into(),
+                )
+            };
+            setup_items.push(ModelPickerItem {
+                id,
+                group: if login_only { "Remora" } else { "Connect Provider" }.into(),
+                detail,
+                is_current: active_is_remora,
+                action: ModelPickerAction::SelectNative {
+                    provider: "remora".into(),
+                    model,
+                },
+            });
+        }
+    }
+
+    // 2. Native ChatGPT sign-in (works standalone without Codex CLI)
     if !login_only && chatgpt_authed {
         for id in fallback_models(ProviderKind::ChatGpt) {
             let detail = lookup_model(id)
-                .map(|m| format!("{}k ctx · OAuth", m.context_window / 1000))
-                .unwrap_or_else(|| "OAuth".into());
+                .map(|m| format!("{}k ctx", m.context_window / 1000))
+                .unwrap_or_default();
             let is_current = active_native
                 .is_some_and(|cfg| cfg.kind == ProviderKind::ChatGpt && cfg.model == *id);
-            items.push(ModelPickerItem {
+            ready_items.push(ModelPickerItem {
                 id: (*id).to_string(),
-                group: "ChatGPT (OAuth)".into(),
+                group: "ChatGPT".into(),
                 detail,
                 is_current,
                 action: ModelPickerAction::SelectNative {
@@ -231,13 +332,13 @@ pub async fn build_unified_model_picker(
             });
         }
     }
-    items.push(ModelPickerItem {
-        id: "Sign in with ChatGPT (OAuth)".into(),
-        group: "ChatGPT (OAuth)".into(),
+    setup_items.push(ModelPickerItem {
+        id: "Sign in with ChatGPT".into(),
+        group: if login_only { "ChatGPT" } else { "Connect Provider" }.into(),
         detail: if chatgpt_authed {
-            "signed in · no CLI needed".into()
+            "signed in".into()
         } else {
-            "no CLI required".into()
+            "browser sign-in".into()
         },
         is_current: false,
         action: ModelPickerAction::LoginBackend {
@@ -245,8 +346,7 @@ pub async fn build_unified_model_picker(
         },
     });
 
-    // 2. API-key native providers (OpenAI API, Anthropic, Gemini)
-    let mut key_actions = Vec::new();
+    // 3. API-key native providers (OpenAI, Anthropic, Gemini)
     for (kind, group_label) in [
         (ProviderKind::OpenAi, "OpenAI API"),
         (ProviderKind::Anthropic, "Anthropic API"),
@@ -276,7 +376,7 @@ pub async fn build_unified_model_picker(
                 let is_current = active_native.is_some_and(|cfg| {
                     cfg.kind == kind && !is_remora_url(&cfg.base_url) && cfg.model == id
                 });
-                items.push(ModelPickerItem {
+                ready_items.push(ModelPickerItem {
                     id: id.clone(),
                     group: group_label.into(),
                     detail,
@@ -287,9 +387,9 @@ pub async fn build_unified_model_picker(
                     },
                 });
             }
-            items.push(ModelPickerItem {
+            setup_items.push(ModelPickerItem {
                 id: format!("Update {group_label} key"),
-                group: group_label.into(),
+                group: "Connect Provider".into(),
                 detail: "configured".into(),
                 is_current: false,
                 action: ModelPickerAction::SetApiKey {
@@ -297,107 +397,20 @@ pub async fn build_unified_model_picker(
                 },
             });
         } else {
-            key_actions.push(ModelPickerItem {
+            setup_items.push(ModelPickerItem {
                 id: format!(
                     "{} {group_label} key",
                     if has_key { "Update" } else { "Set" }
                 ),
-                group: "API Keys".into(),
+                group: if login_only { "API Keys" } else { "Connect Provider" }.into(),
                 detail: if has_key {
                     "configured".into()
                 } else {
-                    "save locally (0600)".into()
+                    "saved locally · syncs to Remora".into()
                 },
                 is_current: false,
                 action: ModelPickerAction::SetApiKey {
                     provider: p_str.into(),
-                },
-            });
-        }
-    }
-    items.extend(key_actions);
-
-    // 3. Remora (Manta's local routing gateway)
-    {
-        let active_is_remora = active_native.is_some_and(|cfg| is_remora_url(&cfg.base_url));
-        let remora_token = remora_key(
-            &paths.config_dir,
-            Some(REMORA_BASE_URL),
-            &remora_product_name(),
-        )
-        .ok()
-        .flatten();
-        let remora_up = remora_is_reachable().await;
-
-        if !login_only && remora_up {
-            let mut probe_cfg = ProviderConfig::new(
-                ProviderKind::OpenAi,
-                remora_token.clone().unwrap_or_default(),
-            );
-            probe_cfg.model = active_native
-                .filter(|c| is_remora_url(&c.base_url))
-                .map(|c| c.model.clone())
-                .unwrap_or_else(|| "chat".to_string());
-            probe_cfg.base_url = REMORA_BASE_URL.to_string();
-            let live = list_available_models(&probe_cfg).await;
-            let mut remora_models: Vec<String> = if live.is_empty() {
-                vec!["remora-gate".to_string()]
-            } else {
-                live
-            };
-            remora_models.sort_by_key(|id| match id.as_str() {
-                "remora-gate" => (0, id.clone()),
-                s if s.ends_with("-auto") || s.starts_with("coding-") => (1, id.clone()),
-                _ => (2, id.clone()),
-            });
-            for id in remora_models {
-                let is_current =
-                    active_is_remora && active_native.is_some_and(|cfg| cfg.model == id);
-                let detail = if remora_token.is_none() {
-                    "key missing".into()
-                } else if id == "remora-gate" {
-                    "auto · Remora console".into()
-                } else if id.ends_with("-auto") || id.starts_with("coding-") {
-                    "auto route".into()
-                } else {
-                    "gateway".into()
-                };
-                items.push(ModelPickerItem {
-                    id: id.clone(),
-                    group: "Remora".into(),
-                    detail,
-                    is_current,
-                    action: ModelPickerAction::SelectNative {
-                        provider: "remora".into(),
-                        model: id,
-                    },
-                });
-            }
-        } else {
-            let remora_installed =
-                super::remora::find_remora_binary().is_some() || remora_token.is_some();
-            let model = active_native
-                .filter(|c| is_remora_url(&c.base_url))
-                .map(|c| c.model.clone())
-                .unwrap_or_else(|| "remora-gate".to_string());
-            let (id, detail) = if remora_up {
-                (model.clone(), "running (127.0.0.1:8343)".into())
-            } else if remora_installed {
-                (model.clone(), "installed · offline (run `remora start`)".into())
-            } else {
-                (
-                    "Install & start Remora (recommended · -43% API cost)".into(),
-                    "auto-downloads to ~/.local/bin/remora".into(),
-                )
-            };
-            items.push(ModelPickerItem {
-                id,
-                group: "Remora".into(),
-                detail,
-                is_current: active_is_remora,
-                action: ModelPickerAction::SelectNative {
-                    provider: "remora".into(),
-                    model,
                 },
             });
         }
@@ -419,7 +432,8 @@ pub async fn build_unified_model_picker(
             for id in ollama_models.into_iter().take(show_count) {
                 let is_current = active_native
                     .is_some_and(|cfg| cfg.kind == ProviderKind::Ollama && cfg.model == id);
-                items.push(ModelPickerItem {
+                let target = if login_only { &mut setup_items } else { &mut ready_items };
+                target.push(ModelPickerItem {
                     id: id.clone(),
                     group: "Ollama (Local)".into(),
                     detail: "running".into(),
@@ -430,16 +444,16 @@ pub async fn build_unified_model_picker(
                     },
                 });
             }
-        } else {
+        } else if ollama_installed || login_only {
             let default_model = ProviderKind::Ollama.default_model().to_string();
             let detail = if ollama_installed {
-                "installed · not running (`ollama serve`)".into()
+                "installed · start with `ollama serve`".into()
             } else {
-                "not installed · select for guide".into()
+                "local offline AI (optional)".into()
             };
-            items.push(ModelPickerItem {
-                id: default_model.clone(),
-                group: "Ollama (Local)".into(),
+            setup_items.push(ModelPickerItem {
+                id: "Ollama (Local)".into(),
+                group: if login_only { "Ollama (Local)" } else { "Connect Provider" }.into(),
                 detail,
                 is_current: false,
                 action: ModelPickerAction::SelectNative {
@@ -450,14 +464,13 @@ pub async fn build_unified_model_picker(
         }
     }
 
-    // 5. External CLIs (optional: Codex CLI & Google AGY CLI)
+    // 5. External CLIs (only shown when actually installed so uninstalled CLIs never clutter the menu)
     if !login_only {
         if active_ext_kind == Some(ExternalBackendKind::Codex)
             && let Some(client) = active_external
         {
-            let models = client.available_models().await;
-            for m in models {
-                items.push(ModelPickerItem {
+            for m in client.available_models().await {
+                ready_items.push(ModelPickerItem {
                     is_current: m.id == active_ext_model,
                     group: "Codex CLI".into(),
                     detail: if m.name != m.id { m.name } else { String::new() },
@@ -469,18 +482,8 @@ pub async fn build_unified_model_picker(
                 });
             }
         } else if codex_installed && codex_authed {
-            items.push(ModelPickerItem {
-                id: "Codex CLI (default)".into(),
-                group: "Codex CLI".into(),
-                detail: String::new(),
-                is_current: false,
-                action: ModelPickerAction::SelectBackend {
-                    backend: "codex".into(),
-                    model: String::new(),
-                },
-            });
             for model in ["gpt-5.4", "gpt-5.3-codex", "o4-mini", "o3"] {
-                items.push(ModelPickerItem {
+                ready_items.push(ModelPickerItem {
                     id: model.into(),
                     group: "Codex CLI".into(),
                     detail: String::new(),
@@ -493,29 +496,28 @@ pub async fn build_unified_model_picker(
             }
         }
     }
-    items.push(ModelPickerItem {
-        id: "Sign in with Codex CLI".into(),
-        group: "External CLIs".into(),
-        detail: if !codex_installed {
-            "external CLI not installed".into()
-        } else if codex_authed || active_ext_kind == Some(ExternalBackendKind::Codex) {
-            "signed in".into()
-        } else {
-            "external CLI OAuth".into()
-        },
-        is_current: false,
-        action: ModelPickerAction::LoginBackend {
-            backend: "codex".into(),
-        },
-    });
+    if codex_installed {
+        setup_items.push(ModelPickerItem {
+            id: "Sign in with Codex CLI".into(),
+            group: if login_only { "External CLIs" } else { "Connect Provider" }.into(),
+            detail: if codex_authed || active_ext_kind == Some(ExternalBackendKind::Codex) {
+                "signed in".into()
+            } else {
+                "CLI sign-in".into()
+            },
+            is_current: false,
+            action: ModelPickerAction::LoginBackend {
+                backend: "codex".into(),
+            },
+        });
+    }
 
     if !login_only {
         if active_ext_kind == Some(ExternalBackendKind::Agy)
             && let Some(client) = active_external
         {
-            let models = client.available_models().await;
-            for m in models {
-                items.push(ModelPickerItem {
+            for m in client.available_models().await {
+                ready_items.push(ModelPickerItem {
                     is_current: m.id == active_ext_model,
                     group: "Google (AGY)".into(),
                     detail: if m.name != m.id { m.name } else { String::new() },
@@ -527,7 +529,7 @@ pub async fn build_unified_model_picker(
                 });
             }
         } else if agy_installed && agy_authed {
-            items.push(ModelPickerItem {
+            ready_items.push(ModelPickerItem {
                 id: "AGY (default)".into(),
                 group: "Google (AGY)".into(),
                 detail: String::new(),
@@ -539,23 +541,24 @@ pub async fn build_unified_model_picker(
             });
         }
     }
-    items.push(ModelPickerItem {
-        id: "Sign in with Google (AGY)".into(),
-        group: "External CLIs".into(),
-        detail: if !agy_installed {
-            "external CLI not installed".into()
-        } else if agy_authed {
-            "signed in".into()
-        } else {
-            "external CLI OAuth".into()
-        },
-        is_current: false,
-        action: ModelPickerAction::LoginBackend {
-            backend: "agy".into(),
-        },
-    });
+    if agy_installed {
+        setup_items.push(ModelPickerItem {
+            id: "Sign in with Google (AGY)".into(),
+            group: if login_only { "External CLIs" } else { "Connect Provider" }.into(),
+            detail: if agy_authed {
+                "signed in".into()
+            } else {
+                "CLI sign-in".into()
+            },
+            is_current: false,
+            action: ModelPickerAction::LoginBackend {
+                backend: "agy".into(),
+            },
+        });
+    }
 
-    items
+    ready_items.extend(setup_items);
+    ready_items
 }
 
 #[cfg(test)]
@@ -563,7 +566,7 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn unified_picker_exposes_native_chatgpt_oauth_api_keys_and_external_clis() {
+    async fn unified_picker_exposes_native_chatgpt_and_api_keys_cleanly() {
         let root = std::env::temp_dir().join(format!("manta-picker-{}", uuid::Uuid::new_v4()));
         let paths = AppPaths {
             config_dir: root.join("config"),
@@ -575,21 +578,19 @@ mod tests {
                 backend: "chatgpt".into()
             }));
         assert!(items.iter().any(|i| i.action
-            == ModelPickerAction::LoginBackend {
-                backend: "codex".into()
-            }));
-        assert!(items.iter().any(|i| i.action
-            == ModelPickerAction::LoginBackend {
-                backend: "agy".into()
-            }));
-        assert!(items.iter().any(|i| i.action
             == ModelPickerAction::SetApiKey {
                 provider: "openai".into()
             }));
+        assert!(items.iter().any(|i| i.action
+            == ModelPickerAction::SetApiKey {
+                provider: "gemini".into()
+            }));
 
         let full_items = build_unified_model_picker(&paths, None, None, false).await;
-        assert!(full_items.iter().any(|i| i.group == "Remora"));
-        assert!(full_items.iter().any(|i| i.group == "ChatGPT (OAuth)"));
+        assert!(full_items.iter().any(|i| i.action
+            == ModelPickerAction::LoginBackend {
+                backend: "chatgpt".into()
+            }));
     }
 
     #[test]

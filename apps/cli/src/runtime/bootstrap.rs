@@ -283,10 +283,6 @@ pub async fn build_runtime_with_extra_mcp(
     ));
     if !lsp_manager.is_empty() {
         register_lsp_tools(&mut registry, Arc::clone(&lsp_manager));
-        startup_notices.push(format!(
-            "Enabled LSP code intelligence ({}) — lsp_definition, lsp_references, lsp_symbols",
-            lsp_manager.languages().join(", ")
-        ));
     }
 
     let session_store: Arc<dyn SessionStore> =
@@ -380,7 +376,12 @@ pub async fn build_runtime_with_extra_mcp(
     let using_remora = super::env::is_remora_url(&provider_cfg.base_url);
     if interactive && (using_remora || (provider_cfg.api_key.is_empty() && remora_installed)) {
         match super::remora::prepare_remora_console(&paths).await {
-            Ok(info) => startup_notices.push(super::remora::format_console_notice(&info)),
+            // Stay clean on startup when Remora is already configured with models.
+            // Only show the setup notice when the user still needs to connect a provider.
+            Ok(info) if !info.has_models => {
+                startup_notices.push(super::remora::format_console_notice(&info));
+            }
+            Ok(_) => {}
             Err(err) if using_remora => startup_notices.push(format!("Remora: {err}")),
             Err(_) => {}
         }

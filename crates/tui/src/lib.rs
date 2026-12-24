@@ -202,7 +202,7 @@ mod tests {
             .iter()
             .map(|c| c.symbol())
             .collect();
-        assert!(long_screen.contains("accounts.google.com OAuth URL"));
+        assert!(long_screen.contains("accounts.google.com sign-in link ready"));
         assert!(!long_screen.contains("response_type=code"));
 
         // Verify drag selection extracts text cleanly (including Korean wide chars) without sidebar bleed

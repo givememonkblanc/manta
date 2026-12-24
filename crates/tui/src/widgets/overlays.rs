@@ -455,14 +455,16 @@ pub fn draw_api_key_prompt(frame: &mut Frame, prompt: &ApiKeyPrompt, full: Rect)
 }
 
 pub fn draw_auth_modal(frame: &mut Frame, modal: &AuthModal, spinner: &str, full: Rect) {
-    let area = centered_rect(78, 62, full);
+    let area = centered_rect(78, 56, full);
     frame.render_widget(Clear, area);
 
+    let title = if modal.backend.eq_ignore_ascii_case("chatgpt") {
+        " Sign in with ChatGPT — Esc to cancel ".to_string()
+    } else {
+        format!(" Sign in: {} — Esc to cancel ", modal.backend)
+    };
     let outer = Block::default()
-        .title(format!(
-            " Sign in: {} ({}) — Esc to cancel ",
-            modal.backend, modal.command
-        ))
+        .title(title)
         .borders(Borders::ALL)
         .border_style(Style::default().fg(Color::Cyan));
     let inner = outer.inner(area);
@@ -485,10 +487,7 @@ pub fn draw_auth_modal(frame: &mut Frame, modal: &AuthModal, spinner: &str, full
                 .add_modifier(Modifier::BOLD),
         ),
         Span::styled(
-            format!(
-                "Waiting for {} sign-in inside manta (complete in browser or enter code below)...",
-                modal.backend
-            ),
+            "Waiting for browser sign-in...",
             Style::default().fg(Color::White),
         ),
     ])];
@@ -496,10 +495,10 @@ pub fn draw_auth_modal(frame: &mut Frame, modal: &AuthModal, spinner: &str, full
         let hint = modal
             .status_hint
             .as_deref()
-            .unwrap_or("URL 감지됨 · 박스 클릭 대신 단축키로 열거나 복사하세요");
+            .unwrap_or("Ready");
         header_lines.push(Line::from(vec![
             Span::styled(
-                " [Ctrl+O] 브라우저 열기  [Ctrl+Y] URL 복사 ",
+                " [Ctrl+O] Open browser  [Ctrl+Y] Copy link ",
                 Style::default()
                     .fg(Color::Black)
                     .bg(Color::Cyan)
@@ -513,7 +512,7 @@ pub fn draw_auth_modal(frame: &mut Frame, modal: &AuthModal, spinner: &str, full
 
     let mut log_lines: Vec<Line<'static>> = if modal.lines.is_empty() {
         vec![Line::from(Span::styled(
-            " Starting login flow...",
+            " Starting sign-in...",
             Style::default().fg(Color::DarkGray),
         ))]
     } else {
@@ -530,13 +529,13 @@ pub fn draw_auth_modal(frame: &mut Frame, modal: &AuthModal, spinner: &str, full
                             .unwrap_or("login");
                         return Line::from(vec![
                             Span::styled(
-                                format!(" {host} OAuth URL 감지됨 "),
+                                format!(" {host} sign-in link ready "),
                                 Style::default()
                                     .fg(Color::Cyan)
                                     .add_modifier(Modifier::BOLD),
                             ),
                             Span::styled(
-                                "(긴 URL 줄바꿈 깨짐 방지 → Ctrl+O 열기 / Ctrl+Y 복사)",
+                                "(Ctrl+O to open · Ctrl+Y to copy)",
                                 Style::default().fg(Color::DarkGray),
                             ),
                         ]);
@@ -561,7 +560,7 @@ pub fn draw_auth_modal(frame: &mut Frame, modal: &AuthModal, spinner: &str, full
         .wrap(Wrap { trim: false })
         .block(
             Block::default()
-                .title(" Output / URL ")
+                .title(" Status ")
                 .borders(Borders::ALL)
                 .border_style(Style::default().fg(Color::DarkGray)),
         );
@@ -569,7 +568,7 @@ pub fn draw_auth_modal(frame: &mut Frame, modal: &AuthModal, spinner: &str, full
 
     let input_display = if modal.input.is_empty() {
         Span::styled(
-            " (optional: paste code / press Enter to send, Esc to cancel)",
+            " (optional) paste redirected URL or code, then press Enter",
             Style::default().fg(Color::DarkGray),
         )
     } else {
@@ -582,7 +581,7 @@ pub fn draw_auth_modal(frame: &mut Frame, modal: &AuthModal, spinner: &str, full
     };
     let input_box = Paragraph::new(Line::from(input_display)).block(
         Block::default()
-            .title(" Response ")
+            .title(" Manual fallback (SSH / remote) ")
             .borders(Borders::ALL)
             .border_style(Style::default().fg(Color::DarkGray)),
     );

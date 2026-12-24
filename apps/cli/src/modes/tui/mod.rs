@@ -906,21 +906,17 @@ fn start_native_chatgpt_auth(
 
     let _ = updates.send(UiUpdate::AuthStarted {
         backend: "chatgpt".to_string(),
-        command: "ChatGPT OAuth (PKCE — no Codex CLI required)".to_string(),
+        command: "browser sign-in".to_string(),
     });
     let _ = updates.send(UiUpdate::AuthOutput(format!("Open in browser: {auth_url}")));
 
     match open_url_in_browser(&auth_url) {
-        Ok(tool) => {
-            let _ = updates.send(UiUpdate::AuthStatus(format!(
-                "✓ 브라우저로 열었습니다 ({tool}) · 완료되면 자동 연결됩니다"
-            )));
+        Ok(_) => {
+            let _ = updates.send(UiUpdate::AuthStatus("Browser opened".to_string()));
         }
         Err(_) => {
-            if let Ok(tool) = copy_to_clipboard(&auth_url) {
-                let _ = updates.send(UiUpdate::AuthStatus(format!(
-                    "✓ URL 클립보드 복사됨 ({tool}) · 브라우저에 붙여넣으세요 (Ctrl+O 열기)"
-                )));
+            if copy_to_clipboard(&auth_url).is_ok() {
+                let _ = updates.send(UiUpdate::AuthStatus("Link copied".to_string()));
             }
         }
     }
@@ -941,11 +937,11 @@ fn start_native_chatgpt_auth(
         .await
         {
             Ok(listener) => {
-                let _ = upd.send(UiUpdate::AuthOutput(format!(
-                    "Listening for callback on http://localhost:{CHATGPT_CALLBACK_PORT}/auth/callback"
-                )));
                 let _ = upd.send(UiUpdate::AuthOutput(
-                    "Or paste the redirected callback URL / code below and press Enter (WSL/SSH fallback)."
+                    "Complete sign-in in your browser — Manta connects automatically.".to_string(),
+                ));
+                let _ = upd.send(UiUpdate::AuthOutput(
+                    "On SSH/remote? Press Ctrl+Y to copy the link, then paste the final URL below."
                         .to_string(),
                 ));
                 Some(tokio::spawn(async move {
@@ -1082,7 +1078,11 @@ fn send_sync(agent: &Agent, provider_cfg: &ProviderConfig, tx: &mpsc::UnboundedS
     let context_window = lookup_model(&provider_cfg.model)
         .map(|m| m.context_window)
         .unwrap_or(128_000);
-    let estimated_cost_usd = estimate_usage_cost_usd(&provider_cfg.model, &usage);
+    let estimated_cost_usd = if provider_cfg.kind == ProviderKind::ChatGpt {
+        Some(0.0)
+    } else {
+        estimate_usage_cost_usd(&provider_cfg.model, &usage)
+    };
     let _ = tx.send(UiUpdate::SyncState {
         provider: native_provider_badge(provider_cfg),
         model: provider_cfg.model.clone(),

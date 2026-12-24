@@ -74,17 +74,27 @@ pub fn lookup_model(id: &str) -> Option<ModelInfo> {
             cache_read_cost_per_million: 0.08,
         });
     }
-    if lower.contains("gemini-2.5-pro") {
+    if lower.contains("gemini-4") || lower.contains("gemini-2.5-pro") {
         return Some(ModelInfo {
             provider: ProviderKind::Gemini,
-            id: "gemini-2.5-pro",
+            id: "gemini-pro",
             context_window: 1_000_000,
             input_cost_per_million: 1.25,
             output_cost_per_million: 10.0,
             cache_read_cost_per_million: 0.31,
         });
     }
-    if lower.contains("gemini-2.5") || lower.contains("gemini-2.0") {
+    if lower.contains("gemini-3.5") || lower.contains("flash-lite") {
+        return Some(ModelInfo {
+            provider: ProviderKind::Gemini,
+            id: "gemini-flash-lite",
+            context_window: 1_000_000,
+            input_cost_per_million: 0.25,
+            output_cost_per_million: 1.50,
+            cache_read_cost_per_million: 0.06,
+        });
+    }
+    if lower.contains("gemini-2.5") || lower.contains("gemini-2.0") || lower.contains("gemini") {
         return Some(ModelInfo {
             provider: ProviderKind::Gemini,
             id: "gemini-flash",
@@ -92,6 +102,30 @@ pub fn lookup_model(id: &str) -> Option<ModelInfo> {
             input_cost_per_million: 0.15,
             output_cost_per_million: 0.60,
             cache_read_cost_per_million: 0.04,
+        });
+    }
+    if lower.contains("deepseek") {
+        return Some(ModelInfo {
+            provider: ProviderKind::OpenAi,
+            id: "deepseek",
+            context_window: 128_000,
+            input_cost_per_million: 0.28,
+            output_cost_per_million: 0.42,
+            cache_read_cost_per_million: 0.07,
+        });
+    }
+    if lower == "remora-gate"
+        || lower.ends_with("-auto")
+        || lower.starts_with("coding-")
+        || lower == "remora/auto"
+    {
+        return Some(ModelInfo {
+            provider: ProviderKind::OpenAi,
+            id: "remora-gate",
+            context_window: 200_000,
+            input_cost_per_million: 0.90,
+            output_cost_per_million: 4.50,
+            cache_read_cost_per_million: 0.22,
         });
     }
     if lower.contains("gpt-4o-mini") {
@@ -136,12 +170,12 @@ pub fn lookup_model(id: &str) -> Option<ModelInfo> {
     }
     if lower.contains("gpt-5") {
         return Some(ModelInfo {
-            provider: ProviderKind::ChatGpt,
+            provider: ProviderKind::OpenAi,
             id: "gpt-5",
             context_window: 272_000,
-            input_cost_per_million: 0.0,
-            output_cost_per_million: 0.0,
-            cache_read_cost_per_million: 0.0,
+            input_cost_per_million: 2.5,
+            output_cost_per_million: 15.0,
+            cache_read_cost_per_million: 0.625,
         });
     }
     if lower.contains("gpt-4o") {

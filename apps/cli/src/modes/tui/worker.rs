@@ -331,6 +331,14 @@ impl WorkerCtx {
                     )));
                     return;
                 }
+                let synced_remora =
+                    crate::runtime::remora::sync_api_key_to_remora(&self.paths, &provider, &api_key)
+                        .await;
+                let sync_note = if synced_remora {
+                    " (also synced to local Remora)"
+                } else {
+                    ""
+                };
                 let default_model = ProviderKind::from_str(&provider)
                     .map(|k| k.default_model().to_string())
                     .unwrap_or_default();
@@ -357,7 +365,7 @@ impl WorkerCtx {
                             );
                             send_sync(&ag, &nat.provider_cfg, &self.worker_updates);
                             let _ = self.worker_updates.send(UiUpdate::Notice(format!(
-                                "Saved API key for `{provider}` (0600). {msg}"
+                                "Saved API key for `{provider}`{sync_note}. {msg}"
                             )));
                             let items = build_unified_model_picker(
                                 &self.paths,
