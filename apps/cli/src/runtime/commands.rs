@@ -98,9 +98,12 @@ pub async fn execute_slash_command(raw_cmd: &str, ctx: &mut CommandContext<'_>) 
                 .to_string(),
         ),
         "remora" => CommandOutcome::OpenRemoraConsole {
-            open_browser: args
-                .first()
-                .is_some_and(|a| matches!(a.to_ascii_lowercase().as_str(), "open" | "browser")),
+            open_browser: !args.first().is_some_and(|a| {
+                matches!(
+                    a.to_ascii_lowercase().as_str(),
+                    "copy" | "link" | "url" | "no-open"
+                )
+            }),
         },
         "fork" => {
             let old_id = ctx.agent.session_id().to_string();

@@ -53,9 +53,9 @@ pub async fn execute_backend_slash_command(
             ))
         }
         "remora" => SlashOutcome::OpenRemoraConsole {
-            open_browser: matches!(
+            open_browser: !matches!(
                 arg.trim().to_ascii_lowercase().as_str(),
-                "open" | "browser"
+                "copy" | "link" | "url" | "no-open"
             ),
         },
         "sessions" => match client.list_sessions().await {

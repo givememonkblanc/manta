@@ -198,8 +198,25 @@ pub fn open_url_in_browser(url: &str) -> Result<&'static str, String> {
         &[("open", &[])]
     } else if cfg!(target_os = "windows") {
         &[("cmd", &["/C", "start", ""])]
-    } else {
+    } else if std::env::var_os("WSL_DISTRO_NAME").is_some()
+        || std::env::var_os("WSL_INTEROP").is_some()
+    {
+        &[
+            ("wslview", &[]),
+            ("explorer.exe", &[]),
+            ("cmd.exe", &["/C", "start", ""]),
+            ("xdg-open", &[]),
+        ]
+    } else if std::env::var("DISPLAY")
+        .ok()
+        .is_some_and(|v| !v.trim().is_empty())
+        || std::env::var("WAYLAND_DISPLAY")
+            .ok()
+            .is_some_and(|v| !v.trim().is_empty())
+    {
         &[("xdg-open", &[]), ("wslview", &[])]
+    } else {
+        return Err("No GUI display detected (headless/SSH session)".to_string());
     };
     for (cmd, args) in candidates {
         if std::process::Command::new(cmd)

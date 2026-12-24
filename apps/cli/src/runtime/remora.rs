@@ -418,12 +418,12 @@ pub fn format_console_notice(info: &RemoraConsoleInfo) -> String {
     };
     if !info.has_models {
         format!(
-            "Remora 초기 설정{started}: 브라우저에서 아래 주소를 열어 API 키를 연결하세요{ttl}\n{}\n(`/remora open` 으로 바로 열기 · `/remora` 로 새 링크 발급 + 클립보드 복사)",
+            "Remora 초기 설정{started}: 브라우저에서 아래 주소를 열어 API 키를 연결하세요{ttl}\n{}\n(`/remora` 로 브라우저 바로 열기 · `/remora copy` 로 링크만 복사)",
             info.url
         )
     } else {
         format!(
-            "Remora Console{started} (API 키·라우팅·비용 관리{ttl}):\n{}\n(`/remora open` 으로 바로 열기 · `/remora` 로 새 링크 발급 + 클립보드 복사)",
+            "Remora Console{started} (API 키·라우팅·비용 관리{ttl}):\n{}\n(`/remora` 로 브라우저 바로 열기 · `/remora copy` 로 링크만 복사)",
             info.url
         )
     }
