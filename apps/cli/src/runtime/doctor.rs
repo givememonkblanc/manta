@@ -42,6 +42,28 @@ pub async fn run_doctor_report(
     .is_some();
     let remora_up = remora_is_reachable().await;
 
+    // Web search backend availability (used by `web_search`).
+    let env_set = |name: &str| {
+        std::env::var(name)
+            .map(|v| !v.trim().is_empty())
+            .unwrap_or(false)
+    };
+    let brave_ok = env_set("BRAVE_SEARCH_API_KEY");
+    let tavily_ok = env_set("TAVILY_API_KEY");
+    let searxng_ok = env_set("SEARXNG_BASE_URL");
+    let custom_ok = env_set("RUSTCODE_SEARCH_API_URL");
+    let web_search_status = if custom_ok {
+        "custom API (RUSTCODE_SEARCH_API_URL)"
+    } else if brave_ok {
+        "Brave Search API"
+    } else if tavily_ok {
+        "Tavily API"
+    } else if searxng_ok {
+        "SearXNG (self-hosted)"
+    } else {
+        "DuckDuckGo (no API key; may be rate-limited / blocked)"
+    };
+
     let ollama_installed = super::model_picker::command_exists("ollama");
     let ollama_ok = super::model_picker::ollama_is_reachable(None).await;
     let chatgpt_oauth = saved_creds.get_oauth("chatgpt").is_some();
@@ -77,6 +99,7 @@ pub async fn run_doctor_report(
          - Google (AGY CLI): {}\n\
          - API keys: openai={} | anthropic={} | gemini={}\n\
          - Local: ollama={} | remora={}\n\
+         - Web search: {}\n\
          - Config: `{}` (MCP: {}, LSP: {}, permissions: {})",
         if chatgpt_oauth { "signed in (no CLI needed)" } else { "not signed in (`/login chatgpt`)" },
         if codex_bin { "installed" } else { "not found" },
@@ -104,6 +127,7 @@ pub async fn run_doctor_report(
             (false, true) => "configured (not running)",
             (false, false) => "not configured",
         },
+        web_search_status,
         paths.config_file().display(),
         runtime_cfg.mcp_servers.len(),
         runtime_cfg.lsp_servers.len(),

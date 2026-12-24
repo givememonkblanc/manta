@@ -110,7 +110,16 @@ impl Progress {
                 // Commands and writes are ordered barriers in both flat batches and graphs.
                 match call.name.as_str() {
                     "edit_file" | "apply_patch" | "write_file" => {
-                        self.edited_without_command = true
+                        self.edited_without_command = true;
+                        // A successful file edit changes workspace state, so re-running
+                        // a previously failing `run_command` (e.g. `cargo test`) is a fresh
+                        // verification attempt rather than an unchanged retry. Keep the
+                        // entry so `unresolved()` stays true until the command passes.
+                        for (g, i, attempts) in &mut self.failures {
+                            if history[*g].tool_calls[*i].name == "run_command" {
+                                *attempts = 0;
+                            }
+                        }
                     }
                     "run_command" if result.exit_code == Some(0) => {
                         self.edited_without_command = false
@@ -188,6 +197,30 @@ impl Progress {
 #[cfg(test)]
 mod observations {
     use super::*;
+    use crate::types::ToolResult;
+
+    fn call_msg(id: &str, name: &str, args: serde_json::Value) -> Message {
+        Message::assistant(
+            "",
+            vec![ToolCall {
+                id: id.into(),
+                name: name.into(),
+                arguments: args,
+            }],
+        )
+    }
+
+    fn result_msg(id: &str, name: &str, ok: bool, exit_code: Option<i32>) -> Message {
+        Message::tool(ToolResult {
+            tool_call_id: id.into(),
+            tool_name: name.into(),
+            output: if ok { "ok".into() } else { "failed".into() },
+            is_error: !ok,
+            exit_code,
+            images: Vec::new(),
+        })
+    }
+
     #[test]
     fn timestamps_do_not_hide_stalls_and_polling_is_bounded_by_the_turn_budget() {
         for (left, right, same) in [
@@ -206,6 +239,70 @@ mod observations {
             ("unchanged", "unchanged", true),
         ] {
             assert_eq!(same_observation(left, right), same);
+        }
+    }
+
+    #[test]
+    fn successful_file_edit_resets_run_command_retry_streak_without_clearing_unresolved() {
+        let registry = ToolRegistry::new();
+        let mut progress = Progress::default();
+        let mut history = Vec::new();
+        let test_args = serde_json::json!({"command": "cargo test"});
+
+        // Fail -> Edit -> Fail -> Edit -> Fail -> Edit -> Fail (4 failures with edits in between)
+        for round in 0..4 {
+            let g_cmd = history.len();
+            history.push(call_msg(
+                &format!("cmd{round}"),
+                "run_command",
+                test_args.clone(),
+            ));
+            history.push(result_msg(&format!("cmd{round}"), "run_command", false, Some(1)));
+            progress
+                .observe(&history, g_cmd, &registry)
+                .expect("failing test after an edit must not trigger unchanged-retry abort");
+            assert!(progress.unresolved());
+
+            let g_edit = history.len();
+            history.push(call_msg(
+                &format!("edit{round}"),
+                "edit_file",
+                serde_json::json!({"path": "src/lib.rs", "round": round}),
+            ));
+            history.push(result_msg(&format!("edit{round}"), "edit_file", true, None));
+            progress.observe(&history, g_edit, &registry).unwrap();
+            assert!(
+                progress.unresolved(),
+                "editing alone does not resolve a previously failing test"
+            );
+        }
+
+        // Finally passing the test clears `unresolved()`.
+        let g_pass = history.len();
+        history.push(call_msg("pass", "run_command", test_args.clone()));
+        history.push(result_msg("pass", "run_command", true, Some(0)));
+        progress.observe(&history, g_pass, &registry).unwrap();
+        assert!(!progress.unresolved());
+
+        // Without edits in between, 3 consecutive identical failures still stop the turn.
+        for retry in 0..3 {
+            let g = history.len();
+            history.push(call_msg(
+                &format!("stall{retry}"),
+                "run_command",
+                test_args.clone(),
+            ));
+            history.push(result_msg(&format!("stall{retry}"), "run_command", false, Some(1)));
+            let res = progress.observe(&history, g, &registry);
+            if retry < 2 {
+                assert!(res.is_ok());
+            } else {
+                assert!(
+                    res.unwrap_err()
+                        .to_string()
+                        .contains("3 consecutive failures")
+                );
+            }
         }
     }
 }

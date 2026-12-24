@@ -1,9 +1,11 @@
+use std::collections::HashSet;
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use async_trait::async_trait;
 use reqwest::Client;
 use rustcode_core::{Tool, ToolContext, ToolOutput};
+use scraper::{ElementRef, Html, Selector};
 use serde_json::{Value, json};
 
 use super::html::{decode_html_entities, html_to_clean_text};
@@ -132,6 +134,44 @@ impl WebSearchTool {
             }
         }
         Ok(lines.join("\n\n"))
+    }
+
+    async fn search_searxng(
+        &self,
+        base_url: &str,
+        query: &str,
+        limit: usize,
+    ) -> Result<Vec<(String, String, String)>> {
+        let base = base_url.trim_end_matches('/');
+        let url = format!("{base}/search");
+        let resp = self
+            .client
+            .get(&url)
+            .query(&[("q", query), ("format", "json")])
+            .send()
+            .await
+            .with_context(|| format!("Failed to reach SearXNG at {url}"))?;
+        if !resp.status().is_success() {
+            bail!("SearXNG returned HTTP {}", resp.status());
+        }
+        let val: Value = resp.json().await?;
+        let mut out = Vec::new();
+        if let Some(arr) = val.get("results").and_then(|v| v.as_array()) {
+            for item in arr.iter().take(limit) {
+                let title = item.get("title").and_then(|v| v.as_str()).unwrap_or("");
+                let url = item.get("url").and_then(|v| v.as_str()).unwrap_or("");
+                let snippet = item
+                    .get("content")
+                    .or_else(|| item.get("snippet"))
+                    .and_then(|v| v.as_str())
+                    .map(html_to_clean_text)
+                    .unwrap_or_default();
+                if !title.trim().is_empty() && !url.trim().is_empty() {
+                    out.push((title.trim().to_string(), url.trim().to_string(), snippet));
+                }
+            }
+        }
+        Ok(out)
     }
 
     async fn search_wikipedia_fallback(
@@ -297,16 +337,35 @@ impl Tool for WebSearchTool {
             }
         }
 
-        let mut results = match self.search_ddg_lite(query, limit).await {
-            Ok(r) => {
-                any_succeeded = true;
-                r
+        let mut results = if let Ok(searxng_url) = std::env::var("SEARXNG_BASE_URL")
+            && !searxng_url.trim().is_empty()
+        {
+            match self.search_searxng(searxng_url.trim(), query, limit).await {
+                Ok(r) => {
+                    any_succeeded = true;
+                    r
+                }
+                Err(e) => {
+                    errors.push(format!("searxng: {e:#}"));
+                    Vec::new()
+                }
             }
-            Err(e) => {
-                errors.push(format!("ddg_lite: {e:#}"));
-                Vec::new()
-            }
+        } else {
+            Vec::new()
         };
+
+        if results.is_empty() {
+            results = match self.search_ddg_lite(query, limit).await {
+                Ok(r) => {
+                    any_succeeded = true;
+                    r
+                }
+                Err(e) => {
+                    errors.push(format!("ddg_lite: {e:#}"));
+                    Vec::new()
+                }
+            };
+        }
         if results.is_empty() {
             match self.search_ddg_html(query, limit).await {
                 Ok(r) => {
@@ -333,11 +392,17 @@ impl Tool for WebSearchTool {
                     errors.join(" | ")
                 )));
             }
+            let backend_note = if errors.is_empty() {
+                ""
+            } else {
+                " Backends attempted: ddg_lite, ddg_html, wikipedia (some returned no extractable results)."
+            };
             return Ok(ToolOutput::ok(format!(
-                "No web search results extracted for '{query}'. Try a simpler query or fetch a specific known URL with `web_fetch`."
+                "No web search results extracted for '{query}'. Try a simpler query or fetch a specific known URL with `web_fetch`.{backend_note}"
             )));
         }
 
+        let results = dedupe_results(results);
         let formatted: Vec<String> = results
             .into_iter()
             .enumerate()
@@ -354,69 +419,61 @@ impl Tool for WebSearchTool {
 }
 
 pub fn parse_ddg_lite_results(html: &str, limit: usize) -> Vec<(String, String, String)> {
-    parse_ddg_entries(html, limit, "result-link", "result-snippet", &["</td>"])
+    parse_ddg_result_blocks(html, limit, ".result-link", ".result-snippet")
 }
 
 pub fn parse_ddg_html_results(html: &str, limit: usize) -> Vec<(String, String, String)> {
-    parse_ddg_entries(
-        html,
-        limit,
-        "result__a",
-        "result__snippet",
-        &["</a>", "</div>"],
-    )
+    parse_ddg_result_blocks(html, limit, ".result__a", ".result__snippet")
 }
 
-fn parse_ddg_entries(
+fn parse_ddg_result_blocks(
     html: &str,
     limit: usize,
-    link_marker: &str,
-    snippet_marker: &str,
-    snippet_closers: &[&str],
+    link_selector: &str,
+    snippet_selector: &str,
 ) -> Vec<(String, String, String)> {
-    let mut results = Vec::new();
-    let mut cursor = 0;
+    let Ok(link_sel) = Selector::parse(link_selector) else {
+        return Vec::new();
+    };
+    let Ok(snippet_sel) = Selector::parse(snippet_selector) else {
+        return Vec::new();
+    };
+    let document = Html::parse_document(html);
 
-    while results.len() < limit {
-        let Some(pos) = html[cursor..].find(link_marker) else {
-            break;
+    // Walk the document once, in order, so each snippet is attached to the
+    // link that precedes it. Index-based pairing shifts every later result
+    // when one result has no snippet.
+    let mut results: Vec<(String, String, String)> = Vec::new();
+    let mut current_has_snippet = false;
+    for node in document.root_element().descendants() {
+        let Some(el) = ElementRef::wrap(node) else {
+            continue;
         };
-        let abs = cursor + pos;
-        let tag_start = html[..abs].rfind('<').unwrap_or(abs);
-        let Some(tag_end_rel) = html[tag_start..].find('>') else {
-            break;
-        };
-        let tag_end = tag_start + tag_end_rel;
-        let open_tag = &html[tag_start..=tag_end];
-        let href = extract_attr(open_tag, "href")
-            .map(|u| unwrap_ddg_redirect(&decode_html_entities(&u)))
-            .unwrap_or_default();
-
-        let Some(close_rel) = html[tag_end + 1..].find("</a>") else {
-            break;
-        };
-        let title = html_to_clean_text(&html[tag_end + 1..tag_end + 1 + close_rel]);
-        cursor = tag_end + 1 + close_rel + 4;
-
-        let next_link = html[cursor..]
-            .find(link_marker)
-            .unwrap_or(html.len() - cursor);
-        let window = &html[cursor..cursor + next_link];
-        let snippet = window
-            .find(snippet_marker)
-            .and_then(|s_pos| {
-                let gt = window[s_pos..].find('>')?;
-                let body_start = s_pos + gt + 1;
-                let end = snippet_closers
-                    .iter()
-                    .find_map(|closer| window[body_start..].find(closer))
-                    .unwrap_or(window.len() - body_start);
-                Some(html_to_clean_text(&window[body_start..body_start + end]))
-            })
-            .unwrap_or_default();
-
-        if !title.is_empty() && !href.is_empty() {
-            results.push((title, href, snippet));
+        if link_sel.matches(&el) {
+            if results.len() >= limit {
+                break;
+            }
+            let Some(href) = el.value().attr("href") else {
+                continue;
+            };
+            let href = unwrap_ddg_redirect(&decode_html_entities(href));
+            if href.is_empty() {
+                continue;
+            }
+            let title = html_to_clean_text(&el.text().collect::<String>());
+            if title.is_empty() {
+                continue;
+            }
+            results.push((title, href, String::new()));
+            current_has_snippet = false;
+        } else if snippet_sel.matches(&el) && !current_has_snippet {
+            if let Some(last) = results.last_mut() {
+                let snippet = html_to_clean_text(&el.text().collect::<String>());
+                if !snippet.is_empty() {
+                    last.2 = snippet;
+                    current_has_snippet = true;
+                }
+            }
         }
     }
     results
@@ -436,17 +493,27 @@ fn percent_encode_wiki_title(raw: &str) -> String {
     out
 }
 
-fn extract_attr(tag: &str, attr: &str) -> Option<String> {
-    for quote in ['"', '\''] {
-        let pat = format!("{attr}={quote}");
-        if let Some(idx) = tag.find(&pat) {
-            let start = idx + pat.len();
-            if let Some(end) = tag[start..].find(quote) {
-                return Some(tag[start..start + end].to_string());
-            }
+pub fn dedupe_results(results: Vec<(String, String, String)>) -> Vec<(String, String, String)> {
+    let mut seen = HashSet::new();
+    let mut out = Vec::with_capacity(results.len());
+    for (title, url, snippet) in results {
+        let normalized = normalize_result_url(&url);
+        if normalized.is_empty() || !seen.insert(normalized) {
+            continue;
         }
+        out.push((title, url, snippet));
     }
-    None
+    out
+}
+
+pub fn normalize_result_url(url: &str) -> String {
+    let trimmed = url.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    let unwrapped = unwrap_ddg_redirect(trimmed);
+    let no_fragment = unwrapped.split('#').next().unwrap_or("");
+    no_fragment.trim_end_matches('/').to_string()
 }
 
 fn unwrap_ddg_redirect(url: &str) -> String {

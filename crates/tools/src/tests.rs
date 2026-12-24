@@ -201,13 +201,60 @@ fn web_html_cleaner_strips_scripts_styles_and_parses_ddg_lite() {
     assert!(clean.contains("Title & News"));
     assert!(clean.contains("Hello world"));
 
-    let ddg = r#"<a rel="nofollow" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2Fpost&rut=1" class='result-link'>Example Post</a>
-        <td class='result-snippet'>Great summary &amp; facts.</td>"#;
+    // DDG lite renders results as table rows; a bare <td> outside a <table>
+    // is dropped by the HTML5 parser, so the fixture must keep the table.
+    let ddg = r#"<table>
+        <tr><td><a rel="nofollow" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2Fpost&rut=1" class='result-link'>Example Post</a></td></tr>
+        <tr><td class='result-snippet'>Great summary &amp; facts.</td></tr>
+        </table>"#;
     let parsed = web::parse_ddg_lite_results(ddg, 5);
     assert_eq!(parsed.len(), 1);
     assert_eq!(parsed[0].0, "Example Post");
     assert_eq!(parsed[0].1, "https://example.com/post");
     assert_eq!(parsed[0].2, "Great summary & facts.");
+
+    // Modern DuckDuckGo HTML layout (result__a + result__snippet)
+    let ddg_html = r#"<html><body><div class="result results_links results_links_deep web-result">
+        <h2 class="result__title"><a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.org%2Fdocs&rut=abc">Rust docs</a></h2>
+        <a class="result__snippet" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.org%2Fdocs">Read the Rust book online.</a>
+        </div></body></html>"#;
+    let parsed_html = web::parse_ddg_html_results(ddg_html, 5);
+    assert_eq!(parsed_html.len(), 1);
+    assert_eq!(parsed_html[0].0, "Rust docs");
+    assert_eq!(parsed_html[0].1, "https://example.org/docs");
+    assert_eq!(parsed_html[0].2, "Read the Rust book online.");
+
+    // A result without a snippet must not shift later snippets onto it.
+    let ddg_gap = r#"<html><body>
+        <div class="result"><a class="result__a" href="https://a.example/">First</a></div>
+        <div class="result"><a class="result__a" href="https://b.example/">Second</a>
+        <a class="result__snippet" href="https://b.example/">Second snippet</a></div>
+        </body></html>"#;
+    let gap = web::parse_ddg_html_results(ddg_gap, 5);
+    assert_eq!(gap.len(), 2);
+    assert_eq!(gap[0].2, "");
+    assert_eq!(gap[1].2, "Second snippet");
+
+    let deduped = web::dedupe_results(vec![
+        (
+            "A".to_string(),
+            "https://example.org/docs#intro".to_string(),
+            "one".to_string(),
+        ),
+        (
+            "B".to_string(),
+            "https://example.org/docs/".to_string(),
+            "two".to_string(),
+        ),
+        (
+            "C".to_string(),
+            "https://example.org/other".to_string(),
+            "three".to_string(),
+        ),
+    ]);
+    assert_eq!(deduped.len(), 2);
+    assert_eq!(deduped[0].0, "A");
+    assert_eq!(deduped[1].0, "C");
 }
 
 #[tokio::test]
