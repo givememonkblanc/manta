@@ -86,7 +86,7 @@ pub struct Cli {
     #[arg(long, global = true)]
     pub hub_token: Option<String>,
 
-    /// Shell sandbox mode: off, bwrap (Linux bubblewrap), strict, or auto
+    /// Shell sandbox mode: off, bwrap (Linux bubblewrap), strict, docker (cross-platform container), or auto
     #[arg(long, global = true)]
     pub sandbox: Option<String>,
 

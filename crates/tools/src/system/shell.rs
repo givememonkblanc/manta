@@ -217,20 +217,100 @@ impl Tool for RunCommandTool {
     }
 }
 
+/// Default container image used when `SandboxMode::Docker` is active.
+const DEFAULT_DOCKER_SANDBOX_IMAGE: &str = "alpine:3.20";
+
+fn build_docker_args(
+    ws_str: &str,
+    cmd_str: &str,
+    image: &str,
+    allow_network: bool,
+) -> Result<Vec<String>> {
+    let trimmed = image.trim();
+    if trimmed.is_empty()
+        || trimmed.starts_with('-')
+        || trimmed.chars().any(|c| c.is_whitespace() || c.is_control())
+    {
+        bail!("Invalid MANTA_SANDBOX_IMAGE value: `{image}`");
+    }
+    let mut args = vec![
+        "run".to_string(),
+        "--rm".to_string(),
+        "--read-only".to_string(),
+        "--tmpfs".to_string(),
+        "/tmp:rw,nosuid".to_string(),
+        "--pids-limit=256".to_string(),
+        "--memory=1g".to_string(),
+    ];
+    if !allow_network {
+        args.push("--network=none".to_string());
+    }
+    args.extend([
+        "-v".to_string(),
+        format!("{ws_str}:/workspace"),
+        "--workdir".to_string(),
+        "/workspace".to_string(),
+        trimmed.to_string(),
+        "sh".to_string(),
+        "-c".to_string(),
+        cmd_str.to_string(),
+    ]);
+    Ok(args)
+}
+
 /// Constructs a workspace-scoped shell `Command` honoring `ctx.sandbox_mode()` and Unix process groups.
 pub(crate) fn build_shell_command(cmd_str: &str, ctx: &ToolContext) -> Result<Command> {
     let mode = ctx.sandbox_mode();
-    let use_bwrap = match mode {
-        SandboxMode::Bwrap | SandboxMode::Strict => true,
-        SandboxMode::Auto => bwrap_available(),
-        SandboxMode::Off => false,
+    let env_docker_image = std::env::var("MANTA_SANDBOX_IMAGE")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+
+    let use_docker = match mode {
+        SandboxMode::Docker => true,
+        SandboxMode::Auto => {
+            !bwrap_usable() && env_docker_image.is_some() && docker_available()
+        }
+        _ => false,
     };
 
-    let mut cmd = if cfg!(target_os = "windows") {
-        let mut c = Command::new("cmd");
-        c.args(["/C", cmd_str]);
+    let use_bwrap = match mode {
+        SandboxMode::Bwrap | SandboxMode::Strict => true,
+        SandboxMode::Auto => !use_docker && bwrap_usable(),
+        SandboxMode::Docker | SandboxMode::Off => false,
+    };
+
+    let mut cmd = if use_docker {
+        if !docker_available() {
+            bail!(
+                "Sandbox mode ({mode:?}) requested, but `docker` is not installed on PATH."
+            );
+        }
+        let ws = ctx
+            .workspace_root
+            .canonicalize()
+            .unwrap_or_else(|_| ctx.workspace_root.clone());
+        let ws_str = ws.display().to_string();
+        let image = env_docker_image
+            .as_deref()
+            .unwrap_or(DEFAULT_DOCKER_SANDBOX_IMAGE);
+        let allow_network = matches!(
+            std::env::var("MANTA_SANDBOX_ALLOW_NET")
+                .ok()
+                .as_deref()
+                .map(str::trim),
+            Some("1" | "true" | "yes")
+        );
+        let args = build_docker_args(&ws_str, cmd_str, image, allow_network)?;
+        let mut c = Command::new("docker");
+        c.args(args);
         c
     } else if use_bwrap {
+        if cfg!(target_os = "windows") {
+            bail!(
+                "Sandbox mode ({mode:?}) requires Linux bubblewrap (`bwrap`); use `--sandbox docker` on Windows."
+            );
+        }
         if !bwrap_available() {
             bail!(
                 "Sandbox mode ({mode:?}) requested, but `bwrap` (bubblewrap) is not installed on PATH."
@@ -265,6 +345,10 @@ pub(crate) fn build_shell_command(cmd_str: &str, ctx: &ToolContext) -> Result<Co
             c.arg("--unshare-net");
         }
         c.args(["--", "bash", "-c", cmd_str]);
+        c
+    } else if cfg!(target_os = "windows") {
+        let mut c = Command::new("cmd");
+        c.args(["/C", cmd_str]);
         c
     } else {
         let mut c = Command::new("bash");
@@ -417,4 +501,72 @@ pub fn bwrap_available() -> bool {
         };
         std::env::split_paths(&path_var).any(|dir| dir.join("bwrap").is_file())
     })
+}
+
+/// Checks whether `bwrap` is both installed and permitted to create namespaces in this environment.
+pub fn bwrap_usable() -> bool {
+    static USABLE: OnceLock<bool> = OnceLock::new();
+    *USABLE.get_or_init(|| {
+        if cfg!(target_os = "windows") || !bwrap_available() {
+            return false;
+        }
+        std::process::Command::new("bwrap")
+            .args(["--ro-bind", "/", "/", "--", "true"])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
+    })
+}
+
+pub fn docker_available() -> bool {
+    static AVAILABLE: OnceLock<bool> = OnceLock::new();
+    *AVAILABLE.get_or_init(|| {
+        let Some(path_var) = std::env::var_os("PATH") else {
+            return false;
+        };
+        let bin = if cfg!(target_os = "windows") {
+            "docker.exe"
+        } else {
+            "docker"
+        };
+        std::env::split_paths(&path_var).any(|dir| dir.join(bin).is_file())
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sandbox_mode_parses_docker_aliases() {
+        assert_eq!(SandboxMode::from_str_lossy("docker"), SandboxMode::Docker);
+        assert_eq!(
+            SandboxMode::from_str_lossy("container"),
+            SandboxMode::Docker
+        );
+        assert_eq!(SandboxMode::from_str_lossy("strict"), SandboxMode::Strict);
+        assert_eq!(SandboxMode::from_str_lossy("auto"), SandboxMode::Auto);
+        assert_eq!(SandboxMode::from_str_lossy("off"), SandboxMode::Off);
+    }
+
+    #[test]
+    fn docker_sandbox_args_lock_down_network_fs_and_workspace() {
+        let args = build_docker_args("/tmp/ws", "echo hi", "alpine:3.20", false).unwrap();
+        assert!(args.contains(&"--rm".to_string()));
+        assert!(args.contains(&"--read-only".to_string()));
+        assert!(args.contains(&"--network=none".to_string()));
+        assert!(args.contains(&"--pids-limit=256".to_string()));
+        assert!(args.contains(&"--memory=1g".to_string()));
+        assert!(args.contains(&"/tmp/ws:/workspace".to_string()));
+        assert_eq!(args[args.len() - 4..], ["alpine:3.20", "sh", "-c", "echo hi"]);
+    }
+
+    #[test]
+    fn docker_sandbox_args_allow_network_opt_in_and_reject_bad_image() {
+        let args = build_docker_args("/tmp/ws", "cargo test", "rust:1.85-slim", true).unwrap();
+        assert!(!args.contains(&"--network=none".to_string()));
+        assert!(build_docker_args("/tmp/ws", "ls", "--privileged", false).is_err());
+        assert!(build_docker_args("/tmp/ws", "ls", "alpine:3.20; rm -rf /", false).is_err());
+    }
 }

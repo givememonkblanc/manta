@@ -249,7 +249,7 @@ pub struct RuntimeConfig {
     pub budget: Option<crate::agent::budget::Limits>,
     #[serde(default)]
     pub prompt_caching: Option<bool>,
-    /// Optional OS sandbox mode for shell commands: "off" (default), "bwrap", "strict", or "auto".
+    /// Optional OS/container sandbox mode for shell commands: "off" (default), "bwrap", "strict", "docker", or "auto".
     #[serde(default)]
     pub sandbox: Option<String>,
     #[serde(default)]

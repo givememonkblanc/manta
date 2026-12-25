@@ -27,6 +27,7 @@ pub enum SandboxMode {
     Off,
     Bwrap,
     Strict,
+    Docker,
     Auto,
 }
 
@@ -35,6 +36,7 @@ impl SandboxMode {
         match raw.trim().to_ascii_lowercase().as_str() {
             "bwrap" | "bubblewrap" => Self::Bwrap,
             "strict" | "bwrap-strict" => Self::Strict,
+            "docker" | "container" => Self::Docker,
             "auto" => Self::Auto,
             _ => Self::Off,
         }

@@ -202,7 +202,14 @@ pub async fn build_runtime_with_extra_mcp(
     let (approval_tx, approval_rx) = mpsc::unbounded_channel();
     let (question_tx, question_rx) = mpsc::unbounded_channel();
 
-    let env_sandbox = std::env::var("RUSTCODE_SANDBOX").ok();
+    let env_sandbox = std::env::var("MANTA_SANDBOX")
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+        .or_else(|| {
+            std::env::var("RUSTCODE_SANDBOX")
+                .ok()
+                .filter(|v| !v.trim().is_empty())
+        });
     let sandbox_mode = cli
         .sandbox
         .as_deref()
