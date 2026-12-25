@@ -49,6 +49,12 @@ class Provider(BaseHTTPRequestHandler):
         self.wfile.write(payload)
 
 
+# Documented `--verify` exit-code contract: 0 verified, 10 check still failing,
+# 11 unverified/incomplete, 12 acceptance command could not run, 2 usage error.
+EXPECTED_EXIT = {"exhausted": 10, "no-repair": 10, "diagnostic": 10, "step-limit-fail": 10,
+                 "deny": 12, "plan": 2}
+
+
 def run(binary, case, checks_expected, success, check_reef=False):
     with tempfile.TemporaryDirectory() as tmp, ThreadingHTTPServer(("127.0.0.1", 0), Provider) as server:
         root = Path(tmp)
@@ -86,7 +92,9 @@ def run(binary, case, checks_expected, success, check_reef=False):
         count = len(check_log.read_text().splitlines()) if check_log.exists() else 0
         output = proc.stdout + proc.stderr
         ready = (ws / "result.txt").is_file() and (ws / "result.txt").read_text() == "ready"
-        passed = ((proc.returncode == 0) == success and count == checks_expected
+        expected_exit = EXPECTED_EXIT.get(case, 0)
+        passed = (proc.returncode == expected_exit and (proc.returncode == 0) == success
+                  and count == checks_expected
                   and ready == (case in ("repair", "already-valid", "step-limit-pass", "shell-repair"))
                   and ("DRAFT_FINISHED" in output) == (case in ("unchecked-control", "already-valid"))
                   and (case != "repair" or server.saw_failure))

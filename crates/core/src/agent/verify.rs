@@ -1,8 +1,8 @@
-use super::{Agent, TurnSnapshot};
+use super::{Agent, TurnSnapshot, VerifyFailure, VerifyFailureKind};
 use crate::event::AgentEvent;
 use crate::tool::ToolContext;
 use crate::types::{Message, ToolCall};
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
@@ -27,13 +27,20 @@ impl Agent {
     ) -> Result<bool> {
         progress.attempts += 1;
         let number = progress.attempts;
-        anyhow::ensure!(number <= MAX_CHECKS, "Acceptance check budget exhausted");
-        if let Some((mutations, previous)) = &progress.last_failure {
-            anyhow::ensure!(
-                turn.completed_mutations > *mutations
-                    && self.repair_baseline(cancel).await? != *previous,
-                "Acceptance check still failed: no observed workspace repair"
-            );
+        if number > MAX_CHECKS {
+            return Err(VerifyFailure::error(
+                VerifyFailureKind::CheckFailed,
+                "Acceptance check budget exhausted",
+            ));
+        }
+        if let Some((mutations, previous)) = &progress.last_failure
+            && !(turn.completed_mutations > *mutations
+                && self.repair_baseline(cancel).await? != *previous)
+        {
+            return Err(VerifyFailure::error(
+                VerifyFailureKind::CheckFailed,
+                "Acceptance check still failed: no observed workspace repair",
+            ));
         }
         let call = ToolCall {
             id: format!("verify_{}", uuid::Uuid::new_v4().simple()),
@@ -52,7 +59,10 @@ impl Agent {
             .await;
         self.persist_session_including_empty().await?;
         if cancelled || cancel.is_cancelled() {
-            bail!("Acceptance check cancelled");
+            return Err(VerifyFailure::error(
+                VerifyFailureKind::Incomplete,
+                "Acceptance check cancelled",
+            ));
         }
         let result = self
             .history
@@ -70,7 +80,10 @@ impl Agent {
                 )));
                 Ok(false)
             }
-            _ => bail!("Acceptance check could not run: {}", result.output),
+            _ => Err(VerifyFailure::error(
+                VerifyFailureKind::CouldNotRun,
+                format!("Acceptance check could not run: {}", result.output),
+            )),
         }
     }
 

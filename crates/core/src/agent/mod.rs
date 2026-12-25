@@ -10,7 +10,9 @@ mod session;
 pub mod subagent;
 #[cfg(test)]
 mod tests;
+mod verdict;
 mod verify;
+pub use verdict::{VerifyFailure, VerifyFailureKind};
 
 use std::sync::Arc;
 
@@ -541,9 +543,12 @@ impl Agent {
                         continue;
                     }
                     Ok(false) => {
-                        turn_err = Some(anyhow::anyhow!(
-                            "Acceptance check failed after {} check(s); repair budget exhausted",
-                            checks.attempts
+                        turn_err = Some(VerifyFailure::error(
+                            VerifyFailureKind::CheckFailed,
+                            format!(
+                                "Acceptance check failed after {} check(s); repair budget exhausted",
+                                checks.attempts
+                            ),
                         ));
                         break;
                     }
@@ -689,7 +694,10 @@ impl Agent {
                     }
                 }
                 Ok(false) => {
-                    turn_err = Some(anyhow::anyhow!("Acceptance check failed at the step limit"))
+                    turn_err = Some(VerifyFailure::error(
+                        VerifyFailureKind::CheckFailed,
+                        "Acceptance check failed at the step limit",
+                    ))
                 }
                 Err(err) => turn_err = Some(err),
             }
@@ -776,8 +784,9 @@ impl Agent {
             && !cancel.is_cancelled()
             && self.ledger.outcome != RunOutcome::Verified
         {
-            turn_err = Some(anyhow::anyhow!(
-                "Unresolved operations prevent verified completion"
+            turn_err = Some(VerifyFailure::error(
+                VerifyFailureKind::Incomplete,
+                "Unresolved operations prevent verified completion",
             ));
         }
         if last_inference_step.is_some() && self.ledger.outcome == RunOutcome::Verified {
@@ -803,7 +812,10 @@ impl Agent {
         .await?;
 
         if verify.is_some() && cancel.is_cancelled() {
-            anyhow::bail!("Verified run cancelled");
+            return Err(VerifyFailure::error(
+                VerifyFailureKind::Incomplete,
+                "Verified run cancelled",
+            ));
         }
         if let Some(err) = turn_err {
             return Err(err);

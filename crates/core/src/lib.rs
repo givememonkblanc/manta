@@ -8,7 +8,9 @@ pub use domain::{config, context, event, mode, types};
 pub use ports::{hooks, provider, storage, tool};
 
 pub use agent::ledger::{ExecutionLedger, RunOutcome};
-pub use agent::{Agent, AgentConfig, SteeringHandle, UndoOutcome};
+pub use agent::{
+    Agent, AgentConfig, SteeringHandle, UndoOutcome, VerifyFailure, VerifyFailureKind,
+};
 pub use domain::config::{
     HookEvent, HookRule, LspServerSpec, McpServerSpec, McpTransportSpec, PermissionAction,
     PermissionPolicy, PermissionRule, RuntimeConfig,

@@ -78,11 +78,11 @@ pub struct Cli {
     #[arg(long, global = true)]
     pub auto: bool,
 
-    /// Optional rustcode-hub URL (e.g. http://127.0.0.1:7700) to enable remote device/screen tools
+    /// Optional manta-hub URL (e.g. http://127.0.0.1:7700) to enable remote device/screen tools
     #[arg(long, global = true)]
     pub hub: Option<String>,
 
-    /// Optional rustcode-hub auth token (otherwise reads RUSTCODE_HUB_TOKEN)
+    /// Optional manta-hub auth token (otherwise reads MANTA_HUB_TOKEN, or legacy RUSTCODE_HUB_TOKEN)
     #[arg(long, global = true)]
     pub hub_token: Option<String>,
 
@@ -99,7 +99,13 @@ pub struct Cli {
     pub prompt: Option<String>,
 
     /// Acceptance command for a native one-shot prompt. Allow up to two repair attempts.
-    #[arg(long, global = true, requires = "prompt", conflicts_with = "plan", value_name = "COMMAND")]
+    #[arg(
+        long,
+        global = true,
+        requires = "prompt",
+        conflicts_with = "plan",
+        value_name = "COMMAND"
+    )]
     pub verify: Option<String>,
 
     /// Run as a standard Agent Client Protocol (ACP) server over stdio
@@ -130,8 +136,25 @@ impl Cli {
     }
 }
 
+/// Process exit code for a failed run. `--verify` failures use the documented 10/11/12
+/// contract (see `rustcode_core::VerifyFailureKind`); everything else stays `1`.
+fn exit_code_for(err: &anyhow::Error) -> u8 {
+    err.downcast_ref::<rustcode_core::VerifyFailure>()
+        .map_or(1, |failure| failure.kind.exit_code())
+}
+
 #[tokio::main]
-async fn main() -> Result<()> {
+async fn main() -> std::process::ExitCode {
+    match run().await {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(err) => {
+            eprintln!("Error: {err:#}");
+            std::process::ExitCode::from(exit_code_for(&err))
+        }
+    }
+}
+
+async fn run() -> Result<()> {
     let cli = Cli::parse();
     if cli.acp || matches!(cli.command, Some(Commands::Acp)) {
         anyhow::ensure!(
@@ -167,9 +190,15 @@ async fn main() -> Result<()> {
         && runtime_cfg.default_backend.is_none()
         && runtime_cfg.default_provider.is_none();
 
-    let has_any_native_key = ["ANTHROPIC_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "OPENAI_API_KEY", "OPENROUTER_API_KEY"]
-        .iter()
-        .any(|k| std::env::var(k).ok().is_some_and(|v| !v.trim().is_empty()))
+    let has_any_native_key = [
+        "ANTHROPIC_API_KEY",
+        "GEMINI_API_KEY",
+        "GOOGLE_API_KEY",
+        "OPENAI_API_KEY",
+        "OPENROUTER_API_KEY",
+    ]
+    .iter()
+    .any(|k| std::env::var(k).ok().is_some_and(|v| !v.trim().is_empty()))
         || !saved_creds.api_keys.is_empty()
         || !saved_creds.oauth_tokens.is_empty();
 
@@ -184,7 +213,11 @@ async fn main() -> Result<()> {
         .backend
         .as_deref()
         .or(runtime_cfg.default_backend.as_deref())
-        .or_else(|| can_auto_pick_backend.then_some(ui_state.last_backend.as_deref()).flatten())
+        .or_else(|| {
+            can_auto_pick_backend
+                .then_some(ui_state.last_backend.as_deref())
+                .flatten()
+        })
         .or_else(|| auto_codex.then_some("codex"))
         .unwrap_or("native")
         .trim()
