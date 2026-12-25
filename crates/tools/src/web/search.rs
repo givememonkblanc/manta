@@ -466,13 +466,14 @@ fn parse_ddg_result_blocks(
             }
             results.push((title, href, String::new()));
             current_has_snippet = false;
-        } else if snippet_sel.matches(&el) && !current_has_snippet {
-            if let Some(last) = results.last_mut() {
-                let snippet = html_to_clean_text(&el.text().collect::<String>());
-                if !snippet.is_empty() {
-                    last.2 = snippet;
-                    current_has_snippet = true;
-                }
+        } else if snippet_sel.matches(&el)
+            && !current_has_snippet
+            && let Some(last) = results.last_mut()
+        {
+            let snippet = html_to_clean_text(&el.text().collect::<String>());
+            if !snippet.is_empty() {
+                last.2 = snippet;
+                current_has_snippet = true;
             }
         }
     }

@@ -129,10 +129,10 @@ pub struct TrajectoryRecord<'a> {
 
 /// Appends one redacted JSONL trajectory row to `path` (0600 on Unix).
 pub fn append_record(path: &Path, rec: &TrajectoryRecord<'_>) -> std::io::Result<()> {
-    if let Some(parent) = path.parent() {
-        if !parent.as_os_str().is_empty() {
-            std::fs::create_dir_all(parent)?;
-        }
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(parent)?;
     }
     let at = SystemTime::now()
         .duration_since(UNIX_EPOCH)
