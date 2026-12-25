@@ -77,12 +77,29 @@ async fn require_hub_auth(State(state): State<HubState>, req: Request, next: Nex
 }
 
 fn is_authorized(expected: &str, headers: &HeaderMap, query: Option<&str>) -> bool {
-    let expected = expected.trim();
+    // Supports either a single token or comma-separated tokens for zero-downtime key rotation.
+    let allowed: Vec<&str> = expected
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .collect();
+    if allowed.is_empty() {
+        return true;
+    }
+    let matches_any = |candidate: &str| {
+        let mut ok = false;
+        for tok in &allowed {
+            if constant_time_eq(candidate.as_bytes(), tok.as_bytes()) {
+                ok = true;
+            }
+        }
+        ok
+    };
     if let Some(val) = headers
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
         && let Some(token) = val.strip_prefix("Bearer ")
-        && constant_time_eq(token.trim().as_bytes(), expected.as_bytes())
+        && matches_any(token.trim())
     {
         return true;
     }
@@ -90,7 +107,7 @@ fn is_authorized(expected: &str, headers: &HeaderMap, query: Option<&str>) -> bo
         for pair in q.split('&') {
             if let Some(raw_val) = pair.strip_prefix("token=") {
                 let decoded = percent_decode_query_value(raw_val);
-                if constant_time_eq(decoded.trim().as_bytes(), expected.as_bytes()) {
+                if matches_any(decoded.trim()) {
                     return true;
                 }
             }
@@ -160,5 +177,11 @@ mod tests {
             Some("v=1&token=a%2Bb%2Fc%3Dd%26e")
         ));
         assert!(!is_authorized("secret", &headers, Some("token=wrong")));
+
+        // Comma-separated multi-token support for zero-downtime key rotation.
+        let mut h = HeaderMap::new();
+        h.insert(header::AUTHORIZATION, "Bearer tok-new".parse().unwrap());
+        assert!(is_authorized("tok-old, tok-new", &h, None));
+        assert!(!is_authorized("tok-old, tok-other", &h, None));
     }
 }
