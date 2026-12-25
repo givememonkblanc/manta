@@ -17,13 +17,13 @@
     {
       "id": "resume-after-edit",
       "prompt": "A process can stop after a file edit succeeds but before the provider returns its summary. Make the saved session usable for resume at that boundary, preserving the tool request and matching successful result alongside the completed edit.",
-      "crate": "rustcode-cli", "target": ["--test", "m1_e2e"],
+      "crate": "manta-cli", "target": ["--test", "m1_e2e"],
       "test": "interrupted_turn_keeps_the_completed_edit_and_tool_result_for_resume"
     },
     {
       "id": "plan-and-denied-tools",
       "prompt": "Expose only read tools in PLAN. If a provider still requests file writes or shell commands, reject both with observable results. In BUILD, enforce each explicit denial and preserve the workspace.",
-      "crate": "rustcode-cli", "target": ["--test", "m1_e2e"],
+      "crate": "manta-cli", "target": ["--test", "m1_e2e"],
       "test": "m1_plan_mode_blocks_writes"
     }
   ]

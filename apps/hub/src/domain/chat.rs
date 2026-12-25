@@ -26,7 +26,7 @@ pub struct ChatMessageEntry {
     pub tool_events: Vec<String>,
 }
 
-/// Backend powering per-device AI chat agents in `rustcode-hub`.
+/// Backend powering per-device AI chat agents in `manta-hub`.
 #[derive(Clone)]
 pub enum HubChatBackend {
     Native(Arc<dyn LlmProvider>),
@@ -136,7 +136,7 @@ impl HubChatManager {
             let reply = ChatMessageEntry {
                 sender: format!("agent@{raw_target}"),
                 device: raw_target,
-                text: "No LLM backend configured on rustcode-hub. Start hub with `--backend agy` or `--backend codex` (uses logged-in CLI accounts) or pass ANTHROPIC_API_KEY / GEMINI_API_KEY / OPENAI_API_KEY (or --provider ollama), or control devices directly on the right screen wall.".to_string(),
+                text: "No LLM backend configured on manta-hub. Start hub with `--backend agy` or `--backend codex` (uses logged-in CLI accounts) or pass ANTHROPIC_API_KEY / GEMINI_API_KEY / OPENAI_API_KEY (or --provider ollama), or control devices directly on the right screen wall.".to_string(),
                 tool_events: Vec::new(),
             };
             self.record_and_emit(reply.clone()).await;
@@ -329,7 +329,7 @@ impl HubChatManager {
         url.query_pairs_mut()
             .append_pair("owner", &format!("agent@{node_id}"));
         Ok(McpServerSpec::http_bearer(
-            "rustcode_hub",
+            "manta_hub",
             url.to_string(),
             self.auth_token.as_deref(),
         ))
@@ -338,7 +338,7 @@ impl HubChatManager {
 
 fn device_system_prompt(raw_target: &str, node_id: &str, is_external_mcp: bool) -> String {
     let mcp_note = if is_external_mcp {
-        " Always use the `rustcode_hub` MCP tools (`device_screenshot`, `device_click`, `device_type`, `device_key`, `device_shell`, \
+        " Always use the `manta_hub` MCP tools (`device_screenshot`, `device_click`, `device_type`, `device_key`, `device_shell`, \
          `dfs_list`, `dfs_read`, `dfs_write`, `list_devices`) targeting device='{node_id}' — \
          do NOT run local commands on the hub host instead of targeting '{node_id}'."
             .replace("{node_id}", node_id)
@@ -349,7 +349,7 @@ fn device_system_prompt(raw_target: &str, node_id: &str, is_external_mcp: bool) 
         )
     };
     format!(
-        "You are the dedicated AI agent assigned to personal device '{raw_target}' (node_id='{node_id}') inside rustcode-hub.{mcp_note} \
+        "You are the dedicated AI agent assigned to personal device '{raw_target}' (node_id='{node_id}') inside manta-hub.{mcp_note} \
          If a login, 2FA, CAPTCHA, or human verification appears, NEVER bypass it — call `request_human_help` \
          with device='{node_id}' and ask the user to take over on the Control Room screen."
     )

@@ -10,7 +10,7 @@ use device::{ClaimDeviceTool, DeviceScreenshotTool, ListDevicesTool, ReleaseDevi
 use dfs::{DfsListTool, DfsReadTool, DfsWriteTool, RequestHumanHelpTool};
 use input::{DeviceClickTool, DeviceKeyTool, DeviceShellTool, DeviceTypeTool};
 
-/// Registers all remote device, human-help, and Shared DFS tools backed by `rustcode-hub`.
+/// Registers all remote device, human-help, and Shared DFS tools backed by `manta-hub`.
 pub fn register_remote_device_tools(registry: &mut ToolRegistry, hub_url: &str, owner: &str) {
     register_remote_device_tools_with_token(registry, hub_url, owner, None);
 }

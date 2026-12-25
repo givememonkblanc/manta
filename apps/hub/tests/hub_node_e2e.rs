@@ -3,13 +3,13 @@ use std::time::Duration;
 
 use anyhow::Result;
 use async_trait::async_trait;
+use manta_hub::{DevicePool, HubChatManager, HubState, SharedFileStore, build_router};
+use manta_node::{
+    DeviceCapabilities, DeviceKind, NodeExecutor, VirtualScreenExecutor, connect_once,
+};
 use rustcode_core::{
     Agent, AgentConfig, AutoApproveHandler, ChatResponse, LlmProvider, Message, ProviderKind,
     TokenUsage, ToolCall, ToolContext, ToolDefinition, ToolRegistry,
-};
-use rustcode_hub::{DevicePool, HubChatManager, HubState, SharedFileStore, build_router};
-use rustcode_node::{
-    DeviceCapabilities, DeviceKind, NodeExecutor, VirtualScreenExecutor, connect_once,
 };
 use rustcode_tools::register_remote_device_tools_with_token;
 use serde_json::json;
@@ -44,10 +44,8 @@ impl LlmProvider for ScriptedProvider {
 
 #[tokio::test]
 async fn hub_and_nodes_full_remote_control_and_dfs_lifecycle() {
-    let base = std::env::temp_dir().join(format!(
-        "rustcode_hub_e2e_{}",
-        uuid::Uuid::new_v4().simple()
-    ));
+    let base =
+        std::env::temp_dir().join(format!("manta_hub_e2e_{}", uuid::Uuid::new_v4().simple()));
     std::fs::create_dir_all(&base).unwrap();
 
     // 1. Start real Hub server on an ephemeral port
@@ -107,11 +105,11 @@ async fn hub_and_nodes_full_remote_control_and_dfs_lifecycle() {
     let phone_exec: Arc<dyn NodeExecutor> =
         Arc::new(VirtualScreenExecutor::new("android-phone", base.clone()));
 
-    let ws1 = rustcode_node::append_ws_token(&hub_ws, Some(&auth_token));
+    let ws1 = manta_node::append_ws_token(&hub_ws, Some(&auth_token));
     let node1 = tokio::spawn(async move {
         let _ = connect_once(&ws1, &pc_caps, &pc_exec).await;
     });
-    let ws2 = rustcode_node::append_ws_token(&hub_ws, Some(&auth_token));
+    let ws2 = manta_node::append_ws_token(&hub_ws, Some(&auth_token));
     let node2 = tokio::spawn(async move {
         let _ = connect_once(&ws2, &phone_caps, &phone_exec).await;
     });
@@ -291,8 +289,9 @@ async fn hub_and_nodes_full_remote_control_and_dfs_lifecycle() {
 
 #[test]
 fn non_loopback_bind_requires_a_token_before_listening() {
-    let output = std::process::Command::new(env!("CARGO_BIN_EXE_rustcode-hub"))
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_manta-hub"))
         .args(["--bind", "192.0.2.1:0", "--backend", "native"])
+        .env_remove("MANTA_HUB_TOKEN")
         .env_remove("RUSTCODE_HUB_TOKEN")
         .output()
         .unwrap();

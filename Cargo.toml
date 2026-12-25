@@ -20,8 +20,8 @@ members = [
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-authors = ["dohyeon"]
-license = "MIT"
+authors = ["Manta contributors"]
+license = "Apache-2.0"
 
 [workspace.dependencies]
 anyhow = "1"
@@ -59,4 +59,4 @@ rustcode-lsp = { path = "crates/lsp" }
 rustcode-tui = { path = "crates/tui" }
 
 # App libraries (used only by integration tests)
-rustcode-node = { path = "apps/node" }
+manta-node = { path = "apps/node" }

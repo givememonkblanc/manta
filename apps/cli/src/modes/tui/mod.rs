@@ -122,8 +122,7 @@ pub async fn run(runtime: AppRuntime, cli: Cli) -> Result<()> {
     }
 
     if open_setup_picker && app.session_picker.is_none() {
-        let items =
-            build_unified_model_picker(&paths, Some(&provider_cfg), None, true).await;
+        let items = build_unified_model_picker(&paths, Some(&provider_cfg), None, true).await;
         if !items.is_empty() {
             app.model_picker = Some(ModelPicker {
                 items,
@@ -378,7 +377,11 @@ async fn switch_to_native_model(
                 None => notice,
             });
         }
-        match remora_key(&paths.config_dir, Some(REMORA_BASE_URL), &remora_product_name())? {
+        match remora_key(
+            &paths.config_dir,
+            Some(REMORA_BASE_URL),
+            &remora_product_name(),
+        )? {
             Some(k) => Some(k),
             None => anyhow::bail!(
                 "Remora is not configured. Kept current model `{}` — run `/remora` or `/login`.",
@@ -507,9 +510,10 @@ async fn switch_to_external_backend(
         let hub_token = cli
             .hub_token
             .clone()
+            .or_else(|| std::env::var("MANTA_HUB_TOKEN").ok())
             .or_else(|| std::env::var("RUSTCODE_HUB_TOKEN").ok());
         specs.push(McpServerSpec::http_bearer(
-            "rustcode_hub",
+            "manta_hub",
             format!("{}/mcp", hub_url.trim_end_matches('/')),
             hub_token.as_deref(),
         ));
@@ -548,9 +552,7 @@ async fn send_session_picker(
     all_workspaces: bool,
     updates: &mpsc::UnboundedSender<UiUpdate>,
 ) {
-    let res = if active_is_external
-        && let Some(client) = external
-    {
+    let res = if active_is_external && let Some(client) = external {
         load_external_picker_items(client, all_workspaces).await
     } else if let Some(nat) = native {
         let current_id = nat.agent.lock().await.session_id().to_string();
@@ -808,9 +810,7 @@ fn start_in_tui_auth(
                 while let Ok(Some(line)) = lines.next_line().await {
                     let clean = strip_ansi(&line);
                     if !clean.trim().is_empty() {
-                        if !copied_url
-                            && let Some(url) = rustcode_tui::extract_first_url(&clean)
-                        {
+                        if !copied_url && let Some(url) = rustcode_tui::extract_first_url(&clean) {
                             copied_url = true;
                             if let Ok(tool) = copy_to_clipboard(&url) {
                                 let _ = tx.send(UiUpdate::AuthStatus(format!(
@@ -832,9 +832,7 @@ fn start_in_tui_auth(
                 while let Ok(Some(line)) = lines.next_line().await {
                     let clean = strip_ansi(&line);
                     if !clean.trim().is_empty() {
-                        if !copied_url
-                            && let Some(url) = rustcode_tui::extract_first_url(&clean)
-                        {
+                        if !copied_url && let Some(url) = rustcode_tui::extract_first_url(&clean) {
                             copied_url = true;
                             if let Ok(tool) = copy_to_clipboard(&url) {
                                 let _ = tx.send(UiUpdate::AuthStatus(format!(
@@ -1011,7 +1009,10 @@ fn start_native_chatgpt_auth(
                         "Signed in with ChatGPT OAuth (saved locally with 0600 permissions)."
                             .to_string(),
                     ),
-                    Err(err) => (false, format!("Failed to save ChatGPT OAuth token: {err:#}")),
+                    Err(err) => (
+                        false,
+                        format!("Failed to save ChatGPT OAuth token: {err:#}"),
+                    ),
                 },
                 Err(err) => (false, format!("ChatGPT token exchange failed: {err:#}")),
             },

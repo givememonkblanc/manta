@@ -55,7 +55,7 @@ pub async fn mcp_handler(
                     "protocolVersion": negotiated,
                     "capabilities": { "tools": {} },
                     "serverInfo": {
-                        "name": "rustcode-hub",
+                        "name": "manta-hub",
                         "version": env!("CARGO_PKG_VERSION")
                     }
                 }
@@ -103,7 +103,7 @@ pub async fn mcp_handler(
             "id": req_id,
             "error": {
                 "code": -32601,
-                "message": format!("Method '{method}' not supported by rustcode-hub MCP server")
+                "message": format!("Method '{method}' not supported by manta-hub MCP server")
             }
         }))
         .into_response(),

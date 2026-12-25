@@ -5,7 +5,7 @@ MANTA_REPO="givememonkblanc/manta"
 REMORA_REPO="givememonkblanc/remora"
 INSTALL_DIR="${MANTA_INSTALL_DIR:-$HOME/.local/bin}"
 
-INSTALL_REMORA="yes"
+INSTALL_REMORA="no"
 INSTALL_OLLAMA="no"
 NONINTERACTIVE="${MANTA_NONINTERACTIVE:-0}"
 REMORA_EXPLICIT=0
@@ -23,8 +23,8 @@ for arg in "$@"; do
 Manta unified installer
 
 Usage: install.sh [options]
-  --with-remora    Install Remora LLM cost router alongside Manta (default)
-  --no-remora      Install Manta only (skip Remora)
+  --with-remora    Also install the Remora LLM cost router
+  --no-remora      Install Manta only (default)
   --with-ollama    Also install Ollama for local offline AI models
   --no-ollama      Skip Ollama installation (default)
   -y, --yes        Skip interactive prompts and use defaults
@@ -45,7 +45,7 @@ case "$OS" in
   Linux)  OS_TARGET="unknown-linux-gnu" ;;
   Darwin) OS_TARGET="apple-darwin" ;;
   *)
-    echo "Unsupported OS: $OS (build from source with: cargo build --release -p rustcode-cli)" >&2
+    echo "Unsupported OS: $OS (build from source with: cargo build --release -p manta-cli)" >&2
     exit 1
     ;;
 esac
@@ -66,16 +66,16 @@ if [ "$NONINTERACTIVE" != "1" ] && [ -r /dev/tty ]; then
   echo ""
   echo "Manta Unified Installer (${TARGET})"
   echo "  [✓] Manta   — Rust coding agent (core)"
-  echo "  [✓] Remora  — Adaptive LLM cost router, -43–50% bill (recommended)"
+  echo "  [ ] Remora  — Adaptive LLM cost router (optional)"
   echo "  [ ] Ollama  — Local offline AI models (optional)"
   echo ""
 
   if [ "$REMORA_EXPLICIT" = "0" ]; then
-    printf "Install Remora alongside Manta? (recommended) [Y/n]: " > /dev/tty
+    printf "Also install Remora (LLM cost router)? [y/N]: " > /dev/tty
     if IFS= read -r ans < /dev/tty; then
       case "$ans" in
-        [nN]|[nN][oO]) INSTALL_REMORA="no" ;;
-        *) INSTALL_REMORA="yes" ;;
+        [yY]|[yY][eE][sS]) INSTALL_REMORA="yes" ;;
+        *) INSTALL_REMORA="no" ;;
       esac
     fi
   fi

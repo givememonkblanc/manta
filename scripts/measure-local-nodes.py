@@ -21,7 +21,7 @@ JOBS = 24
 def artifacts():
     paths = {}
     commands = [
-        ["cargo", "build", "--locked", "--bin", "rustcode-hub", "--bin", "rustcode-node"],
+        ["cargo", "build", "--locked", "--bin", "manta-hub", "--bin", "manta-node"],
         ["cargo", "test", "--locked", "--workspace", "--no-run"],
     ]
     for command in commands:
@@ -47,7 +47,7 @@ def benchmark():
         sock.bind(("127.0.0.1", 0))
         address = f"127.0.0.1:{sock.getsockname()[1]}"
     token = secrets.token_hex(32)
-    env = dict(os.environ, RUSTCODE_HUB_TOKEN=token, TOKIO_WORKER_THREADS="2")
+    env = dict(os.environ, MANTA_HUB_TOKEN=token, TOKIO_WORKER_THREADS="2")
 
     def api(route, data=None):
         body = None if data is None else json.dumps(data).encode()
@@ -73,10 +73,10 @@ def benchmark():
                     proc.wait()
             stack.callback(stop)
 
-        launch([paths["rustcode-hub"], "--bind", address, "--backend", "native",
+        launch([paths["manta-hub"], "--bind", address, "--backend", "native",
                 "--shared-dir", str(Path(tmp) / "shared")])
         for i in range(4):
-            launch([paths["rustcode-node"], "--hub", f"ws://{address}/ws/node",
+            launch([paths["manta-node"], "--hub", f"ws://{address}/ws/node",
                     "--name", f"bench-{i}", "--cwd", tmp, "--virtual-screen"])
 
         deadline = time.monotonic() + 20
@@ -116,7 +116,7 @@ def benchmark():
     medians = {n: statistics.median(r["passed_per_second"] for r in rounds if r["nodes"] == n)
                for n in (1, 4)}
     digests = {}
-    for k in ("m1_e2e", "rustcode-hub", "rustcode-node"):
+    for k in ("m1_e2e", "manta-hub", "manta-node"):
         with paths[k].open("rb") as f:
             digests[k] = hashlib.file_digest(f, "sha256").hexdigest()
     return dict(scope="single-host virtual nodes; integration-test jobs; no model calls",

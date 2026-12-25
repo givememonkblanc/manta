@@ -608,7 +608,7 @@ fn native_cli_acceptance_loop_scenarios() {
     let output = std::process::Command::new("python3")
         .args(["-B"])
         .arg(script)
-        .arg(env!("CARGO_BIN_EXE_rustcode"))
+        .arg(env!("CARGO_BIN_EXE_manta"))
         .arg("--check-reef")
         .output()
         .expect("run the POSIX CLI acceptance scenarios");
@@ -633,7 +633,7 @@ fn malformed_project_configuration_stops_cli_startup() {
     )
     .unwrap();
     std::fs::write(ws.join(".rustcode/config.toml"), "max_steps = [").unwrap();
-    let output = std::process::Command::new(env!("CARGO_BIN_EXE_rustcode"))
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_manta"))
         .args(["--backend", "native", "--cwd"])
         .arg(&ws)
         .args(["-p", "fixture"])
@@ -977,7 +977,7 @@ fn graph_recovers_after_process_death_only_when_the_commit_is_proven() {
             std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("../../scripts/measure-commit-recovery.py"),
         )
-        .arg(env!("CARGO_BIN_EXE_rustcode"))
+        .arg(env!("CARGO_BIN_EXE_manta"))
         .args(["--graph", "--out"])
         .arg(&out)
         .status()
@@ -1005,7 +1005,7 @@ fn native_guards_and_compaction_survive_process_boundaries() {
                     .join("../../eval")
                     .join(script),
             )
-            .arg(env!("CARGO_BIN_EXE_rustcode"))
+            .arg(env!("CARGO_BIN_EXE_manta"))
             .output()
             .unwrap();
         assert!(

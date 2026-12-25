@@ -105,14 +105,20 @@ pub async fn build_runtime_with_extra_mcp(
     .iter()
     .any(|k| std::env::var(k).ok().is_some_and(|v| !v.trim().is_empty()));
 
-    let remora_installed = super::remora::remora_dir(&paths).join("router.json").is_file()
+    let remora_installed = super::remora::remora_dir(&paths)
+        .join("router.json")
+        .is_file()
         || super::remora::find_remora_binary().is_some();
 
     let explicit_provider = cli
         .provider
         .as_deref()
         .or(runtime_cfg.default_provider.as_deref())
-        .or_else(|| reuse_saved_native.then_some(ui_state.last_provider.as_deref()).flatten())
+        .or_else(|| {
+            reuse_saved_native
+                .then_some(ui_state.last_provider.as_deref())
+                .flatten()
+        })
         .or_else(|| (!has_env_key && has_saved_chatgpt).then_some("chatgpt"))
         .or_else(|| (!has_env_key).then_some(saved_key_provider).flatten())
         .or_else(|| {
@@ -127,11 +133,19 @@ pub async fn build_runtime_with_extra_mcp(
         .model
         .as_deref()
         .or(runtime_cfg.default_model.as_deref())
-        .or_else(|| reuse_saved_native.then_some(ui_state.last_model.as_deref()).flatten());
+        .or_else(|| {
+            reuse_saved_native
+                .then_some(ui_state.last_model.as_deref())
+                .flatten()
+        });
 
-    let is_explicit_remora = explicit_provider
-        .is_some_and(|p| p.trim().eq_ignore_ascii_case("remora"));
-    if is_explicit_remora && !super::remora::remora_dir(&paths).join("router.json").is_file() {
+    let is_explicit_remora =
+        explicit_provider.is_some_and(|p| p.trim().eq_ignore_ascii_case("remora"));
+    if is_explicit_remora
+        && !super::remora::remora_dir(&paths)
+            .join("router.json")
+            .is_file()
+    {
         let _ = super::remora::ensure_remora_config(&paths);
     }
     let kind = if is_explicit_remora {
@@ -246,6 +260,7 @@ pub async fn build_runtime_with_extra_mcp(
         let hub_token = cli
             .hub_token
             .clone()
+            .or_else(|| std::env::var("MANTA_HUB_TOKEN").ok())
             .or_else(|| std::env::var("RUSTCODE_HUB_TOKEN").ok());
         register_remote_device_tools_with_token(
             &mut registry,
@@ -254,7 +269,7 @@ pub async fn build_runtime_with_extra_mcp(
             hub_token.as_deref(),
         );
         startup_notices.push(format!(
-            "Connected remote device tools to rustcode-hub at {hub_url}"
+            "Connected remote device tools to manta-hub at {hub_url}"
         ));
     }
     let mut all_mcp_servers = runtime_cfg.mcp_servers.clone();
@@ -372,7 +387,8 @@ pub async fn build_runtime_with_extra_mcp(
         agent = agent.with_post_edit_listener(listener);
     }
 
-    let interactive = cli.prompt.is_none() && !cli.acp && !matches!(cli.command, Some(Commands::Acp));
+    let interactive =
+        cli.prompt.is_none() && !cli.acp && !matches!(cli.command, Some(Commands::Acp));
     let using_remora = super::env::is_remora_url(&provider_cfg.base_url);
     if interactive && (using_remora || (provider_cfg.api_key.is_empty() && remora_installed)) {
         match super::remora::prepare_remora_console(&paths).await {

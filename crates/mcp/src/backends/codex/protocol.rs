@@ -388,7 +388,7 @@ mod tests {
         let mut headers = HashMap::new();
         headers.insert("Authorization".into(), "Bearer super-secret-tok".into());
         let specs = vec![McpServerSpec {
-            name: "rustcode-hub".into(),
+            name: "manta-hub".into(),
             transport: McpTransportSpec::Http {
                 url: "http://127.0.0.1:7700/mcp".into(),
                 headers,
@@ -398,10 +398,10 @@ mod tests {
         let (args, envs) = build_codex_mcp_args(&specs);
         assert!(
             args.iter()
-                .any(|a| a == r#"mcp_servers.rustcode_hub.url="http://127.0.0.1:7700/mcp""#)
+                .any(|a| a == r#"mcp_servers.manta_hub.url="http://127.0.0.1:7700/mcp""#)
         );
         assert!(args.iter().any(|a| {
-            a == r#"mcp_servers.rustcode_hub.bearer_token_env_var="RUSTCODE_CODEX_MCP_BEARER_0""#
+            a == r#"mcp_servers.manta_hub.bearer_token_env_var="RUSTCODE_CODEX_MCP_BEARER_0""#
         }));
         assert!(!args.iter().any(|a| a.contains("super-secret-tok")));
         assert_eq!(

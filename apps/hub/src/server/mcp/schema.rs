@@ -38,7 +38,7 @@ pub fn hub_mcp_tool_definitions() -> Value {
     Value::Array(vec![
         tool_def(
             "list_devices",
-            "List all online personal devices connected to rustcode-hub (PC, Raspberry Pi, Android, Virtual) with capabilities, screen size, and lease status.",
+            "List all online personal devices connected to manta-hub (PC, Raspberry Pi, Android, Virtual) with capabilities, screen size, and lease status.",
             true,
             json!({}),
             &[],
@@ -125,14 +125,14 @@ pub fn hub_mcp_tool_definitions() -> Value {
         ),
         tool_def(
             "dfs_list",
-            "List files stored in rustcode-hub's shared DFS directory accessible across all devices.",
+            "List files stored in manta-hub's shared DFS directory accessible across all devices.",
             true,
             json!({}),
             &[],
         ),
         tool_def(
             "dfs_read",
-            "Read a text file from rustcode-hub's shared DFS directory.",
+            "Read a text file from manta-hub's shared DFS directory.",
             true,
             json!({
                 "name": { "type": "string", "description": "Simple filename (no slashes)." }
@@ -141,7 +141,7 @@ pub fn hub_mcp_tool_definitions() -> Value {
         ),
         tool_def(
             "dfs_write",
-            "Write or update a file in rustcode-hub's shared DFS directory.",
+            "Write or update a file in manta-hub's shared DFS directory.",
             false,
             json!({
                 "name": { "type": "string", "description": "Simple filename (no slashes)." },

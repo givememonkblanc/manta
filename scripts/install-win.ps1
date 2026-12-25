@@ -7,10 +7,10 @@ $ErrorActionPreference = 'Stop'
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 $BinDir = Join-Path $env:USERPROFILE '.local\bin'
 
-Write-Host "[manta] Building release binaries (rustcode, rustcode-hub, rustcode-node)..." -ForegroundColor Cyan
+Write-Host "[manta] Building release binaries (manta, manta-hub, manta-node)..." -ForegroundColor Cyan
 Push-Location $RepoRoot
 try {
-    cargo build --release --bin rustcode --bin rustcode-hub --bin rustcode-node
+    cargo build --release --bin manta --bin manta-hub --bin manta-node
     if ($LASTEXITCODE -ne 0) {
         throw "cargo build failed with exit code $LASTEXITCODE"
     }
@@ -22,9 +22,9 @@ New-Item -ItemType Directory -Force -Path $BinDir | Out-Null
 
 $ReleaseDir = Join-Path $RepoRoot 'target\release'
 $Pairs = @(
-    @{ Src = 'rustcode.exe';      Dst = @('manta.exe', 'rustcode.exe') },
-    @{ Src = 'rustcode-hub.exe';  Dst = @('manta-hub.exe', 'rustcode-hub.exe') },
-    @{ Src = 'rustcode-node.exe'; Dst = @('manta-node.exe', 'rustcode-node.exe') }
+    @{ Src = 'manta.exe';          Dst = @('manta.exe') },
+    @{ Src = 'manta-hub.exe';  Dst = @('manta-hub.exe') },
+    @{ Src = 'manta-node.exe'; Dst = @('manta-node.exe') }
 )
 
 foreach ($p in $Pairs) {

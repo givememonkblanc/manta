@@ -216,7 +216,7 @@ pub async fn execute_hub_mcp_tool(state: &HubState, name: &str, args: Value) -> 
                 Err(e) => mcp_text(format!("dfs_write failed: {e}"), true),
             }
         }
-        other => mcp_text(format!("Unknown rustcode-hub MCP tool: {other}"), true),
+        other => mcp_text(format!("Unknown manta-hub MCP tool: {other}"), true),
     }
 }
 
@@ -246,7 +246,7 @@ mod tests {
     #[tokio::test]
     async fn mcp_tool_dispatch_supports_dfs_devices_and_shell_guard() {
         let tmp = std::env::temp_dir().join(format!(
-            "rustcode_hub_mcp_test_{}",
+            "manta_hub_mcp_test_{}",
             uuid::Uuid::new_v4().simple()
         ));
         let pool = DevicePool::new();

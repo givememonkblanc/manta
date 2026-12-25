@@ -3,14 +3,14 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use clap::Parser;
-use rustcode_node::{
+use manta_node::{
     AndroidAdbExecutor, DeviceCapabilities, DeviceKind, HostDesktopExecutor, NodeExecutor,
     VirtualScreenExecutor, WindowsDesktopExecutor, run_node_client,
 };
 
 #[derive(Parser, Debug)]
 #[command(
-    name = "rustcode-node",
+    name = "manta-node",
     version,
     about = "Lightweight device node daemon connecting PC, Raspberry Pi, or Android to a rustcode Hub"
 )]
@@ -39,7 +39,7 @@ struct Cli {
     #[arg(long)]
     cwd: Option<PathBuf>,
 
-    /// Optional Hub auth token (otherwise reads RUSTCODE_HUB_TOKEN)
+    /// Optional Hub auth token (otherwise reads MANTA_HUB_TOKEN, or legacy RUSTCODE_HUB_TOKEN)
     #[arg(long)]
     token: Option<String>,
 }
@@ -126,12 +126,13 @@ async fn main() -> Result<()> {
 
     let token = cli
         .token
+        .or_else(|| std::env::var("MANTA_HUB_TOKEN").ok())
         .or_else(|| std::env::var("RUSTCODE_HUB_TOKEN").ok())
         .filter(|s| !s.trim().is_empty());
-    let ws_url = rustcode_node::append_ws_token(&cli.hub, token.as_deref());
+    let ws_url = manta_node::append_ws_token(&cli.hub, token.as_deref());
 
     println!(
-        "[rustcode-node] '{}' ({:?}, {}x{}) connecting to {} ...",
+        "[manta-node] '{}' ({:?}, {}x{}) connecting to {} ...",
         caps.name, caps.kind, caps.screen_width, caps.screen_height, cli.hub
     );
     run_node_client(ws_url, caps, executor).await

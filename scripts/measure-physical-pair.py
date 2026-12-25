@@ -35,7 +35,7 @@ def archive(role, directory, address):
 set -eu
 cd "$(dirname "$0")"
 chmod +x manta-node manta-core-tests
-export RUSTCODE_HUB_TOKEN=""
+export MANTA_HUB_TOKEN=""
 ./manta-node --virtual-screen --name ryzen --hub {endpoint} --cwd "$PWD" &
 node=$!
 trap 'kill "$node" 2>/dev/null || true' EXIT
@@ -50,7 +50,7 @@ done
     else:
         launcher = f'''@echo off
 cd /d "%~dp0"
-set "RUSTCODE_HUB_TOKEN="
+set "MANTA_HUB_TOKEN="
 powershell.exe -NoProfile -Command "$p=Start-Process -FilePath .\\manta-node.exe -ArgumentList '--virtual-screen','--name','windows','--hub','{endpoint}' -PassThru -NoNewWindow; try {{ while (-not $p.WaitForExit(5000)) {{ try {{ $null=Invoke-WebRequest -UseBasicParsing -TimeoutSec 4 '{alive}' }} catch {{ break }} }} }} finally {{ if (-not $p.HasExited) {{ $p.Kill() }} }}"
 '''
         filename = "start.cmd"
@@ -199,7 +199,7 @@ async def run(args):
 
     with tempfile.TemporaryDirectory() as shared:
         hub = await asyncio.create_subprocess_exec(str(args.hub), "--bind", loopback, "--backend", "native",
-                "--shared-dir", shared, env=dict(os.environ, RUSTCODE_HUB_TOKEN=token))
+                "--shared-dir", shared, env=dict(os.environ, MANTA_HUB_TOKEN=token))
         try:
             async with serve(relay, args.bind, args.port, create_protocol=Endpoint, max_size=256 * 1024):
                 try:

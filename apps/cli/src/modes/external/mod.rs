@@ -171,9 +171,10 @@ fn build_mcp_specs(cli: &Cli, runtime_cfg: &RuntimeConfig) -> Vec<McpServerSpec>
         let hub_token = cli
             .hub_token
             .clone()
+            .or_else(|| std::env::var("MANTA_HUB_TOKEN").ok())
             .or_else(|| std::env::var("RUSTCODE_HUB_TOKEN").ok());
         specs.push(McpServerSpec::http_bearer(
-            "rustcode_hub",
+            "manta_hub",
             format!("{}/mcp", hub_url.trim_end_matches('/')),
             hub_token.as_deref(),
         ));

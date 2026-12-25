@@ -16,7 +16,7 @@ impl Tool for RequestHumanHelpTool {
     }
 
     fn description(&self) -> &str {
-        "Highlight a device in the rustcode-hub Control Room and notify the human operator when login, 2FA, CAPTCHA, or manual confirmation is required."
+        "Highlight a device in the manta-hub Control Room and notify the human operator when login, 2FA, CAPTCHA, or manual confirmation is required."
     }
 
     fn risk_level(&self) -> RiskLevel {
@@ -63,7 +63,7 @@ impl Tool for DfsListTool {
     }
 
     fn description(&self) -> &str {
-        "List files stored in rustcode-hub's Shared DFS (accessible across all personal devices and AI agents)."
+        "List files stored in manta-hub's Shared DFS (accessible across all personal devices and AI agents)."
     }
 
     fn risk_level(&self) -> RiskLevel {
@@ -89,7 +89,7 @@ impl Tool for DfsReadTool {
     }
 
     fn description(&self) -> &str {
-        "Read a text file from rustcode-hub's Shared DFS."
+        "Read a text file from manta-hub's Shared DFS."
     }
 
     fn risk_level(&self) -> RiskLevel {
@@ -132,7 +132,7 @@ impl Tool for DfsWriteTool {
     }
 
     fn description(&self) -> &str {
-        "Write or update a file in rustcode-hub's Shared DFS so other devices/agents can read it."
+        "Write or update a file in manta-hub's Shared DFS so other devices/agents can read it."
     }
 
     fn risk_level(&self) -> RiskLevel {

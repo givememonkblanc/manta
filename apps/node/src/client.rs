@@ -50,7 +50,7 @@ pub async fn run_node_client(
             }
             Err(err) => {
                 eprintln!(
-                    "[rustcode-node:{}] connection error: {err:#} (retrying in {backoff_secs}s)",
+                    "[manta-node:{}] connection error: {err:#} (retrying in {backoff_secs}s)",
                     capabilities.name
                 );
             }

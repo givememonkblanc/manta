@@ -1,10 +1,10 @@
 [package]
-name = "rustcode-node"
+name = "manta-node"
 version.workspace = true
 edition.workspace = true
 
 [[bin]]
-name = "rustcode-node"
+name = "manta-node"
 path = "src/main.rs"
 
 [dependencies]

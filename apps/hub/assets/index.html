@@ -104,7 +104,7 @@ async function apiFetch(url, opts = {}) {
 }
 
 function promptToken() {
-  const val = window.prompt('rustcode-hub 인증 토큰(--token)을 입력하세요 (비워두면 해제):', hubToken);
+  const val = window.prompt('manta-hub 인증 토큰(--token)을 입력하세요 (비워두면 해제):', hubToken);
   if (val !== null) {
     hubToken = val.trim();
     if (hubToken) localStorage.setItem('rustcode_hub_token', hubToken);
@@ -156,7 +156,7 @@ function screenUrl(nodeId, version) {
 function syncWall() {
   const wall = document.getElementById('wall');
   if (!devices.length) {
-    wall.innerHTML = '<div style="color:var(--muted);padding:20px;">연결된 기기가 없습니다.<br/><code>rustcode-node --hub ws://127.0.0.1:7700/ws/node --name home-pc --virtual-screen</code> 으로 기기를 연결해보세요!</div>';
+    wall.innerHTML = '<div style="color:var(--muted);padding:20px;">연결된 기기가 없습니다.<br/><code>manta-node --hub ws://127.0.0.1:7700/ws/node --name home-pc --virtual-screen</code> 으로 기기를 연결해보세요!</div>';
     return;
   }
 

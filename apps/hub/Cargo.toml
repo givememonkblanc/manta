@@ -1,10 +1,10 @@
 [package]
-name = "rustcode-hub"
+name = "manta-hub"
 version.workspace = true
 edition.workspace = true
 
 [[bin]]
-name = "rustcode-hub"
+name = "manta-hub"
 path = "src/main.rs"
 
 [dependencies]
@@ -28,4 +28,4 @@ uuid.workspace = true
 
 [dev-dependencies]
 reqwest.workspace = true
-rustcode-node.workspace = true
+manta-node.workspace = true

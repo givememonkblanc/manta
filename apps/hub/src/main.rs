@@ -5,17 +5,17 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use clap::Parser;
-use rustcode_core::{LlmProvider, ProviderConfig, ProviderKind};
-use rustcode_hub::{
+use manta_hub::{
     DevicePool, HubChatBackend, HubChatManager, HubState, SharedFileStore, build_router,
 };
+use rustcode_core::{LlmProvider, ProviderConfig, ProviderKind};
 use rustcode_mcp::ExternalBackendKind;
 use rustcode_providers::create_provider;
 use rustcode_storage::AppPaths;
 
 #[derive(Parser, Debug)]
 #[command(
-    name = "rustcode-hub",
+    name = "manta-hub",
     version,
     about = "Central device pool, per-device AI chat coordinator, shared DFS, and Web Control Room"
 )]
@@ -48,7 +48,7 @@ struct Cli {
     #[arg(long)]
     shared_dir: Option<PathBuf>,
 
-    /// Optional shared secret token (also read from RUSTCODE_HUB_TOKEN) protecting all Hub API & WebSocket endpoints
+    /// Optional shared secret token (also read from MANTA_HUB_TOKEN) protecting all Hub API & WebSocket endpoints
     #[arg(long)]
     token: Option<String>,
 }
@@ -118,13 +118,14 @@ async fn main() -> Result<()> {
     let auth_token = cli
         .token
         .clone()
+        .or_else(|| std::env::var("MANTA_HUB_TOKEN").ok())
         .or_else(|| std::env::var("RUSTCODE_HUB_TOKEN").ok())
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty());
 
     anyhow::ensure!(
         addr.ip().is_loopback() || auth_token.is_some(),
-        "A non-loopback Hub listener requires --token or RUSTCODE_HUB_TOKEN"
+        "A non-loopback Hub listener requires --token or MANTA_HUB_TOKEN"
     );
     let pool = DevicePool::new();
     let files = SharedFileStore::new(shared_dir.clone());
@@ -144,7 +145,7 @@ async fn main() -> Result<()> {
     });
     let listener = tokio::net::TcpListener::bind(addr).await?;
 
-    println!("rustcode-hub listening on {self_url}");
+    println!("manta-hub listening on {self_url}");
     println!("  Control Room UI : {self_url}/");
     println!("  MCP Endpoint    : {self_url}/mcp");
     println!("  Chat Backend    : {backend_label}");
@@ -154,7 +155,7 @@ async fn main() -> Result<()> {
     if auth_token.is_some() {
         println!("  Auth            : Bearer / ?token= ENABLED");
     } else {
-        println!("  Auth            : open (pass --token or RUSTCODE_HUB_TOKEN for Tailscale/LAN)");
+        println!("  Auth            : open (pass --token or MANTA_HUB_TOKEN for Tailscale/LAN)");
     }
 
     axum::serve(listener, app).await?;
