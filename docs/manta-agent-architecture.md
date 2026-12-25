@@ -195,10 +195,10 @@ sequenceDiagram
 저장소 루트에서 같은 빌드의 CLI와 Python 3을 사용한다. 첫 명령은 읽기 전용 대조 실험이다. 뒤의 두 명령은 POSIX 임시 작업공간에서 스크립트가 시작한 프로세스를 강제 종료하는 기존 평가다. 결과 파일 경로는 매번 새로 만든다.
 
 ```sh
-python3 -B eval/probe-graph-compaction.py target/release/rustcode
+python3 -B eval/probe-graph-compaction.py target/release/manta
 out=$(mktemp -d)
-XDG_DATA_HOME="$out/data" python3 -B scripts/measure-commit-recovery.py target/release/rustcode --graph --out "$out/graph.json"
-XDG_DATA_HOME="$out/data" python3 -B scripts/measure-native-recovery.py target/release/rustcode --out "$out/faults.jsonl"
+XDG_DATA_HOME="$out/data" python3 -B scripts/measure-commit-recovery.py target/release/manta --graph --out "$out/graph.json"
+XDG_DATA_HOME="$out/data" python3 -B scripts/measure-native-recovery.py target/release/manta --out "$out/faults.jsonl"
 ```
 
 ## 6. 구현 전 합의할 최소 동작

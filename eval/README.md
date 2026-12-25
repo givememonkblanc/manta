@@ -8,7 +8,7 @@ Use distinct Manta binaries built with the same Cargo profile and lockfile. Supp
 
 ```sh
 python3 scripts/measure-coding.py --suite eval/pilot.json \
-  --reference /path/to/reference/rustcode --candidate /path/to/candidate/rustcode \
+  --reference /path/to/reference/manta --candidate /path/to/candidate/manta \
   --model "$MANTA_EVAL_MODEL" --url "$MANTA_EVAL_URL"
 ```
 
@@ -26,10 +26,10 @@ The local throughput benchmark builds a Hub, four virtual node processes and the
 
 The physical runner uses a real Manta Hub and native x86-64 Manta node binaries on the two target machines. Each job runs all ten agent regression tests from the same revision, with a single test thread. These tests use a scripted model. This measurement covers distributed regression work and excludes live model inference.
 
-Build both platforms with `bash scripts/build-physical-pair.sh <artifact-directory>` on Linux with the `x86_64-pc-windows-gnu` Rust target and MinGW linker installed. Build the host's Hub with `cargo build --locked -p rustcode-hub`. Start the controller with Python 3 and the `websockets` legacy API (validated with 10.4).
+Build both platforms with `bash scripts/build-physical-pair.sh <artifact-directory>` on Linux with the `x86_64-pc-windows-gnu` Rust target and MinGW linker installed. Build the host's Hub with `cargo build --locked -p manta-hub`. Start the controller with Python 3 and the `websockets` legacy API (validated with 10.4).
 
 ```sh
-python3 scripts/measure-physical-pair.py --hub "$PWD/target/debug/rustcode-hub" \
+python3 scripts/measure-physical-pair.py --hub "$PWD/target/debug/manta-hub" \
   --artifacts "$MANTA_PAIR_ARTIFACTS" --output "$MANTA_PAIR_REPORT" \
   --bind "$CONTROLLER_TAILSCALE_IP" --ryzen "$RYZEN_TAILSCALE_IP" --windows "$WINDOWS_TAILSCALE_IP"
 ```
@@ -54,14 +54,14 @@ The Ryzen and Windows peers also ran the packaged test binaries directly. One jo
 cargo test --workspace --locked --offline -j 2
 out=$(mktemp -d)
 export XDG_DATA_HOME="$out/data"
-python3 -B eval/probe-agent-guardrails.py target/debug/rustcode
+python3 -B eval/probe-agent-guardrails.py target/debug/manta
 for i in 1 2 3; do
-  python3 -B eval/probe-graph-compaction.py target/debug/rustcode > "$out/compaction-$i.json"
+  python3 -B eval/probe-graph-compaction.py target/debug/manta > "$out/compaction-$i.json"
 done
-python3 -B eval/probe-hub-approval.py target/debug/rustcode-hub
-python3 -B eval/measure-graph-latency.py target/debug/rustcode --rounds 20
-python3 -B scripts/measure-verification-loop.py target/debug/rustcode --check-reef --out "$out/verification.json"
-python3 -B scripts/measure-commit-recovery.py target/debug/rustcode --graph --out "$out/recovery.json"
+python3 -B eval/probe-hub-approval.py target/debug/manta-hub
+python3 -B eval/measure-graph-latency.py target/debug/manta --rounds 20
+python3 -B scripts/measure-verification-loop.py target/debug/manta --check-reef --out "$out/verification.json"
+python3 -B scripts/measure-commit-recovery.py target/debug/manta --graph --out "$out/recovery.json"
 ```
 
 The approval probe uses Python websockets 10.4 and a local virtual device. The timing probe alternates one and three admitted readers after warm-up. Each trial starts the native CLI and uses the same six read-only tasks in three independent two-stage chains. Each loopback inference waits 40 ms. The harness checks dependency order, exact node output, concurrency and duplicate requests. It fails on any mismatch. The reported wall times include startup and session persistence. The nominal 80 ms critical path excludes those costs. This measures scheduling overhead under synthetic load. Physical device throughput, real inference speed, monetary cost and the frozen general shell recovery KPI require separate trials.
@@ -79,5 +79,5 @@ The approval probe uses Python websockets 10.4 and a local virtual device. The t
 The new default retains more evidence at a 0.4% increase in total bytes on this fixture. The tighter budget cuts total bytes by 71.6% versus the previous binary. This single scripted task does not measure billed tokens, general recall, task success or reread frequency. All runs kept all 100 saved user turns and the original file result. The child received neither the parent goal nor its automatic memory section. The bounded run also checks that an impossible one-token budget makes no HTTP request.
 
 ```sh
-python3 -B eval/probe-context.py target/debug/rustcode --reference /path/to/previous/rustcode
+python3 -B eval/probe-context.py target/debug/manta --reference /path/to/previous/rustcode
 ```

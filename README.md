@@ -10,10 +10,10 @@
   <a href="https://github.com/givememonkblanc/manta/stargazers"><img src="https://img.shields.io/github/stars/givememonkblanc/manta?style=social" alt="GitHub stars"></a>
 </p>
 
-<h3 align="center">Scratch-built Rust coding agent with parallel DAG tool graphs, verified repair loops, and native 43–50% cost routing.</h3>
+<h3 align="center">A Rust coding agent that only says "done" when your tests pass.</h3>
 
 <p align="center">
-  One fast native TUI across <strong>Remora (<code>remora-gate</code>)</strong>, <strong>OpenAI Codex</strong>, <strong>Google AGY</strong>, <strong>direct APIs</strong>, and <strong>Ollama</strong> — engineered from the ground up with <code>run_graph</code> parallel execution, atomic crash recovery, and <code>--verify</code> acceptance loops.
+  <code>manta -p "fix the failing tests" --verify "cargo test"</code> keeps repairing until your command exits <code>0</code> — then exits <code>0</code> itself. Drop it into a script or CI step. One native binary, any model: <strong>OpenAI</strong>, <strong>Anthropic</strong>, <strong>Gemini</strong>, <strong>ChatGPT sign-in</strong>, <strong>Ollama</strong>, or the optional <strong>Remora</strong> cost router.
 </p>
 
 <p align="center">
@@ -35,17 +35,52 @@
 
 ---
 
+## 60-second try
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/givememonkblanc/manta/main/install.sh | sh
+cd your-project
+manta --auto -p "Fix the failing tests" --verify "cargo test"   # or: npm test, pytest, go test ./...
+```
+
+- **Exit code is the truth.** `0` only when your `--verify` command passes. Otherwise Manta feeds the failure back and retries (up to three checks), and the exit code tells your script *why* it stopped:
+
+  | Exit | Meaning |
+  | ---: | --- |
+  | `0` | Your check passed after the agent finished |
+  | `10` | Your check ran and still fails (repair attempts or step budget used up) |
+  | `11` | Stopped without a verified result (unresolved operations, cancelled) |
+  | `12` | Your check could not run (denied by policy, failed to start) |
+  | `2` | Invalid usage |
+  | `1` | Any other error (provider, configuration) |
+
+  ```sh
+  manta --auto -p "Fix the failing tests" --verify "cargo test" || echo "not verified (exit $?)"
+  ```
+- **Safe by default.** `Tab` toggles read-only `PLAN` mode, and `/undo` restores files from atomic checkpoints.
+- **No lock-in.** Switch models mid-session with `/model`, across OpenAI, Anthropic, Gemini, ChatGPT sign-in, and Ollama.
+
+Run `manta` with no arguments for the full-screen TUI. First launch opens a setup picker.
+
+---
+
 ## How Manta Compares
 
-| Capability | **Manta** | Claude Code | OpenCode | Aider |
-| --- | :---: | :---: | :---: | :---: |
-| Pure Rust single binary (`ratatui` TUI, instant startup) | **Yes** | No (Node) | No (TS/Go) | No (Python) |
-| Native 1-click **[Remora](https://github.com/givememonkblanc/remora)** multi-tier cost router (`-43–50%` API bill) | **Yes** | No | Via proxy | Via proxy |
-| Parallel DAG tool execution (`run_graph`, up to 16 nodes + crash resume) | **Yes** | No | No | No |
-| Built-in `--verify "<cmd>"` self-healing completion gate | **Yes** | Manual | Manual | Test mode |
-| Unified `/model` across Remora, Codex (`app-server`), AGY (`acp`), API & Ollama | **Yes** | Anthropic only | Multi-API | Multi-API |
-| Atomic file checkpoints + `/undo` / `/redo` + ACP stdio server | **Yes** | Partial | Partial | Git undo |
-| Multi-device Hub/Node control (`manta-hub` / `manta-node`) | **Yes** | No | No | No |
+| | **Manta** | Claude Code | Codex CLI | OpenCode | Aider |
+| --- | --- | --- | --- | --- | --- |
+| Non-interactive run | `manta -p` | `claude -p` | `codex exec` | `opencode run` | `--message` |
+| Test-and-repair loop | `--verify "<cmd>"` | via hooks/scripts | via scripts | via scripts | `--test-cmd` + `--auto-test` |
+| Success tied to your check's exit code | **`--verify` exits `0` only if the check passes** | script it yourself | script it yourself | script it yourself | check output, then fix |
+| Implementation language | Rust | Node | Rust | TypeScript | Python |
+
+<sub>Compared against each project's public docs on 2026-12-25. Tools change quickly — [open an issue](https://github.com/givememonkblanc/manta/issues) if a cell is out of date.</sub>
+
+What Manta adds on top of the verified loop:
+
+- **`run_graph`**: model-submitted dependency graphs (up to 16 nodes) with parallel reads, write barriers, and checkpoint resume after a crash.
+- **Atomic checkpoints**: `/undo` and `/redo` restore files from per-turn checkpoints.
+- **[Remora](https://github.com/givememonkblanc/remora)** (optional): a cost-routing gateway; see `eval/` for the measurements behind the savings claim.
+- **`manta-hub` / `manta-node`**: control PCs, Raspberry Pis, and Android devices from one agent session.
 
 ---
 
@@ -57,15 +92,15 @@
 curl -fsSL https://raw.githubusercontent.com/givememonkblanc/manta/main/install.sh | sh
 ```
 
-The installer installs **Manta** and asks whether to include **Remora** (recommended, default `Y`, `-43–50%` LLM bill) and **Ollama** (optional local models). You can also pass flags directly: `--no-remora`, `--with-ollama`, or `-y` for non-interactive defaults.
+The installer installs **Manta** only. Add **Remora** (optional cost router) with `--with-remora` and **Ollama** (optional local models) with `--with-ollama`. Use `-y` for non-interactive defaults.
 
 ### Build from source (Rust 1.85+)
 
 ```sh
 git clone https://github.com/givememonkblanc/manta.git
 cd manta
-cargo build --release --locked -p rustcode-cli
-install -m 755 target/release/rustcode ~/.local/bin/manta
+cargo build --release --locked -p manta-cli
+install -m 755 target/release/manta ~/.local/bin/manta
 ```
 
 ---
@@ -164,7 +199,7 @@ manta/
 
 ## Verified One-Shot Runs (`--verify`)
 
-`manta --backend native -p "Fix the failing core tests" --verify "cargo test -p rustcode-core --lib"` uses the supplied command as the completion check. Manta runs it in the workspace with normal shell approval, permission policy, and sandbox. Nonzero exits feed back into the conversation for repair (up to three checks total within the step budget).
+`manta --backend native -p "Fix the failing core tests" --verify "cargo test -p rustcode-core --lib"` uses the supplied command as the completion check. Manta runs it in the workspace with normal shell approval, permission policy, and sandbox. Nonzero exits feed back into the conversation for repair (up to three checks total within the step budget). The process exit code follows the contract in [Quick start](#60-second-try); the full table lives in [docs/architecture.md](docs/architecture.md#--verify-exit-code-contract).
 
 If the final model call finishes a successful tool batch, Core still runs the verification command within remaining limits and produces a concise confirmation without another model call.
 
@@ -216,9 +251,9 @@ cargo test --workspace --locked
 cargo clippy --workspace --all-targets --locked -- -D warnings
 
 # Isolated Linux harness probes
-python3 -B eval/probe-agent-guardrails.py target/debug/rustcode
-python3 -B eval/probe-graph-compaction.py target/debug/rustcode
-python3 -B eval/probe-context.py target/debug/rustcode
+python3 -B eval/probe-agent-guardrails.py target/debug/manta
+python3 -B eval/probe-graph-compaction.py target/debug/manta
+python3 -B eval/probe-context.py target/debug/manta
 ```
 
 Licensed under [Apache-2.0](LICENSE).
