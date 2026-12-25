@@ -46,6 +46,15 @@ fn label(name: &str) -> &str {
     }
 }
 
+/// Resolves a caller-supplied trace UUID (`MANTA_TRACE_ID`, e.g. propagated from `fin` or
+/// `manta-ide`) so cross-service Reef/Remora/trajectory records join under one trace ID.
+pub fn resolve_trace_id() -> Uuid {
+    std::env::var("MANTA_TRACE_ID")
+        .ok()
+        .and_then(|raw| Uuid::parse_str(raw.trim()).ok())
+        .unwrap_or_else(Uuid::new_v4)
+}
+
 /// Observe a turn at the UI boundary, including external backends that only report aggregate usage.
 pub async fn observe_turn<T, F: Future<Output = Result<T>>>(
     backend: &str,
@@ -53,9 +62,26 @@ pub async fn observe_turn<T, F: Future<Output = Result<T>>>(
     destination: mpsc::UnboundedSender<AgentEvent>,
     run: impl FnOnce(mpsc::UnboundedSender<AgentEvent>) -> F,
 ) -> Result<T> {
-    let id = Uuid::new_v4();
+    observe_turn_with_prompt(backend, model, None, destination, run).await
+}
+
+/// Same as `observe_turn`, plus optional prompt capture when the user explicitly opts in via
+/// `MANTA_TRAJECTORY_FILE` (Reef outbox itself never receives prompts or replies).
+pub async fn observe_turn_with_prompt<T, F: Future<Output = Result<T>>>(
+    backend: &str,
+    model: String,
+    prompt: Option<&str>,
+    destination: mpsc::UnboundedSender<AgentEvent>,
+    run: impl FnOnce(mpsc::UnboundedSender<AgentEvent>) -> F,
+) -> Result<T> {
+    let id = resolve_trace_id();
     let outbox = AppPaths::resolve().data_dir.join("reef-outbox");
-    if !outbox.is_dir() {
+    let traj_path = std::env::var("MANTA_TRAJECTORY_FILE")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .map(std::path::PathBuf::from);
+    if !outbox.is_dir() && (traj_path.is_none() || prompt.is_none()) {
         return rustcode_core::provider::TURN_TRACE
             .scope(id, run(destination))
             .await;
@@ -67,11 +93,18 @@ pub async fn observe_turn<T, F: Future<Output = Result<T>>>(
     let mut state = None;
     let mut cancelled = false;
     let mut usage = None;
+    let mut completion = String::new();
+    let mut tools_used: Vec<String> = Vec::new();
+    let mut verified_ok = false;
+    let capture_traj = traj_path.is_some() && prompt.is_some();
     let (tx, mut rx) = mpsc::unbounded_channel();
     let turn = rustcode_core::provider::TURN_TRACE.scope(id, run(tx));
     tokio::pin!(turn);
     let mut observe = |event: AgentEvent| {
         match &event {
+            AgentEvent::TextDelta(chunk) if capture_traj => {
+                completion.push_str(chunk);
+            }
             AgentEvent::RunState {
                 run_id,
                 outcome,
@@ -126,6 +159,12 @@ pub async fn observe_turn<T, F: Future<Output = Result<T>>>(
                 active.insert(call.id.clone(), Instant::now());
             }
             AgentEvent::ToolCallFinished { result } => {
+                if capture_traj {
+                    tools_used.push(result.tool_name.clone());
+                    if result.tool_call_id.starts_with("verify_") && !result.is_error {
+                        verified_ok = true;
+                    }
+                }
                 // A cached result has no matching start and did not execute again.
                 if let Some(began) = active.remove(&result.tool_call_id) {
                     let phase = if result.tool_call_id.starts_with("verify_") {
@@ -193,11 +232,32 @@ pub async fn observe_turn<T, F: Future<Output = Result<T>>>(
         summary["runId"] = json!(run_id);
     }
     spans.push(summary);
-    let payload = json!({"version":2,"trace":id.to_string(), "backend":backend, "spans":spans});
-    if let Err(err) =
-        crate::db::atomic_write_file(&outbox.join(format!("{id}.json")), &payload.to_string()).await
-    {
-        eprintln!("Reef outbox write failed: {err}");
+    if outbox.is_dir() {
+        let payload = json!({"version":2,"trace":id.to_string(), "backend":backend, "spans":spans});
+        if let Err(err) =
+            crate::db::atomic_write_file(&outbox.join(format!("{id}.json")), &payload.to_string()).await
+        {
+            eprintln!("Reef outbox write failed: {err}");
+        }
+    }
+    if let (Some(path), Some(prompt_text)) = (traj_path, prompt) {
+        let client = std::env::var("MANTA_REMORA_CLIENT").unwrap_or_else(|_| "manta".into());
+        let trace_str = id.to_string();
+        let rec = crate::trajectory::TrajectoryRecord {
+            trace: &trace_str,
+            backend,
+            client: &client,
+            model: &model,
+            status,
+            verified: verified_ok,
+            prompt: prompt_text,
+            completion: &completion,
+            tools: &tools_used,
+            ms: start.elapsed().as_millis(),
+        };
+        if let Err(err) = crate::trajectory::append_record(&path, &rec) {
+            eprintln!("Trajectory log write failed: {err}");
+        }
     }
     result
 }

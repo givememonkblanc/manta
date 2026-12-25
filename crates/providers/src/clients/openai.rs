@@ -164,6 +164,13 @@ impl OpenAiProvider {
     }
 }
 
+fn is_loopback_gateway(url: &str) -> bool {
+    let rest = url
+        .strip_prefix("http://127.0.0.1:")
+        .or_else(|| url.strip_prefix("http://localhost:"));
+    matches!(rest, Some(r) if r.ends_with("/v1/chat/completions"))
+}
+
 fn uses_max_completion_tokens(model: &str) -> bool {
     let lower = model.to_ascii_lowercase();
     lower.starts_with("o1")
@@ -223,9 +230,10 @@ impl LlmProvider for OpenAiProvider {
         }
 
         let label = self.provider_label();
+        let attach_trace = is_loopback_gateway(&url);
         let resp = send_with_retry(label, || {
             let mut req = self.client.post(&url).json(&body);
-            if url == "http://127.0.0.1:8343/v1/chat/completions"
+            if attach_trace
                 && let Some((trace, request)) = rustcode_core::provider::remora_request()
             {
                 req = req

@@ -367,9 +367,10 @@ async fn run_single_turn(agent: &mut Agent, input: &str, io_lock: Arc<Mutex<()>>
         }
     });
 
-    let turn_result = rustcode_storage::reef::observe_turn(
+    let turn_result = rustcode_storage::reef::observe_turn_with_prompt(
         "native",
         agent.provider().model().to_owned(),
+        Some(input),
         tx,
         |tx| agent.run_turn_cancellable(input, tx, cancel),
     )

@@ -5,6 +5,7 @@ pub mod extensions;
 pub mod paths;
 pub mod reef;
 pub mod state;
+pub mod trajectory;
 
 pub use checkpoint::FileCheckpointStore;
 pub use config_loader::{load_global_instructions, load_runtime_config, save_global_allow_rule};

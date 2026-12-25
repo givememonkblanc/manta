@@ -631,9 +631,11 @@ async fn handle_prompt(
 
     let run_res = {
         let mut ag = sess.agent.lock().await;
-        rustcode_storage::reef::observe_turn(
+        let prompt_for_traj = prompt_text.clone();
+        rustcode_storage::reef::observe_turn_with_prompt(
             "native",
             ag.provider().model().to_owned(),
+            Some(&prompt_for_traj),
             ev_tx,
             |ev_tx| {
                 ag.run_turn_cancellable_with_images(
