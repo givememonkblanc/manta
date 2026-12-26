@@ -37,13 +37,14 @@ pub fn load_custom_commands(
     workspace_root: &Path,
 ) -> HashMap<String, CustomCommand> {
     let mut commands = HashMap::new();
+    let real_ws = std::fs::canonicalize(workspace_root).ok();
     let dirs = [
-        paths.config_dir.join("commands"),
-        workspace_root.join(".rustcode").join("commands"),
-        workspace_root.join(".manta").join("commands"),
+        (paths.config_dir.join("commands"), false),
+        (workspace_root.join(".rustcode").join("commands"), true),
+        (workspace_root.join(".manta").join("commands"), true),
     ];
 
-    for dir in dirs {
+    for (dir, require_inside_ws) in dirs {
         let Ok(entries) = std::fs::read_dir(&dir) else {
             continue;
         };
@@ -51,6 +52,14 @@ pub fn load_custom_commands(
             let path = entry.path();
             if !path.is_file() || path.extension().and_then(|e| e.to_str()) != Some("md") {
                 continue;
+            }
+            if require_inside_ws {
+                let Ok(real) = std::fs::canonicalize(&path) else {
+                    continue;
+                };
+                if !real_ws.as_ref().is_some_and(|w| real.starts_with(w)) {
+                    continue;
+                }
             }
             let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
                 continue;
@@ -77,13 +86,14 @@ pub fn load_custom_commands(
 /// `<workspace>/.manta/skills/` (plus legacy `.rustcode/skills/`).
 pub fn discover_skills(paths: &AppPaths, workspace_root: &Path) -> Vec<SkillSummary> {
     let mut by_name: HashMap<String, SkillSummary> = HashMap::new();
+    let real_ws = std::fs::canonicalize(workspace_root).ok();
     let dirs = [
-        paths.config_dir.join("skills"),
-        workspace_root.join(".rustcode").join("skills"),
-        workspace_root.join(".manta").join("skills"),
+        (paths.config_dir.join("skills"), false),
+        (workspace_root.join(".rustcode").join("skills"), true),
+        (workspace_root.join(".manta").join("skills"), true),
     ];
 
-    for dir in dirs {
+    for (dir, require_inside_ws) in dirs {
         let Ok(entries) = std::fs::read_dir(&dir) else {
             continue;
         };
@@ -95,6 +105,14 @@ pub fn discover_skills(paths: &AppPaths, workspace_root: &Path) -> Vec<SkillSumm
             let skill_file = skill_dir.join("SKILL.md");
             if !skill_file.is_file() {
                 continue;
+            }
+            if require_inside_ws {
+                let Ok(real) = std::fs::canonicalize(&skill_file) else {
+                    continue;
+                };
+                if !real_ws.as_ref().is_some_and(|w| real.starts_with(w)) {
+                    continue;
+                }
             }
             let Ok(content) = std::fs::read_to_string(&skill_file) else {
                 continue;

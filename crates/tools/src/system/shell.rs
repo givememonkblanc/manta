@@ -233,10 +233,15 @@ fn build_docker_args(
     {
         bail!("Invalid MANTA_SANDBOX_IMAGE value: `{image}`");
     }
+    if ws_str.contains(':') {
+        bail!("Workspace path cannot contain `:` when using Docker sandbox: `{ws_str}`");
+    }
     let mut args = vec![
         "run".to_string(),
         "--rm".to_string(),
         "--read-only".to_string(),
+        "--cap-drop=ALL".to_string(),
+        "--security-opt=no-new-privileges:true".to_string(),
         "--tmpfs".to_string(),
         "/tmp:rw,nosuid".to_string(),
         "--pids-limit=256".to_string(),
@@ -244,6 +249,10 @@ fn build_docker_args(
     ];
     if !allow_network {
         args.push("--network=none".to_string());
+    }
+    if std::env::var_os("MANTA_COMMIT_TOKEN").is_some() {
+        args.push("-e".to_string());
+        args.push("MANTA_COMMIT_TOKEN".to_string());
     }
     args.extend([
         "-v".to_string(),
@@ -327,6 +336,8 @@ pub(crate) fn build_shell_command(cmd_str: &str, ctx: &ToolContext) -> Result<Co
             "/",
             "/",
             "--tmpfs",
+            "/run",
+            "--tmpfs",
             "/tmp",
             "--bind",
             &ws_str,
@@ -337,14 +348,38 @@ pub(crate) fn build_shell_command(cmd_str: &str, ctx: &ToolContext) -> Result<Co
             "/proc",
             "--unshare-pid",
             "--unshare-ipc",
+            "--cap-drop",
+            "ALL",
+            "--new-session",
+            "--clearenv",
             "--chdir",
             &ws_str,
             "--die-with-parent",
         ]);
+        // Forward only safe non-secret toolchain/locale variables into the sandbox.
+        for key in [
+            "PATH",
+            "HOME",
+            "USER",
+            "LANG",
+            "LC_ALL",
+            "TERM",
+            "TMPDIR",
+            "PYTHONPATH",
+            "PYTHONDONTWRITEBYTECODE",
+            "CARGO_HOME",
+            "RUSTUP_HOME",
+            "MANTA_COMMIT_TOKEN",
+        ] {
+            if let Ok(val) = std::env::var(key) {
+                c.args(["--setenv", key, &val]);
+            }
+        }
         if mode == SandboxMode::Strict {
             c.arg("--unshare-net");
         }
         c.args(["--", "bash", "-c", cmd_str]);
+        c.stdin(Stdio::null());
         c
     } else if cfg!(target_os = "windows") {
         let mut c = Command::new("cmd");

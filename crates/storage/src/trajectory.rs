@@ -18,6 +18,18 @@ pub fn redact_secrets(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     let mut rest = input;
     while !rest.is_empty() {
+        if rest.starts_with("-----BEGIN ") && rest.contains("PRIVATE KEY-----") {
+            if let Some(end_idx) = rest.find("PRIVATE KEY-----") {
+                let tail_start = end_idx + "PRIVATE KEY-----".len();
+                if let Some(end_block) = rest[tail_start..].find("PRIVATE KEY-----") {
+                    out.push_str("[REDACTED_PRIVATE_KEY]");
+                    rest = &rest[tail_start + end_block + "PRIVATE KEY-----".len()..];
+                    continue;
+                }
+            }
+            out.push_str("[REDACTED_PRIVATE_KEY]");
+            break;
+        }
         if let Some(after) = strip_prefix_ci(rest, "bearer ") {
             let tok_len = after
                 .bytes()
@@ -56,12 +68,19 @@ fn match_secret_token(s: &str) -> Option<usize> {
     const PREFIXES: &[&str] = &[
         "sk-ant-",
         "sk-proj-",
+        "sk-or-",
+        "sk_live_",
+        "rk_live_",
+        "rmk_",
         "sk-",
         "ghp_",
         "gho_",
         "ghu_",
         "ghs_",
         "github_pat_",
+        "glpat-",
+        "hf_",
+        "eyJ",
         "AIza",
         "xoxb-",
         "xoxp-",
@@ -71,7 +90,7 @@ fn match_secret_token(s: &str) -> Option<usize> {
         if let Some(after) = s.strip_prefix(prefix) {
             let tail = after
                 .bytes()
-                .take_while(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+                .take_while(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'))
                 .count();
             if tail >= 12 {
                 return Some(prefix.len() + tail);
@@ -82,15 +101,33 @@ fn match_secret_token(s: &str) -> Option<usize> {
 }
 
 fn redact_emails(s: &str) -> String {
-    let mut out = Vec::new();
-    for part in s.split(' ') {
-        if looks_like_email(part) {
-            out.push("[REDACTED_EMAIL]");
-        } else {
-            out.push(part);
+    let mut out = String::with_capacity(s.len());
+    let mut start = 0usize;
+    for (idx, ch) in s.char_indices() {
+        let is_sep = ch.is_whitespace()
+            || matches!(ch, '"' | '\'' | ':' | '=' | ',' | ';' | '<' | '>' | '(' | ')' | '{' | '}' | '[' | ']');
+        if is_sep {
+            if start < idx {
+                let tok = &s[start..idx];
+                if looks_like_email(tok) {
+                    out.push_str("[REDACTED_EMAIL]");
+                } else {
+                    out.push_str(tok);
+                }
+            }
+            out.push(ch);
+            start = idx + ch.len_utf8();
         }
     }
-    out.join(" ")
+    if start < s.len() {
+        let tok = &s[start..];
+        if looks_like_email(tok) {
+            out.push_str("[REDACTED_EMAIL]");
+        } else {
+            out.push_str(tok);
+        }
+    }
+    out
 }
 
 fn looks_like_email(tok: &str) -> bool {

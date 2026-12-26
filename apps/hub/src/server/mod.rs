@@ -84,7 +84,7 @@ fn is_authorized(expected: &str, headers: &HeaderMap, query: Option<&str>) -> bo
         .filter(|s| !s.is_empty())
         .collect();
     if allowed.is_empty() {
-        return true;
+        return false;
     }
     let matches_any = |candidate: &str| {
         let mut ok = false;
