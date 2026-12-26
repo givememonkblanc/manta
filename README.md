@@ -10,77 +10,69 @@
   <a href="https://github.com/givememonkblanc/manta/stargazers"><img src="https://img.shields.io/github/stars/givememonkblanc/manta?style=social" alt="GitHub stars"></a>
 </p>
 
-<h3 align="center">A Rust coding agent that only says "done" when your tests pass.</h3>
+<h3 align="center">The Rust agent runtime at the core of the Manta AI stack.</h3>
 
 <p align="center">
-  <code>manta -p "fix the failing tests" --verify "cargo test"</code> keeps repairing until your command exits <code>0</code> — then exits <code>0</code> itself. Drop it into a script or CI step. One native binary, any model: <strong>OpenAI</strong>, <strong>Anthropic</strong>, <strong>Gemini</strong>, <strong>ChatGPT sign-in</strong>, <strong>Ollama</strong>, or the optional <strong>Remora</strong> cost router.
+  One fast native binary (<code>manta</code>, <code>manta-hub</code>, <code>manta-node</code>) built from scratch in Rust — powering the open-source <strong>Manta</strong> ecosystem across model routing (<strong>Remora</strong>), parallel worktree editing (<strong>Manta IDE</strong>), personal &amp; office assistants (<strong>Fin</strong>, <strong>Manta 365</strong>), and multi-device control. Use any model: <strong>OpenAI</strong>, <strong>Anthropic</strong>, <strong>Gemini</strong>, <strong>ChatGPT sign-in</strong>, <strong>Ollama</strong>, or <strong>Remora</strong>.
 </p>
 
 <p align="center">
+  <a href="#the-manta-ai-stack">Manta Stack</a> ·
   <a href="#install-10-seconds">Install</a> ·
   <a href="#getting-started-choose-your-setup">Getting Started</a> ·
-  <a href="#how-manta-compares">Compare</a> ·
   <a href="#native-tool-graphs-run_graph--crash-recovery">run_graph DAG</a> ·
-  <a href="https://github.com/givememonkblanc/remora">Remora Gateway</a> ·
+  <a href="https://github.com/givememonkblanc/manta-ide">Manta IDE</a> ·
+  <a href="https://github.com/givememonkblanc/remora">Remora</a> ·
   <a href="docs/architecture.md">Architecture</a>
 </p>
 
 ---
 
 <p align="center">
-  <img src="docs/manta-demo.gif" alt="Manta pure-Rust ratatui TUI demo: 1-click Remora link, unified /model picker, parallel run_graph tools, --verify tests, Plan/Build toggle, and Ctrl+R sessions" width="100%">
+  <img src="docs/manta-demo.gif" alt="Manta pure-Rust ratatui TUI demo: 1-click Remora link, unified /model picker, parallel run_graph tools, Plan/Build toggle, and Ctrl+R sessions" width="100%">
   <br>
-  <sub>Authentic Manta <code>ratatui</code> TUI: 1-click Remora link, unified <code>/model</code> picker, parallel <code>run_graph</code> tool runs, <code>--verify</code> test gate, <code>Tab</code> Plan/Build mode, and <code>Ctrl+R</code> sessions. (<a href="https://github.com/givememonkblanc/manta/releases/download/v0.1.0/manta-tui-demo-16x9.mp4">Full HD 16:9 MP4</a>)</sub>
+  <sub>Authentic Manta <code>ratatui</code> TUI: 1-click Remora link, unified <code>/model</code> picker, parallel <code>run_graph</code> tool execution, <code>Tab</code> Plan/Build mode, and <code>Ctrl+R</code> sessions. (<a href="https://github.com/givememonkblanc/manta/releases/download/v0.1.0/manta-tui-demo-16x9.mp4">Full HD 16:9 MP4</a>)</sub>
 </p>
 
 ---
 
-## 60-second try
+## The Manta AI Stack
+
+Manta is built layer by layer so you can inspect and own every part of an AI workflow — from model routing to agent execution, desktop apps, and edge devices:
+
+| Layer | Components | Role |
+| --- | --- | --- |
+| **01 · Routing &amp; Inference** | **[Remora](https://github.com/givememonkblanc/remora)** · Manta Serve | Single-binary OpenAI/Anthropic gateway, cost routing, failover &amp; local model serving |
+| **02 · Agent Core &amp; Devices** | **Manta CLI / Core** (this repo) · `manta-hub` / `manta-node` | Pure-Rust agent runtime, `run_graph` parallel DAG, `/undo` checkpoints &amp; multi-device control |
+| **03 · Workspace &amp; Apps** | **[Manta IDE](https://github.com/givememonkblanc/manta-ide)** · Fin · Manta 365 · HAPI | Git-worktree desktop IDE, approval-based assistant, local document office &amp; remote sessions |
+| **04 · Ops, Eval &amp; Edge** | Reef · Coral · Arena · Manta MCU | Execution tracing, dataset/tool-call evaluation &amp; ESP32-S3 edge agent policies |
+
+---
+
+## Why Manta Core
+
+- **Pure Rust single binary**: Instant startup with a full-screen `ratatui` TUI, REPL, headless `-p`, and ACP server modes — no Node or Python runtime required.
+- **Native parallel tool graphs (`run_graph`)**: Execute up to 16 tool nodes with concurrent reads, write barriers, and atomic checkpoint resume after crashes.
+- **No model lock-in**: Switch mid-session with `/model` across **Remora**, **OpenAI**, **Anthropic**, **Gemini**, **ChatGPT OAuth**, and local **Ollama**.
+- **Safe iteration**: Toggle read-only `PLAN` / `BUILD` modes with `Tab`, restore modified files via per-turn `/undo` checkpoints, and optionally attach a `--verify "<cmd>"` test check.
+- **Multi-device execution**: Pair `manta-hub` and `manta-node` to run tasks across PCs, Raspberry Pis, and Android devices from one agent session.
+
+---
+
+## Quick Start
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/givememonkblanc/manta/main/install.sh | sh
 cd your-project
-manta --auto -p "Fix the failing tests" --verify "cargo test"   # or: npm test, pytest, go test ./...
+manta
 ```
 
-- **Exit code is the truth.** `0` only when your `--verify` command passes. Otherwise Manta feeds the failure back and retries (up to three checks), and the exit code tells your script *why* it stopped:
+Run `manta` with no arguments for the full-screen TUI (first launch opens an interactive setup picker), or run a one-shot prompt from any script:
 
-  | Exit | Meaning |
-  | ---: | --- |
-  | `0` | Your check passed after the agent finished |
-  | `10` | Your check ran and still fails (repair attempts or step budget used up) |
-  | `11` | Stopped without a verified result (unresolved operations, cancelled) |
-  | `12` | Your check could not run (denied by policy, failed to start) |
-  | `2` | Invalid usage |
-  | `1` | Any other error (provider, configuration) |
-
-  ```sh
-  manta --auto -p "Fix the failing tests" --verify "cargo test" || echo "not verified (exit $?)"
-  ```
-- **Safe by default.** `Tab` toggles read-only `PLAN` mode, and `/undo` restores files from atomic checkpoints.
-- **No lock-in.** Switch models mid-session with `/model`, across OpenAI, Anthropic, Gemini, ChatGPT sign-in, and Ollama.
-
-Run `manta` with no arguments for the full-screen TUI. First launch opens a setup picker.
-
----
-
-## How Manta Compares
-
-| | **Manta** | Claude Code | Codex CLI | OpenCode | Aider |
-| --- | --- | --- | --- | --- | --- |
-| Non-interactive run | `manta -p` | `claude -p` | `codex exec` | `opencode run` | `--message` |
-| Test-and-repair loop | `--verify "<cmd>"` | via hooks/scripts | via scripts | via scripts | `--test-cmd` + `--auto-test` |
-| Success tied to your check's exit code | **`--verify` exits `0` only if the check passes** | script it yourself | script it yourself | script it yourself | check output, then fix |
-| Implementation language | Rust | Node | Rust | TypeScript | Python |
-
-<sub>Compared against each project's public docs on 2026-12-25. Tools change quickly — [open an issue](https://github.com/givememonkblanc/manta/issues) if a cell is out of date.</sub>
-
-What Manta adds on top of the verified loop:
-
-- **`run_graph`**: model-submitted dependency graphs (up to 16 nodes) with parallel reads, write barriers, and checkpoint resume after a crash.
-- **Atomic checkpoints**: `/undo` and `/redo` restore files from per-turn checkpoints.
-- **[Remora](https://github.com/givememonkblanc/remora)** (optional): a cost-routing gateway; see `eval/` for the measurements behind the savings claim.
-- **`manta-hub` / `manta-node`**: control PCs, Raspberry Pis, and Android devices from one agent session.
+```sh
+manta -p "Explain the architecture of this crate"
+manta --auto -p "Fix the failing tests" --verify "cargo test"
+```
 
 ---
 
@@ -199,7 +191,7 @@ manta/
 
 ## Verified One-Shot Runs (`--verify`)
 
-`manta --backend native -p "Fix the failing core tests" --verify "cargo test -p rustcode-core --lib"` uses the supplied command as the completion check. Manta runs it in the workspace with normal shell approval, permission policy, and sandbox. Nonzero exits feed back into the conversation for repair (up to three checks total within the step budget). The process exit code follows the contract in [Quick start](#60-second-try); the full table lives in [docs/architecture.md](docs/architecture.md#--verify-exit-code-contract).
+`manta --backend native -p "Fix the failing core tests" --verify "cargo test -p rustcode-core --lib"` uses the supplied command as the completion check. Manta runs it in the workspace with normal shell approval, permission policy, and sandbox. Nonzero exits feed back into the conversation for repair (up to three checks total within the step budget). The full exit-code specification lives in [docs/architecture.md](docs/architecture.md#--verify-exit-code-contract).
 
 If the final model call finishes a successful tool batch, Core still runs the verification command within remaining limits and produces a concise confirmation without another model call.
 
