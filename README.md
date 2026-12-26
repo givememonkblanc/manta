@@ -261,5 +261,12 @@ Licensed under [Apache-2.0](LICENSE).
 ---
 
 <p align="center">
-  <sub>If Manta + Remora speeds up your workflow or cuts your LLM bill, drop a ⭐ on both repos!</sub>
+  <strong>Manta Ecosystem</strong>
+  <br>
+  <strong>Manta CLI</strong> ·
+  <a href="https://github.com/givememonkblanc/manta-ide">Manta IDE</a> ·
+  <a href="https://github.com/givememonkblanc/remora">Remora</a> ·
+  <a href="https://github.com/givememonkblanc/fin">Fin</a> ·
+  <a href="https://github.com/givememonkblanc/manta-lab">Manta Lab</a> ·
+  Manta Train (private)
 </p>
