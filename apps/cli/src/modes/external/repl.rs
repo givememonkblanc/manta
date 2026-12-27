@@ -128,7 +128,7 @@ pub async fn run(
                         SlashOutcome::StartAuth(backend) => {
                             if let Some((cmd, args)) = auth_command_for(&backend) {
                                 if crate::runtime::model_picker::command_exists(cmd) {
-                                    let _ = std::process::Command::new(cmd).args(&args).status();
+                                    let _ = std::process::Command::new(rustcode_core::resolve_program(cmd)).args(&args).status();
                                 } else {
                                     println!("{}", crate::runtime::model_picker::missing_cli_install_hint(&backend));
                                 }

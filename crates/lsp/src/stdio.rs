@@ -171,7 +171,7 @@ impl StdioLspClient {
         args: &[String],
         workspace_root: &Path,
     ) -> Result<Self> {
-        let mut cmd = Command::new(command);
+        let mut cmd = Command::new(rustcode_core::resolve_program(command));
         cmd.args(args)
             .current_dir(workspace_root)
             .stdin(Stdio::piped())
@@ -179,9 +179,13 @@ impl StdioLspClient {
             .stderr(Stdio::null())
             .kill_on_drop(true);
 
-        let mut child = cmd
-            .spawn()
-            .with_context(|| format!("Failed to spawn LSP server '{command}'"))?;
+        let mut child = cmd.spawn().map_err(|err| {
+            if err.kind() == std::io::ErrorKind::NotFound {
+                anyhow::anyhow!("Failed to spawn LSP server: {}", rustcode_core::program_not_found_hint(command))
+            } else {
+                anyhow::Error::new(err).context(format!("Failed to spawn LSP server '{command}'"))
+            }
+        })?;
 
         let stdin = Arc::new(Mutex::new(
             child.stdin.take().context("LSP stdin unavailable")?,

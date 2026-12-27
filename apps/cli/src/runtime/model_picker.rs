@@ -11,14 +11,9 @@ use super::env::{
     resolve_base_url,
 };
 
+/// True when `name` can be started from `PATH` (on Windows this includes npm's `name.cmd`).
 pub fn command_exists(name: &str) -> bool {
-    let Some(path_var) = std::env::var_os("PATH") else {
-        return false;
-    };
-    std::env::split_paths(&path_var).any(|dir| {
-        let candidate = dir.join(name);
-        candidate.is_file()
-    })
+    rustcode_core::find_program(name).is_some()
 }
 
 pub fn codex_is_logged_in() -> bool {

@@ -29,7 +29,7 @@ impl StdioMcpClient {
         args: &[String],
         env: &HashMap<String, String>,
     ) -> Result<Self> {
-        let mut cmd = Command::new(command);
+        let mut cmd = Command::new(rustcode_core::resolve_program(command));
         cmd.args(args)
             .envs(env)
             .stdin(Stdio::piped())
@@ -37,9 +37,13 @@ impl StdioMcpClient {
             .stderr(Stdio::piped())
             .kill_on_drop(true);
 
-        let mut child = cmd
-            .spawn()
-            .with_context(|| format!("Failed to spawn MCP server '{command}'"))?;
+        let mut child = cmd.spawn().map_err(|err| {
+            if err.kind() == std::io::ErrorKind::NotFound {
+                anyhow::anyhow!("Failed to spawn MCP server: {}", rustcode_core::program_not_found_hint(command))
+            } else {
+                anyhow::Error::new(err).context(format!("Failed to spawn MCP server '{command}'"))
+            }
+        })?;
 
         let stdin = Arc::new(Mutex::new(
             child.stdin.take().context("MCP server stdin unavailable")?,

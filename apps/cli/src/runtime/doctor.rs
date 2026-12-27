@@ -100,7 +100,7 @@ pub async fn run_doctor_report(
          - API keys: openai={} | anthropic={} | gemini={}\n\
          - Local: ollama={} | remora={}\n\
          - Web search: {}\n\
-         - Config: `{}` (MCP: {}, LSP: {}, permissions: {})",
+         - Config: `{}`{} (MCP: {}, LSP: {}, permissions: {})",
         if chatgpt_oauth { "signed in (no CLI needed)" } else { "not signed in (`/login chatgpt`)" },
         if codex_bin { "installed" } else { "not found" },
         if codex_auth { "signed in" } else { "not signed in" },
@@ -129,10 +129,21 @@ pub async fn run_doctor_report(
         },
         web_search_status,
         paths.config_file().display(),
+        config_file_note(&paths.config_file()),
         runtime_cfg.mcp_servers.len(),
         runtime_cfg.lsp_servers.len(),
         runtime_cfg.permissions.len(),
     )
+}
+
+/// Says so when the global config file is absent, so the path is not read as an existing file.
+/// A missing file is normal: Manta runs on built-in defaults until the user creates one.
+fn config_file_note(config_file: &Path) -> &'static str {
+    if config_file.is_file() {
+        ""
+    } else {
+        " — not created yet, using built-in defaults (optional; create it to add MCP/LSP servers or permission rules)"
+    }
 }
 
 /// Copies text to the OS clipboard using native clipboard tools, falling back to OSC 52.
@@ -291,6 +302,18 @@ pub fn build_handoff_context(messages: &[rustcode_core::Message]) -> Option<Stri
 mod tests {
     use super::*;
     use rustcode_core::Message;
+
+    #[test]
+    fn doctor_flags_a_config_file_that_does_not_exist() {
+        let dir = std::env::temp_dir().join(format!("manta-doctor-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("config.toml");
+        let _ = std::fs::remove_file(&file);
+        assert!(config_file_note(&file).contains("not created yet"));
+        std::fs::write(&file, "").unwrap();
+        assert_eq!(config_file_note(&file), "");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn handoff_context_keeps_recent_nonempty_turns_in_order() {

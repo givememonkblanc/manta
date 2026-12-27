@@ -766,7 +766,7 @@ fn start_in_tui_auth(
     let act = actions.clone();
 
     tokio::spawn(async move {
-        let mut child = match tokio::process::Command::new(&cmd_owned)
+        let mut child = match tokio::process::Command::new(rustcode_core::resolve_program(&cmd_owned))
             .args(&args)
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())

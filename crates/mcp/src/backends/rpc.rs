@@ -43,7 +43,7 @@ impl StdioJsonRpc {
         cwd: &Path,
         envs: &[(String, String)],
     ) -> Result<(Arc<Self>, mpsc::UnboundedReceiver<IncomingRpc>)> {
-        let mut cmd = Command::new(command);
+        let mut cmd = Command::new(rustcode_core::resolve_program(command));
         cmd.args(args)
             .current_dir(cwd)
             .stdin(Stdio::piped())
@@ -55,9 +55,13 @@ impl StdioJsonRpc {
             cmd.env(k, v);
         }
 
-        let mut child = cmd
-            .spawn()
-            .with_context(|| format!("Failed to spawn external backend '{command}'"))?;
+        let mut child = cmd.spawn().map_err(|err| {
+            if err.kind() == std::io::ErrorKind::NotFound {
+                anyhow::anyhow!("Failed to spawn external backend: {}", rustcode_core::program_not_found_hint(command))
+            } else {
+                anyhow::Error::new(err).context(format!("Failed to spawn external backend '{command}'"))
+            }
+        })?;
 
         let stdin =
             Arc::new(Mutex::new(child.stdin.take().with_context(|| {
