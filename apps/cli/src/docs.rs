@@ -39,6 +39,13 @@ pub enum DocsCommand {
     Sync,
     /// Move a `.manta/` folder out of this project into the private store
     Migrate,
+    /// Record the current state of the private store in its history (used by tools that write
+    /// documents there directly, such as Manta IDE)
+    Commit {
+        /// What changed
+        #[arg(long, default_value = "update")]
+        message: String,
+    },
 }
 
 /// The private store: a Git repository outside every project.
@@ -329,6 +336,10 @@ pub fn run(command: &DocsCommand, cwd: &Path) -> Result<bool> {
             git(store.root(), &["push", "-q", "-u", "origin", "main"])
                 .with_context(|| format!("could not push to {url}"))?;
             println!("Synchronised with {url}.");
+            Ok(true)
+        }
+        DocsCommand::Commit { message } => {
+            store.commit(message);
             Ok(true)
         }
         DocsCommand::Migrate => {
