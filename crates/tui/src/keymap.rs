@@ -5,6 +5,10 @@ use tokio::sync::mpsc;
 use crate::app::{TextSelection, TuiApp};
 use crate::runner::UiAction;
 
+fn is_key_release(key: &KeyEvent) -> bool {
+    key.kind == crossterm::event::KeyEventKind::Release
+}
+
 pub fn handle_terminal_event(
     app: &mut TuiApp,
     event: Event,
@@ -12,6 +16,9 @@ pub fn handle_terminal_event(
     copy_out: &mut Option<(String, String)>,
 ) {
     match event {
+        // Windows consoles report key-up as well as key-down. Acting on both types every
+        // character twice ("안녕" → "안안녕녕"), so only presses and auto-repeats count.
+        Event::Key(key) if is_key_release(&key) => {}
         Event::Key(key) => {
             app.selection = None;
             handle_key_event(app, key, action_tx, copy_out);
@@ -677,5 +684,48 @@ fn handle_key_event(
             app.refresh_completions();
         }
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::TuiMeta;
+    use crossterm::event::{KeyEventKind, KeyEventState};
+    use rustcode_core::AgentMode;
+
+    fn key(c: char, kind: KeyEventKind) -> Event {
+        Event::Key(KeyEvent {
+            code: KeyCode::Char(c),
+            modifiers: KeyModifiers::NONE,
+            kind,
+            state: KeyEventState::NONE,
+        })
+    }
+
+    /// Windows consoles (ConPTY) deliver a release for every press.
+    #[test]
+    fn key_releases_do_not_type_characters_twice() {
+        let meta = TuiMeta {
+            provider: "openai".into(),
+            model: "gpt-4o".into(),
+            session_id: "test1234".into(),
+            workspace: "/tmp".into(),
+            git_branch: None,
+            mode: AgentMode::Build,
+            auto_approve: false,
+            context_window: 128_000,
+        };
+        let mut app = TuiApp::new(meta, vec![]);
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let mut copy = None;
+        for c in "안녕 t1".chars() {
+            handle_terminal_event(&mut app, key(c, KeyEventKind::Press), &tx, &mut copy);
+            handle_terminal_event(&mut app, key(c, KeyEventKind::Release), &tx, &mut copy);
+        }
+        assert_eq!(app.input.text, "안녕 t1");
+        // Holding a key still repeats.
+        handle_terminal_event(&mut app, key('x', KeyEventKind::Repeat), &tx, &mut copy);
+        assert_eq!(app.input.text, "안녕 t1x");
     }
 }
