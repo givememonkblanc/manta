@@ -520,7 +520,14 @@ fn handle_key_event(
                 return;
             }
             KeyCode::Char('u') => {
-                app.scroll_up(10);
+                // Shell convention: Ctrl+U clears the line being typed. With an empty prompt it
+                // keeps its old meaning (scroll the conversation up).
+                if app.input.text.is_empty() {
+                    app.scroll_up(10);
+                } else {
+                    app.input.clear();
+                    app.refresh_completions();
+                }
                 return;
             }
             KeyCode::Char('d') => {
@@ -919,6 +926,24 @@ mod tests {
             !screen.contains("TYPED-LINE-1 "),
             "the first rows scroll out of the box"
         );
+    }
+
+    #[test]
+    fn ctrl_u_clears_typed_input_and_long_input_shows_its_size() {
+        let mut app = test_app();
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let mut copy = None;
+        for chunk in ["a\nb\nc\n", "d\ne\nf\n", "g\nh\ni\n", "j\nk\nl"] {
+            handle_terminal_event(&mut app, Event::Paste(chunk.into()), &tx, &mut copy);
+        }
+        assert!(
+            screen_text(&app).contains("row 12/12"),
+            "title shows cursor row and total rows"
+        );
+        let ctrl_u = Event::Key(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL));
+        handle_terminal_event(&mut app, ctrl_u, &tx, &mut copy);
+        assert_eq!(app.input.text, "");
+        assert!(!screen_text(&app).contains("row "));
     }
 
     /// A long paste is one collapsed pill, not the first few lines of it.

@@ -104,6 +104,16 @@ pub fn draw_input_box(frame: &mut Frame, app: &TuiApp, area: Rect) {
         " Prompt (@file, /cmd) "
     };
 
+    // When the input is taller than the box, say how much there is and where the cursor is, so
+    // it is clear that nothing was lost.
+    let total_rows = app.input.display_rows_for_width(usable_width);
+    let title = if total_rows > inner_height as usize {
+        let cursor_row = app.input.cursor_row_col(usable_width).0 as usize + 1;
+        format!("{title}· row {cursor_row}/{total_rows} ")
+    } else {
+        title.to_string()
+    };
+
     let display = if app.input.text.is_empty() {
         let placeholder = if app.is_busy {
             "Send mid-turn steering note..."
