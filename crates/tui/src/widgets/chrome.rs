@@ -78,6 +78,16 @@ pub fn draw_header(frame: &mut Frame, app: &TuiApp, area: Rect) {
 }
 
 pub fn draw_input_box(frame: &mut Frame, app: &TuiApp, area: Rect) {
+    // The box shows a limited number of rows. Scroll so the cursor's row is always visible;
+    // otherwise long input looks cut off and typing past the last row appears to do nothing.
+    let usable_width = area.width.saturating_sub(2) as usize;
+    let inner_height = area.height.saturating_sub(2).max(1);
+    let input_scroll = app
+        .input
+        .cursor_row_col(usable_width)
+        .0
+        .saturating_sub(inner_height - 1);
+
     let border_color = if app.is_busy {
         Color::Yellow
     } else if app.meta.mode == AgentMode::Plan {
@@ -111,7 +121,9 @@ pub fn draw_input_box(frame: &mut Frame, app: &TuiApp, area: Rect) {
             .split('\n')
             .map(highlight_paste_pills)
             .collect();
-        Paragraph::new(styled_lines).wrap(Wrap { trim: false })
+        Paragraph::new(styled_lines)
+            .wrap(Wrap { trim: false })
+            .scroll((input_scroll, 0))
     };
 
     let widget = display.block(
@@ -130,10 +142,10 @@ pub fn draw_input_box(frame: &mut Frame, app: &TuiApp, area: Rect) {
         || app.auth_modal.is_some()
         || app.selected_entry.is_some();
     if !any_modal_open {
-        let usable_width = area.width.saturating_sub(2) as usize;
         let (row, col) = app.input.cursor_row_col(usable_width);
         let x = (area.x + 1 + col).min(area.x + area.width.saturating_sub(2));
-        let y = (area.y + 1 + row).min(area.y + area.height.saturating_sub(2));
+        let y = (area.y + 1 + row.saturating_sub(input_scroll))
+            .min(area.y + area.height.saturating_sub(2));
         frame.set_cursor_position((x, y));
     }
 }
@@ -148,7 +160,10 @@ pub fn draw_footer(frame: &mut Frame, app: &TuiApp, area: Rect) {
                     .bg(Color::Green)
                     .add_modifier(Modifier::BOLD),
             ),
-            Span::styled("  Drag any text to copy", Style::default().fg(Color::DarkGray)),
+            Span::styled(
+                "  Drag any text to copy",
+                Style::default().fg(Color::DarkGray),
+            ),
         ]);
         frame.render_widget(Paragraph::new(notice), area);
         return;

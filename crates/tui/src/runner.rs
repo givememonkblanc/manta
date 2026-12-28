@@ -245,13 +245,15 @@ pub async fn run_tui(
     Ok(())
 }
 
-/// Appends every terminal event that is already waiting. When the batch so far ends in Enter
-/// after typed text, waits a moment longer: a large paste can reach us in several chunks, and a
-/// chunk boundary right after a line break must not be mistaken for the user pressing Enter.
+/// Appends every terminal event that is already waiting, then keeps listening briefly while the
+/// batch may be an unfinished paste. The console hands a paste over in chunks of unpredictable
+/// size, so a chunk can end exactly at a line break or consist of the line break alone; acting
+/// on it right away would submit the prompt mid-paste. Waiting also gathers the whole paste into
+/// one piece. The cost is a short, unnoticeable delay after Enter.
 async fn drain_ready_events(stream: &mut EventStream, batch: &mut Vec<Event>) {
     use futures_util::FutureExt;
-    const MAX_BATCH: usize = 200_000;
-    const CHUNK_GRACE: Duration = Duration::from_millis(30);
+    const MAX_BATCH: usize = 400_000;
+    const CHUNK_GRACE: Duration = Duration::from_millis(50);
     loop {
         while batch.len() < MAX_BATCH {
             match stream.next().now_or_never() {
@@ -259,7 +261,7 @@ async fn drain_ready_events(stream: &mut EventStream, batch: &mut Vec<Event>) {
                 _ => break,
             }
         }
-        if batch.len() >= MAX_BATCH || !crate::keymap::ends_with_burst_enter(batch) {
+        if batch.len() >= MAX_BATCH || !crate::keymap::may_be_partial_paste(batch) {
             return;
         }
         match tokio::time::timeout(CHUNK_GRACE, stream.next()).await {

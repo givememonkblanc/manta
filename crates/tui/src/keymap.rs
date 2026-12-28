@@ -34,16 +34,26 @@ fn is_ignorable(event: &Event) -> bool {
 /// A Korean IME commit followed by Enter is two keys, so that still submits.
 const PASTE_BURST_MIN_KEYS: usize = 3;
 
-/// True when the events end with Enter directly after at least a few typed characters that
-/// arrived together — the shape of a paste chunk that stops at a line break.
-pub fn ends_with_burst_enter(events: &[Event]) -> bool {
-    let typed: Vec<char> = events
+/// True when more input should be awaited before acting on `events`: they end with Enter (a
+/// paste chunk may stop exactly at a line break, and the rest follows within milliseconds), or
+/// they already look like a paste (a line break followed by more text) whose remaining chunks
+/// should be gathered into the same paste.
+pub fn may_be_partial_paste(events: &[Event]) -> bool {
+    let typed: String = events
         .iter()
         .rev()
         .filter(|e| !is_ignorable(e))
         .map_while(typed_char)
+        .collect::<Vec<char>>()
+        .into_iter()
+        .rev()
         .collect();
-    typed.first() == Some(&'\n') && typed.len() >= PASTE_BURST_MIN_KEYS
+    typed.ends_with('\n') || is_paste_text(&typed)
+}
+
+/// Text typed in one burst is a paste when a line break is followed by more text.
+fn is_paste_text(text: &str) -> bool {
+    text.chars().count() >= PASTE_BURST_MIN_KEYS && text.trim_end_matches('\n').contains('\n')
 }
 
 /// Turns key presses that arrived in one burst and contain a line break followed by more text
@@ -56,9 +66,7 @@ pub fn coalesce_paste_burst(events: Vec<Event>) -> Vec<Event> {
     let mut text = String::new();
 
     fn flush(out: &mut Vec<Event>, run: &mut Vec<Event>, text: &mut String) {
-        let trimmed = text.trim_end_matches('\n');
-        let is_paste = text.chars().count() >= PASTE_BURST_MIN_KEYS && trimmed.contains('\n');
-        if is_paste {
+        if is_paste_text(text) {
             out.push(Event::Paste(std::mem::take(text)));
             run.clear();
         } else {
@@ -840,11 +848,97 @@ mod tests {
     }
 
     #[test]
-    fn chunk_ending_in_a_line_break_asks_for_more_input() {
-        assert!(ends_with_burst_enter(&burst("LINE-ONE\n")));
-        assert!(!ends_with_burst_enter(&burst("LINE-ONE")));
-        assert!(!ends_with_burst_enter(&burst("녕\n")));
-        assert!(!ends_with_burst_enter(&burst("\n")));
+    fn enter_or_paste_shape_asks_for_more_input() {
+        // A chunk boundary can fall right after a line break, even a lone one.
+        assert!(may_be_partial_paste(&burst("LINE-ONE\n")));
+        assert!(may_be_partial_paste(&burst("\n")));
+        // Already a paste: keep gathering so the whole text becomes one paste.
+        assert!(may_be_partial_paste(&burst("LINE-ONE\nLINE-TW")));
+        // Plain typing is acted on immediately.
+        assert!(!may_be_partial_paste(&burst("LINE-ONE")));
+        assert!(!may_be_partial_paste(&burst("a")));
+    }
+
+    #[test]
+    fn paste_split_into_awkward_chunks_is_still_one_paste_once_gathered() {
+        // What the event loop sees after gathering: text, then a lone line break, then the rest.
+        let mut events = burst("\n");
+        events.extend(burst("PASTE-LINE-2\nPASTE-LINE-3"));
+        assert_eq!(
+            coalesce_paste_burst(events),
+            vec![Event::Paste("\nPASTE-LINE-2\nPASTE-LINE-3".into())]
+        );
+    }
+
+    fn test_app() -> TuiApp {
+        TuiApp::new(
+            TuiMeta {
+                provider: "openai".into(),
+                model: "gpt-4o".into(),
+                session_id: "test1234".into(),
+                workspace: "/tmp".into(),
+                git_branch: None,
+                mode: AgentMode::Build,
+                auto_approve: false,
+                context_window: 128_000,
+            },
+            vec![],
+        )
+    }
+
+    fn screen_text(app: &TuiApp) -> String {
+        use ratatui::{Terminal, backend::TestBackend};
+        let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
+        terminal.draw(|f| crate::widgets::draw(f, app)).unwrap();
+        let buffer = terminal.backend().buffer().clone();
+        buffer.content().iter().map(|cell| cell.symbol()).collect()
+    }
+
+    /// The prompt box is only a few rows tall; it has to follow the cursor.
+    #[test]
+    fn long_input_scrolls_so_the_cursor_line_stays_visible() {
+        let mut app = test_app();
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let mut copy = None;
+        let lines: Vec<String> = (1..=20).map(|n| format!("TYPED-LINE-{n}")).collect();
+        // Three lines per paste stays below the collapse threshold, so the text is shown as is.
+        for chunk in lines.chunks(3) {
+            let text = format!("{}\n", chunk.join("\n"));
+            handle_terminal_event(&mut app, Event::Paste(text), &tx, &mut copy);
+        }
+        for c in "ZZEND".chars() {
+            handle_terminal_event(&mut app, key(c, KeyEventKind::Press), &tx, &mut copy);
+        }
+        let screen = screen_text(&app);
+        assert!(
+            screen.contains("ZZEND"),
+            "text typed after long input must be visible"
+        );
+        assert!(screen.contains("TYPED-LINE-20"));
+        assert!(
+            !screen.contains("TYPED-LINE-1 "),
+            "the first rows scroll out of the box"
+        );
+    }
+
+    /// A long paste is one collapsed pill, not the first few lines of it.
+    #[test]
+    fn sixty_line_paste_gathered_from_chunks_shows_as_one_pill() {
+        let mut app = test_app();
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let mut copy = None;
+        let text = (1..=60)
+            .map(|n| format!("PASTE-LINE-{n}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        for ev in coalesce_paste_burst(burst(&text)) {
+            handle_terminal_event(&mut app, ev, &tx, &mut copy);
+        }
+        assert_eq!(app.input.text, "[Pasted #1 (60 lines)]");
+        assert!(screen_text(&app).contains("[Pasted #1 (60 lines)]"));
+        assert!(rx.try_recv().is_err());
+        let (_, expanded) = app.input.take_expanded();
+        assert!(expanded.ends_with("PASTE-LINE-60") && expanded.starts_with("PASTE-LINE-1\n"));
     }
 
     #[test]
