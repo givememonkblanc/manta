@@ -318,7 +318,11 @@ its `why`, say what you did, and propose a change.\n\
 \nOther sessions may be working on the same project. Before you edit files, run \
 `manta claim start --intent \"<what you will do>\" --paths \"<files or folders, comma separated>\"`. If it \
 reports an overlap, stop and tell the user — do not sidestep it by working in a separate folder or branch, \
-which only moves the collision to the merge. Run `manta claim done` when you finish.\n";
+which only moves the collision to the merge. Run `manta claim done` when you finish.\n\
+\nWhen a piece of work is done, or the user changed direction, record it with `manta note add --title \"...\" \
+--intent \"<what they wanted>\" --decision \"<what is settled; say whether the user decided it or you chose it>\" \
+--reversed \"<what was given up>\" --open \"<what is still undecided>\" --agent <your name>` (repeat a flag for \
+several items). The next session, in any agent, starts from these records instead of from this conversation.\n";
 
 fn build_globs(patterns: &[String]) -> Result<GlobSet> {
     let mut builder = GlobSetBuilder::new();
@@ -807,11 +811,15 @@ pub fn run(command: &RulesCommand, cwd: &Path) -> Result<bool> {
                 );
             }
             print!("{ROUTINE}");
-            // Other sessions on the same project, so nobody discovers them at merge time.
-            if let Some(repo) = project.as_ref().and_then(|p| p.repo.as_deref())
-                && let Some(summary) = crate::claims::summary_for(repo)
-            {
-                print!("\n{summary}");
+            if let Some(repo) = project.as_ref().and_then(|p| p.repo.as_deref()) {
+                // Where the project stands: the trail left by earlier sessions.
+                if let Some(trail) = crate::notes::summary_for(repo) {
+                    print!("\n{trail}");
+                }
+                // Other sessions on the same project, so nobody discovers them at merge time.
+                if let Some(summary) = crate::claims::summary_for(repo) {
+                    print!("\n{summary}");
+                }
             }
             Ok(true)
         }

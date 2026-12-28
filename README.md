@@ -191,6 +191,18 @@ manta claim done     # withdraw the claim
 
 `start` refuses to register overlapping work (unless `--force`) and tells the agent to stop and ask instead of sidestepping into another folder. Other Git worktrees of the same repository are inspected directly, so uncommitted work by a session that never claimed anything is reported too. `manta rules show` lists the other sessions, and the routine it prints tells agents to claim before editing — nobody has to run these by hand. Claims not refreshed for 12 hours are shown as stale.
 
+### The trail of intent (`manta note`)
+
+In agent-driven work the rules hardly change; the intent changes all the time, and that trail normally lives in one session's transcript and nowhere else. A note is what a session leaves behind when a piece of work is done or the direction has turned.
+
+```sh
+manta note add --title "divide 추가" --intent "나눗셈 함수 추가" \
+  --decision "0으로 나누면 ValueError (사용자 결정)" --reversed "None을 돌려주는 안" --open "곱셈 함수는 다음에" --agent claude
+manta note list      # the recent trail: what was wanted, decided, given up, and what is still open
+```
+
+Notes are Markdown files in the private store (the same format Manta IDE shows as a timeline), with the commits made since the previous note attached. `manta rules show` prints the recent trail, so a new session — in any agent — starts from it without being told: in a trial, one agent recorded that a design had been reversed and one item deferred, and a different agent, given only "continue", read the trail and did the deferred item.
+
 ## Slash Commands & TUI Shortcuts
 
 | Command | Action |

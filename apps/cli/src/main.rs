@@ -1,6 +1,7 @@
 mod claims;
 mod docs;
 mod modes;
+mod notes;
 mod rules;
 mod runtime;
 
@@ -31,6 +32,11 @@ pub enum Commands {
     Claim {
         #[command(subcommand)]
         command: claims::ClaimCommand,
+    },
+    /// Record how the intent moved (what was wanted, decided, given up), or read the recent trail
+    Note {
+        #[command(subcommand)]
+        command: notes::NoteCommand,
     },
     /// The private store for agent documents (rules, records): path, status, remote, sync, migrate
     Docs {
@@ -190,6 +196,12 @@ async fn run() -> Result<()> {
     // `manta rules ...` is a plain tool like `git`: no model, no config, no session.
     if let Some(Commands::Claim { command }) = &cli.command {
         if !claims::run(command, &workspace)? {
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
+    if let Some(Commands::Note { command }) = &cli.command {
+        if !notes::run(command, &workspace)? {
             std::process::exit(1);
         }
         return Ok(());
