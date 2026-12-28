@@ -147,6 +147,20 @@ manta --provider ollama --model qwen3-coder
 
 ---
 
+## Project Rules for Agents (`manta rules`)
+
+Coding agents each bring their own habits: stray copies, `_v2` files, new top-level folders. `manta rules` keeps a project's agreements in `.manta/rules.toml` and lets every agent — Claude Code, Codex, Antigravity, OpenCode, Manta — check itself the way it uses `git`. No model or API key is involved.
+
+```sh
+manta rules init      # derive rules from the current layout; install a pre-commit hook and AGENTS.md / CLAUDE.md instructions
+manta rules show      # what an agent reads before starting
+manta rules check     # exit 1 with a list when changed files break a rule (add --staged in hooks, --commands to run command rules)
+manta rules propose --text "Scripts live in scripts/" --reason "need deploy scripts" --kind paths-allowed --paths "src/**,scripts/**" --id R1
+manta rules approve   # a person at a terminal accepts the oldest proposal (or --current after a hand edit)
+```
+
+Rules are one of four kinds: `guideline` (told to agents, not checked), `paths-allowed` (new files must fit the agreed layout), `paths-forbidden` (no copies, versions or scratch folders), and `command` (a check that must pass). Agents cannot change the rules: they propose, a person approves, and an unapproved edit of the rules file is itself reported by `check`. The approval step and the hook stop honest mistakes; they are not a security boundary — protect the branch on your Git server if you need one.
+
 ## Slash Commands & TUI Shortcuts
 
 | Command | Action |

@@ -1,4 +1,5 @@
 mod modes;
+mod rules;
 mod runtime;
 
 use std::path::PathBuf;
@@ -19,6 +20,11 @@ pub enum Commands {
     },
     /// Show configured providers, auth status, local backends, and workspace diagnostics
     Doctor,
+    /// Project rules that agents check themselves: init, show, check, propose, approve
+    Rules {
+        #[command(subcommand)]
+        command: rules::RulesCommand,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -168,6 +174,14 @@ async fn run() -> Result<()> {
         Some(p) => p.clone(),
         None => std::env::current_dir().context("Failed to determine current directory")?,
     };
+
+    // `manta rules ...` is a plain tool like `git`: no model, no config, no session.
+    if let Some(Commands::Rules { command }) = &cli.command {
+        if !rules::run(command, &workspace)? {
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
     let paths = AppPaths::resolve();
     let runtime_cfg = load_runtime_config(&paths, &workspace)?;
 

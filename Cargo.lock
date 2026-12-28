@@ -1153,6 +1153,72 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c41e0c4fef86961ac6d6f8a82609f55f31b05e4fce149ac5710e439df7619ba4"
 
 [[package]]
+name = "manta-cli"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "clap",
+ "colored",
+ "globset",
+ "rustcode-core",
+ "rustcode-lsp",
+ "rustcode-mcp",
+ "rustcode-providers",
+ "rustcode-storage",
+ "rustcode-tools",
+ "rustcode-tui",
+ "rustyline",
+ "serde",
+ "serde_json",
+ "tokio",
+ "toml",
+ "uuid",
+]
+
+[[package]]
+name = "manta-hub"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "base64 0.22.1",
+ "clap",
+ "futures-util",
+ "manta-node",
+ "reqwest",
+ "rustcode-core",
+ "rustcode-mcp",
+ "rustcode-protocol",
+ "rustcode-providers",
+ "rustcode-storage",
+ "rustcode-tools",
+ "serde",
+ "serde_json",
+ "tokio",
+ "url",
+ "uuid",
+]
+
+[[package]]
+name = "manta-node"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "base64 0.22.1",
+ "clap",
+ "futures-util",
+ "rustcode-protocol",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-tungstenite 0.26.2",
+ "uuid",
+]
+
+[[package]]
 name = "markup5ever"
 version = "0.35.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1656,27 +1722,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "manta-cli"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "async-trait",
- "clap",
- "colored",
- "rustcode-core",
- "rustcode-lsp",
- "rustcode-mcp",
- "rustcode-providers",
- "rustcode-storage",
- "rustcode-tools",
- "rustcode-tui",
- "rustyline",
- "serde_json",
- "tokio",
- "uuid",
-]
-
-[[package]]
 name = "rustcode-core"
 version = "0.1.0"
 dependencies = [
@@ -1690,31 +1735,6 @@ dependencies = [
  "serde_json",
  "tokio",
  "tokio-util",
- "uuid",
-]
-
-[[package]]
-name = "manta-hub"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "async-trait",
- "axum",
- "base64 0.22.1",
- "clap",
- "futures-util",
- "reqwest",
- "rustcode-core",
- "rustcode-mcp",
- "manta-node",
- "rustcode-protocol",
- "rustcode-providers",
- "rustcode-storage",
- "rustcode-tools",
- "serde",
- "serde_json",
- "tokio",
- "url",
  "uuid",
 ]
 
@@ -1741,23 +1761,6 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
-]
-
-[[package]]
-name = "manta-node"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "async-trait",
- "base64 0.22.1",
- "clap",
- "futures-util",
- "rustcode-protocol",
- "serde",
- "serde_json",
- "tokio",
- "tokio-tungstenite 0.26.2",
- "uuid",
 ]
 
 [[package]]
