@@ -1,3 +1,4 @@
+mod claims;
 mod docs;
 mod modes;
 mod rules;
@@ -25,6 +26,11 @@ pub enum Commands {
     Rules {
         #[command(subcommand)]
         command: rules::RulesCommand,
+    },
+    /// Tell other sessions what this one is working on, and see theirs: start, list, check, done
+    Claim {
+        #[command(subcommand)]
+        command: claims::ClaimCommand,
     },
     /// The private store for agent documents (rules, records): path, status, remote, sync, migrate
     Docs {
@@ -182,6 +188,12 @@ async fn run() -> Result<()> {
     };
 
     // `manta rules ...` is a plain tool like `git`: no model, no config, no session.
+    if let Some(Commands::Claim { command }) = &cli.command {
+        if !claims::run(command, &workspace)? {
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
     if let Some(Commands::Docs { command }) = &cli.command {
         if !docs::run(command, &workspace)? {
             std::process::exit(1);

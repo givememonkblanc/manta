@@ -178,6 +178,19 @@ manta docs migrate         # move a `.manta/` folder out of a project into the p
 
 A project is identified by its Git remote, so the same project on another computer finds the same documents after `manta docs sync`. `manta rules check` reports a `.manta/` folder found inside a code repository as a violation.
 
+### Sessions that can see each other (`manta claim`)
+
+Several agent sessions often work on one project at the same time. Each avoids the others by making its own folder or branch, which only postpones the collision: two sessions edit the same file, or build the same thing twice, and nobody notices until the merge. A claim is a short note — which area, with what intent — kept in the private store, where every session on the project can read it.
+
+```sh
+manta claim start --intent "add engine selection" --paths "native/agent/**,src/shared/types.ts" --agent claude
+manta claim list     # what other sessions are doing here
+manta claim check    # exit 1 when the files changed here overlap with another session's
+manta claim done     # withdraw the claim
+```
+
+`start` refuses to register overlapping work (unless `--force`) and tells the agent to stop and ask instead of sidestepping into another folder. Other Git worktrees of the same repository are inspected directly, so uncommitted work by a session that never claimed anything is reported too. `manta rules show` lists the other sessions, and the routine it prints tells agents to claim before editing — nobody has to run these by hand. Claims not refreshed for 12 hours are shown as stale.
+
 ## Slash Commands & TUI Shortcuts
 
 | Command | Action |

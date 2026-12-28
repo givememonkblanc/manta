@@ -314,7 +314,11 @@ lasting preference or rule (\"from now on…\", \"always…\", \"never…\"), re
 `manta rules propose --text \"<the rule>\" --why \"<the reason>\" --reason \"<what the user said>\"` — add \
 `--global` if it is about how they work everywhere, not about this project — and tell them to run \
 `manta rules approve`. Never edit the rules files yourself. If a rule does not fit the situation, follow \
-its `why`, say what you did, and propose a change.\n";
+its `why`, say what you did, and propose a change.\n\
+\nOther sessions may be working on the same project. Before you edit files, run \
+`manta claim start --intent \"<what you will do>\" --paths \"<files or folders, comma separated>\"`. If it \
+reports an overlap, stop and tell the user — do not sidestep it by working in a separate folder or branch, \
+which only moves the collision to the merge. Run `manta claim done` when you finish.\n";
 
 fn build_globs(patterns: &[String]) -> Result<GlobSet> {
     let mut builder = GlobSetBuilder::new();
@@ -605,6 +609,8 @@ fn global_block() -> String {
            It lists the rules for every project on this computer and, if there are any, the rules of this project.\n\
          - When the user states a lasting preference or rule, record it with `manta rules propose` as that\n  \
            output explains, instead of asking them to edit an instruction file.\n\
+         - Before editing files in a project, declare the work with `manta claim start` (the output of\n  \
+           `manta rules show` explains how), so other sessions on the same project can see it.\n\
          {AGENTS_END}\n"
     )
 }
@@ -799,9 +805,14 @@ pub fn run(command: &RulesCommand, cwd: &Path) -> Result<bool> {
                 println!(
                     "No rules yet. `manta rules setup` creates global rules; `manta rules init` creates this project's."
                 );
-                return Ok(true);
             }
             print!("{ROUTINE}");
+            // Other sessions on the same project, so nobody discovers them at merge time.
+            if let Some(repo) = project.as_ref().and_then(|p| p.repo.as_deref())
+                && let Some(summary) = crate::claims::summary_for(repo)
+            {
+                print!("\n{summary}");
+            }
             Ok(true)
         }
         RulesCommand::Check { staged, commands } => {
