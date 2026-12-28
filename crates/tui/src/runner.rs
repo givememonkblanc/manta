@@ -36,7 +36,10 @@ pub enum UiAction {
     ResumeSession(String),
     ModelPickerSelect(ModelPickerAction),
     AlwaysAllowTool(String),
-    SaveApiKey { provider: String, api_key: String },
+    SaveApiKey {
+        provider: String,
+        api_key: String,
+    },
     AuthInput(String),
     AuthOpenUrl(String),
     AuthCopyUrl(String),
@@ -192,7 +195,18 @@ pub async fn run_tui(
                 }
                 needs_redraw = true;
             }
-            Some(Ok(ev)) = term_events.next() => {
+            Some(Ok(first)) = term_events.next() => {
+                // Windows consoles have no bracketed paste: pasted text arrives as a burst of
+                // key events and every line break would submit the prompt. Collect what arrived
+                // together and fold such a burst back into one paste.
+                let events = if cfg!(windows) {
+                    let mut batch = vec![first];
+                    drain_ready_events(&mut term_events, &mut batch).await;
+                    crate::keymap::coalesce_paste_burst(batch)
+                } else {
+                    vec![first]
+                };
+                for ev in events {
                 let is_left_up = matches!(
                     ev,
                     Event::Mouse(m) if matches!(m.kind, MouseEventKind::Up(MouseButton::Left))
@@ -220,6 +234,7 @@ pub async fn run_tui(
                         ));
                     }
                 }
+                }
                 needs_redraw = true;
             }
         }
@@ -228,6 +243,30 @@ pub async fn run_tui(
     app.dismiss_all_modals();
     let _ = action_tx.send(UiAction::Quit);
     Ok(())
+}
+
+/// Appends every terminal event that is already waiting. When the batch so far ends in Enter
+/// after typed text, waits a moment longer: a large paste can reach us in several chunks, and a
+/// chunk boundary right after a line break must not be mistaken for the user pressing Enter.
+async fn drain_ready_events(stream: &mut EventStream, batch: &mut Vec<Event>) {
+    use futures_util::FutureExt;
+    const MAX_BATCH: usize = 200_000;
+    const CHUNK_GRACE: Duration = Duration::from_millis(30);
+    loop {
+        while batch.len() < MAX_BATCH {
+            match stream.next().now_or_never() {
+                Some(Some(Ok(ev))) => batch.push(ev),
+                _ => break,
+            }
+        }
+        if batch.len() >= MAX_BATCH || !crate::keymap::ends_with_burst_enter(batch) {
+            return;
+        }
+        match tokio::time::timeout(CHUNK_GRACE, stream.next()).await {
+            Ok(Some(Ok(ev))) => batch.push(ev),
+            _ => return,
+        }
+    }
 }
 
 fn apply_update(app: &mut TuiApp, update: UiUpdate) {

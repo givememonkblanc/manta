@@ -9,6 +9,83 @@ fn is_key_release(key: &KeyEvent) -> bool {
     key.kind == crossterm::event::KeyEventKind::Release
 }
 
+/// The character a key press would type into the prompt, if it is plain text input.
+fn typed_char(event: &Event) -> Option<char> {
+    let Event::Key(key) = event else { return None };
+    if is_key_release(key)
+        || key.modifiers.contains(KeyModifiers::CONTROL)
+        || key.modifiers.contains(KeyModifiers::ALT)
+    {
+        return None;
+    }
+    match key.code {
+        KeyCode::Char(c) => Some(c),
+        KeyCode::Enter => Some('\n'),
+        KeyCode::Tab => Some('\t'),
+        _ => None,
+    }
+}
+
+fn is_ignorable(event: &Event) -> bool {
+    matches!(event, Event::Key(key) if is_key_release(key))
+}
+
+/// Fewest text keys in one burst before an Enter inside it counts as a pasted line break.
+/// A Korean IME commit followed by Enter is two keys, so that still submits.
+const PASTE_BURST_MIN_KEYS: usize = 3;
+
+/// True when the events end with Enter directly after at least a few typed characters that
+/// arrived together — the shape of a paste chunk that stops at a line break.
+pub fn ends_with_burst_enter(events: &[Event]) -> bool {
+    let typed: Vec<char> = events
+        .iter()
+        .rev()
+        .filter(|e| !is_ignorable(e))
+        .map_while(typed_char)
+        .collect();
+    typed.first() == Some(&'\n') && typed.len() >= PASTE_BURST_MIN_KEYS
+}
+
+/// Turns key presses that arrived in one burst and contain a line break followed by more text
+/// into a single `Event::Paste`, so pasting several lines does not submit after the first one.
+/// Used where the console has no bracketed paste (Windows). Anything else — single keys, fast
+/// typing ending in Enter, shortcuts — passes through unchanged.
+pub fn coalesce_paste_burst(events: Vec<Event>) -> Vec<Event> {
+    let mut out: Vec<Event> = Vec::with_capacity(events.len());
+    let mut run: Vec<Event> = Vec::new();
+    let mut text = String::new();
+
+    fn flush(out: &mut Vec<Event>, run: &mut Vec<Event>, text: &mut String) {
+        let trimmed = text.trim_end_matches('\n');
+        let is_paste = text.chars().count() >= PASTE_BURST_MIN_KEYS && trimmed.contains('\n');
+        if is_paste {
+            out.push(Event::Paste(std::mem::take(text)));
+            run.clear();
+        } else {
+            out.append(run);
+            text.clear();
+        }
+    }
+
+    for event in events {
+        if is_ignorable(&event) {
+            continue;
+        }
+        match typed_char(&event) {
+            Some(c) => {
+                text.push(c);
+                run.push(event);
+            }
+            None => {
+                flush(&mut out, &mut run, &mut text);
+                out.push(event);
+            }
+        }
+    }
+    flush(&mut out, &mut run, &mut text);
+    out
+}
+
 pub fn handle_terminal_event(
     app: &mut TuiApp,
     event: Event,
@@ -489,7 +566,8 @@ fn handle_key_event(
                 if let Some(text) = app.entry_copy_text(idx)
                     && !text.trim().is_empty()
                 {
-                    let label = format!("Copied block #{} ({} chars)", idx + 1, text.chars().count());
+                    let label =
+                        format!("Copied block #{} ({} chars)", idx + 1, text.chars().count());
                     *copy_out = Some((text, label));
                 }
             }
@@ -701,6 +779,97 @@ mod tests {
             kind,
             state: KeyEventState::NONE,
         })
+    }
+
+    fn burst(text: &str) -> Vec<Event> {
+        text.chars()
+            .flat_map(|c| {
+                let code = if c == '\n' {
+                    KeyCode::Enter
+                } else {
+                    KeyCode::Char(c)
+                };
+                [KeyEventKind::Press, KeyEventKind::Release].map(|kind| {
+                    Event::Key(KeyEvent {
+                        code,
+                        modifiers: KeyModifiers::NONE,
+                        kind,
+                        state: KeyEventState::NONE,
+                    })
+                })
+            })
+            .collect()
+    }
+
+    #[test]
+    fn multi_line_key_burst_becomes_one_paste() {
+        let out = coalesce_paste_burst(burst("LINE-ONE\nLINE-TWO\nLINE-THREE"));
+        assert_eq!(
+            out,
+            vec![Event::Paste("LINE-ONE\nLINE-TWO\nLINE-THREE".into())]
+        );
+        // A trailing line break stays inside the paste instead of submitting it.
+        let out = coalesce_paste_burst(burst("a b\nc d\n"));
+        assert_eq!(out, vec![Event::Paste("a b\nc d\n".into())]);
+    }
+
+    #[test]
+    fn typing_that_ends_with_enter_is_not_a_paste() {
+        // A Korean IME commits the last syllable and Enter back to back.
+        let ime = burst("녕\n");
+        assert_eq!(coalesce_paste_burst(ime.clone()).len(), 2);
+        // Type-ahead while the UI was busy: still an ordinary submit.
+        let typed = coalesce_paste_burst(burst("ls -la\n"));
+        assert_eq!(typed.len(), 7);
+        assert!(typed.iter().all(|e| matches!(e, Event::Key(_))));
+        // A lone Enter and a single-line paste are untouched too.
+        assert_eq!(coalesce_paste_burst(burst("\n")).len(), 1);
+        assert_eq!(coalesce_paste_burst(burst("hello world")).len(), 11);
+    }
+
+    #[test]
+    fn shortcuts_split_bursts_and_pass_through() {
+        let ctrl_c = Event::Key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL));
+        let mut events = burst("ab\ncd");
+        events.push(ctrl_c.clone());
+        events.extend(burst("x\n"));
+        let out = coalesce_paste_burst(events);
+        assert_eq!(out[0], Event::Paste("ab\ncd".into()));
+        assert_eq!(out[1], ctrl_c);
+        assert_eq!(out.len(), 4); // paste, Ctrl+C, 'x', Enter
+    }
+
+    #[test]
+    fn chunk_ending_in_a_line_break_asks_for_more_input() {
+        assert!(ends_with_burst_enter(&burst("LINE-ONE\n")));
+        assert!(!ends_with_burst_enter(&burst("LINE-ONE")));
+        assert!(!ends_with_burst_enter(&burst("녕\n")));
+        assert!(!ends_with_burst_enter(&burst("\n")));
+    }
+
+    #[test]
+    fn pasted_burst_lands_in_the_prompt_without_submitting() {
+        let meta = TuiMeta {
+            provider: "openai".into(),
+            model: "gpt-4o".into(),
+            session_id: "test1234".into(),
+            workspace: "/tmp".into(),
+            git_branch: None,
+            mode: AgentMode::Build,
+            auto_approve: false,
+            context_window: 128_000,
+        };
+        let mut app = TuiApp::new(meta, vec![]);
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let mut copy = None;
+        for ev in coalesce_paste_burst(burst("LINE-ONE\nLINE-TWO\nLINE-THREE")) {
+            handle_terminal_event(&mut app, ev, &tx, &mut copy);
+        }
+        assert_eq!(app.input.text, "LINE-ONE\nLINE-TWO\nLINE-THREE");
+        assert!(
+            rx.try_recv().is_err(),
+            "nothing may be submitted by a paste"
+        );
     }
 
     /// Windows consoles (ConPTY) deliver a release for every press.
