@@ -17,7 +17,9 @@ use clap::Subcommand;
 use globset::{Glob, GlobSet, GlobSetBuilder};
 use serde::{Deserialize, Serialize};
 
-pub const RULES_FILE: &str = ".manta/rules.toml";
+/// How messages refer to a project's rules. They are stored in the private documents store
+/// (`manta docs path`), never inside the project.
+pub const RULES_FILE: &str = "the project rules";
 const RULES_NAME: &str = "rules.toml";
 const APPROVALS_NAME: &str = "approvals.log";
 const PROPOSALS_NAME: &str = "proposals";
@@ -152,7 +154,7 @@ pub struct Violation {
 
 impl RuleSet {
     pub fn parse(text: &str) -> Result<Self> {
-        let set: RuleSet = toml::from_str(text).context("`.manta/rules.toml` is not valid")?;
+        let set: RuleSet = toml::from_str(text).context("the rules file is not valid")?;
         let mut seen = BTreeSet::new();
         for rule in &set.rules {
             if rule.id.trim().is_empty() {
@@ -186,8 +188,9 @@ impl RuleSet {
     /// File-layout violations among `changes`. Command rules are not run here.
     pub fn check_paths(&self, changes: &[Change]) -> Vec<Violation> {
         let mut out = Vec::new();
-        // The rules of the project are themselves part of it.
-        let is_own = |p: &str| p.starts_with(".manta/");
+        // Agent documents belong in the private store. Finding them in the code repository is
+        // a leak about to happen, whatever the project's own rules say.
+        let is_agent_doc = |p: &str| p == ".manta" || p.starts_with(".manta/");
         let allowed: Vec<&Rule> = self
             .rules
             .iter()
@@ -201,7 +204,16 @@ impl RuleSet {
         )
         .ok();
         for change in changes {
-            if is_own(&change.path) {
+            if is_agent_doc(&change.path) {
+                out.push(Violation {
+                    rule: "private".into(),
+                    text: "Agent documents are private and are never committed with the code"
+                        .into(),
+                    detail: format!(
+                        "`{}` is inside the code repository; run `manta docs migrate`",
+                        change.path
+                    ),
+                });
                 continue;
             }
             for rule in self
@@ -347,7 +359,7 @@ pub fn infer_rules(tracked: &[String]) -> RuleSet {
     }
     let mut allowed: Vec<String> = dirs.into_iter().collect();
     allowed.extend(root_files);
-    for extra in [".manta/**", ".github/**", "*.md"] {
+    for extra in [".github/**", "*.md"] {
         if !allowed.iter().any(|a| a == extra) {
             allowed.push(extra.to_string());
         }
@@ -438,24 +450,34 @@ pub struct Store {
     dir: PathBuf,
     /// Git repository the rules belong to; `None` for the global store.
     repo: Option<PathBuf>,
+    /// The private store the folder is part of; changes are recorded in its history.
+    docs: crate::docs::DocsStore,
 }
 
 impl Store {
+    /// A project's rules. They live in the private documents store, keyed by the project, and
+    /// never inside the code repository — a public repository must not publish them.
     pub fn project(repo: &Path) -> Self {
+        Self::project_in(&crate::docs::DocsStore::open(), repo)
+    }
+
+    pub fn project_in(docs: &crate::docs::DocsStore, repo: &Path) -> Self {
         Self {
-            dir: repo.join(".manta"),
+            dir: docs.project_dir(repo),
             repo: Some(repo.to_path_buf()),
+            docs: docs.clone(),
         }
     }
 
     pub fn global() -> Self {
-        Self::global_in(&rustcode_storage::AppPaths::resolve().config_dir)
+        Self::global_in(&crate::docs::DocsStore::open())
     }
 
-    pub fn global_in(config_dir: &Path) -> Self {
+    pub fn global_in(docs: &crate::docs::DocsStore) -> Self {
         Self {
-            dir: config_dir.join("rules"),
+            dir: docs.global_dir(),
             repo: None,
+            docs: docs.clone(),
         }
     }
 
@@ -465,12 +487,9 @@ impl Store {
 
     fn label(&self) -> String {
         if self.is_global() {
-            format!(
-                "Global rules — every project on this computer (`{}`)",
-                self.rules_path().display()
-            )
+            "Global rules — every project on this computer".to_string()
         } else {
-            format!("Project rules (`{RULES_FILE}`)")
+            "Project rules".to_string()
         }
     }
 
@@ -491,7 +510,7 @@ impl Store {
             if self.is_global() {
                 "no global rules yet — run `manta rules setup` first".to_string()
             } else {
-                format!("no {RULES_FILE} here — run `manta rules init` first")
+                "this project has no rules yet — run `manta rules init` first".to_string()
             }
         })?;
         Ok((RuleSet::parse(&text)?, text))
@@ -501,7 +520,9 @@ impl Store {
         std::fs::create_dir_all(&self.dir)?;
         let text = rules.to_toml();
         std::fs::write(self.rules_path(), &text)?;
-        self.record_approval(&text, what)
+        self.record_approval(&text, what)?;
+        self.docs.commit(&format!("rules: {what}"));
+        Ok(())
     }
 
     fn last_approved(&self) -> Option<String> {
@@ -572,20 +593,6 @@ fn repo_root(start: &Path) -> Result<PathBuf> {
     let top =
         git(start, &["rev-parse", "--show-toplevel"]).context("not inside a Git repository")?;
     Ok(PathBuf::from(top.trim()))
-}
-
-/// The block written into a project's AGENTS.md / CLAUDE.md.
-fn agents_block() -> String {
-    format!(
-        "{AGENTS_BEGIN}\n## Project rules (managed by `manta rules`)\n\n\
-         This project has agreed rules in `.manta/rules.toml`. They apply to every person and every agent.\n\n\
-         - Before you start: run `manta rules show` and follow what it prints.\n\
-         - Before you commit: run `manta rules check`. Fix what it reports; do not work around it.\n\
-         - Never edit `.manta/rules.toml` or `.manta/approvals.log`. If a rule is wrong or in your way, run\n  \
-           `manta rules propose --text \"<the rule>\" --reason \"<why>\"` and tell the user; a person approves it.\n\
-         - Do not create copies, versioned duplicates or scratch folders. Change files in place.\n\
-         {AGENTS_END}\n"
-    )
 }
 
 /// The block written once into each agent's own global instruction file. It only points at
@@ -726,7 +733,10 @@ pub fn run(command: &RulesCommand, cwd: &Path) -> Result<bool> {
             let store = project.context("not inside a Git repository")?;
             let root = store.repo.clone().unwrap();
             if store.exists() {
-                bail!("{RULES_FILE} already exists");
+                bail!(
+                    "this project already has rules ({})",
+                    store.rules_path().display()
+                );
             }
             let tracked: Vec<String> = git(&root, &["ls-files", "-z"])?
                 .split('\0')
@@ -735,19 +745,6 @@ pub fn run(command: &RulesCommand, cwd: &Path) -> Result<bool> {
                 .collect();
             let rules = infer_rules(&tracked);
             store.save(&rules, "init")?;
-
-            let agents = root.join("AGENTS.md");
-            let merged = upsert_block(
-                &std::fs::read_to_string(&agents).unwrap_or_default(),
-                &agents_block(),
-            );
-            std::fs::write(&agents, merged)?;
-            // Claude Code reads CLAUDE.md; point it at the same instructions.
-            let claude = root.join("CLAUDE.md");
-            match std::fs::read_to_string(&claude) {
-                Ok(existing) => std::fs::write(&claude, upsert_block(&existing, &agents_block()))?,
-                Err(_) => std::fs::write(&claude, "@AGENTS.md\n")?,
-            }
 
             let hook = root.join(".git/hooks/pre-commit");
             let hook_note = if hook.exists() {
@@ -766,11 +763,16 @@ pub fn run(command: &RulesCommand, cwd: &Path) -> Result<bool> {
                 "could not install the pre-commit hook".to_string()
             };
             println!(
-                "Created {RULES_FILE} with {} rules from the current layout.",
+                "Created {} rules for this project from its current layout; {hook_note}.",
                 rules.rules.len()
             );
-            println!("Wrote agent instructions to AGENTS.md and CLAUDE.md; {hook_note}.");
-            println!("Review the rules, then commit `.manta/`, AGENTS.md and CLAUDE.md.");
+            println!(
+                "They are stored privately in {} — nothing was added to the code repository.",
+                store.dir.display()
+            );
+            println!(
+                "Agents find them through `manta rules show`; run `manta rules setup` once if you have not yet."
+            );
             Ok(true)
         }
         RulesCommand::Show => {
@@ -806,7 +808,11 @@ pub fn run(command: &RulesCommand, cwd: &Path) -> Result<bool> {
             let store = project.context("not inside a Git repository")?;
             let root = store.repo.clone().unwrap();
             // A project without its own rules is still held to the global ones.
-            let (rules, text) = if store.exists() { store.load()? } else { (RuleSet::default(), String::new()) };
+            let (rules, text) = if store.exists() {
+                store.load()?
+            } else {
+                (RuleSet::default(), String::new())
+            };
             let raw = if *staged {
                 git(&root, &["diff", "--cached", "--name-status", "-z"])?
             } else {
@@ -833,7 +839,7 @@ pub fn run(command: &RulesCommand, cwd: &Path) -> Result<bool> {
                     rule: "rules".into(),
                     text: "The rules file changes only through an approved proposal".into(),
                     detail: format!(
-                        "{RULES_FILE} was edited without approval. Restore it (`git checkout -- {RULES_FILE}`), or a person runs `manta rules approve --current`"
+                        "{RULES_FILE} were edited without approval. Restore the file from the private store's history, or a person runs `manta rules approve --current`"
                     ),
                 });
             }
@@ -939,6 +945,7 @@ pub fn run(command: &RulesCommand, cwd: &Path) -> Result<bool> {
                 .unwrap_or(0);
             let file = dir.join(format!("{stamp}.toml"));
             std::fs::write(&file, toml::to_string_pretty(&proposal)?)?;
+            store.docs.commit("rules: proposal");
             let scope = if store.is_global() {
                 "global"
             } else {
@@ -1078,14 +1085,7 @@ mod tests {
     fn the_existing_layout_becomes_the_agreed_layout() {
         let rules = inferred();
         let allowed = &rules.rules[0].paths;
-        for expected in [
-            "src/**",
-            "tests/**",
-            "README.md",
-            "pyproject.toml",
-            ".manta/**",
-            "*.md",
-        ] {
+        for expected in ["src/**", "tests/**", "README.md", "pyproject.toml", "*.md"] {
             assert!(
                 allowed.iter().any(|p| p == expected),
                 "missing {expected} in {allowed:?}"
@@ -1136,13 +1136,15 @@ mod tests {
                 .any(|d| d.contains("`backup/main.py` matches a forbidden")),
             "{details:?}"
         );
-        // In place, inside the layout, root Markdown and the project's own records are all fine.
-        for ok in [
-            "src/feature.py",
-            "`src/main.py`",
-            "notes.md",
-            ".manta/thoughts",
-        ] {
+        // Agent documents must never sit inside the code repository.
+        assert!(
+            violations
+                .iter()
+                .any(|v| v.rule == "private" && v.detail.contains(".manta/thoughts")),
+            "{details:?}"
+        );
+        // In place, inside the layout and root Markdown are all fine.
+        for ok in ["src/feature.py", "`src/main.py`", "notes.md"] {
             assert!(
                 !details.iter().any(|d| d.contains(ok)
                     && !d.contains("main.py.bak")
@@ -1267,7 +1269,7 @@ mod tests {
 
     #[test]
     fn agent_instructions_are_inserted_once_and_refreshed_in_place() {
-        let block = agents_block();
+        let block = global_block();
         let first = upsert_block("# My project\n\nExisting notes.\n", &block);
         assert!(first.starts_with("# My project\n\nExisting notes.\n\n<!-- manta-rules:begin -->"));
         let second = upsert_block(&first, &block);
@@ -1371,7 +1373,8 @@ mod tests {
     #[test]
     fn a_global_proposal_becomes_a_rule_only_when_applied_and_is_then_fingerprinted() {
         let cfg = temp("global");
-        let store = Store::global_in(&cfg);
+        let docs = crate::docs::DocsStore::at(cfg.clone());
+        let store = Store::global_in(&docs);
         assert!(!store.exists() && store.is_global());
         let proposals = store.proposals_dir();
         std::fs::create_dir_all(&proposals).unwrap();
@@ -1407,6 +1410,20 @@ mod tests {
         std::fs::write(store.rules_path(), text.replace("한국어", "영어")).unwrap();
         assert!(store.tampered(&std::fs::read_to_string(store.rules_path()).unwrap()));
         assert!(store.label().starts_with("Global rules"));
+        // Every accepted change is in the private store's own history.
+        let log = std::process::Command::new("git")
+            .args(["log", "--format=%s"])
+            .current_dir(docs.root())
+            .output()
+            .unwrap();
+        assert!(String::from_utf8_lossy(&log.stdout).contains("rules: added-G1"));
+
+        // A project's rules are kept in the same private store, never inside the project.
+        let repo = temp("project-repo");
+        let project = Store::project_in(&docs, &repo);
+        assert!(!project.rules_path().starts_with(&repo));
+        assert!(project.rules_path().starts_with(docs.root()));
+        let _ = std::fs::remove_dir_all(&repo);
         let _ = std::fs::remove_dir_all(&cfg);
     }
 

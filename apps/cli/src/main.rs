@@ -1,3 +1,4 @@
+mod docs;
 mod modes;
 mod rules;
 mod runtime;
@@ -24,6 +25,11 @@ pub enum Commands {
     Rules {
         #[command(subcommand)]
         command: rules::RulesCommand,
+    },
+    /// The private store for agent documents (rules, records): path, status, remote, sync, migrate
+    Docs {
+        #[command(subcommand)]
+        command: docs::DocsCommand,
     },
 }
 
@@ -176,6 +182,12 @@ async fn run() -> Result<()> {
     };
 
     // `manta rules ...` is a plain tool like `git`: no model, no config, no session.
+    if let Some(Commands::Docs { command }) = &cli.command {
+        if !docs::run(command, &workspace)? {
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
     if let Some(Commands::Rules { command }) = &cli.command {
         if !rules::run(command, &workspace)? {
             std::process::exit(1);

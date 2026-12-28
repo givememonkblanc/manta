@@ -149,20 +149,34 @@ manta --provider ollama --model qwen3-coder
 
 ## Project Rules for Agents (`manta rules`)
 
-Coding agents each bring their own habits: stray copies, `_v2` files, new top-level folders. `manta rules` keeps a project's agreements in `.manta/rules.toml` and lets every agent — Claude Code, Codex, Antigravity, OpenCode, Manta — check itself the way it uses `git`. No model or API key is involved.
+Coding agents each bring their own habits: stray copies, `_v2` files, new top-level folders. `manta rules` keeps a project's agreements in a private store **outside the code repository** and lets every agent — Claude Code, Codex, Antigravity, OpenCode, Manta — check itself the way it uses `git`. No model or API key is involved.
 
 ```sh
 manta rules setup     # once per computer: connect Claude Code, Codex, OpenCode and Antigravity to `manta rules`
-manta rules init      # once per project: derive rules from the current layout; install a pre-commit hook and AGENTS.md / CLAUDE.md
+manta rules init      # once per project: derive rules from the current layout; install a local pre-commit hook
 manta rules show      # what an agent reads before starting (global rules, then the project's)
 manta rules check     # exit 1 with a list when changed files break a rule (add --staged in hooks, --commands to run command rules)
 manta rules propose --text "커밋 메시지는 한국어로 쓴다" --why "팀원들이 읽기 쉽다" --reason "the user said so" --global
 manta rules approve --all   # a person at a terminal reviews and accepts pending proposals
 ```
 
-**You do not write AGENTS.md or CLAUDE.md yourself.** `setup` adds one short block to each installed agent's own global instruction file (`~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, `~/.config/opencode/AGENTS.md`, `~/.gemini/AGENTS.md`), keeping whatever is already there. The block only tells the agent to run `manta rules show`, so the rules live in one place: per-user global rules in the Manta config folder and per-project rules in `.manta/rules.toml`. From then on you just say a rule in conversation — "from now on, commit messages in Korean" — and the agent files it as a proposal with the reason; you approve it once and every agent in every project follows it.
+**You do not write AGENTS.md or CLAUDE.md yourself.** `setup` adds one short block to each installed agent's own global instruction file (`~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, `~/.config/opencode/AGENTS.md`, `~/.gemini/AGENTS.md`), keeping whatever is already there. The block only tells the agent to run `manta rules show`, so the rules live in one place: the private documents store described below. From then on you just say a rule in conversation — "from now on, commit messages in Korean" — and the agent files it as a proposal with the reason; you approve it once and every agent in every project follows it.
 
 Each rule can carry a `why`, which agents use to judge situations the rule did not foresee. Rules are one of four kinds: `guideline` (told to agents, not checked), `paths-allowed` (new files must fit the agreed layout), `paths-forbidden` (no copies, versions or scratch folders), and `command` (a check that must pass). Agents cannot change the rules: they propose, a person approves, and an unapproved edit of the rules file is itself reported by `check`. The approval step and the hook stop honest mistakes; they are not a security boundary — protect the branch on your Git server if you need one.
+
+### Agent documents are private (`manta docs`)
+
+Rules and records describe how you work and what you decided. They are not code and must not be published with it, so Manta never writes them into a project. They live in a separate folder in your data directory, which is its own Git repository: every change is recorded, and you can synchronise it with a private remote of your choice.
+
+```sh
+manta docs path            # where this project's documents are (add --global for your own rules)
+manta docs status          # what is stored, the remote, anything not yet synchronised
+manta docs remote me@other-pc:manta-docs.git   # an SSH path or a private repository
+manta docs sync            # merge the remote, then push
+manta docs migrate         # move a `.manta/` folder out of a project into the private store
+```
+
+A project is identified by its Git remote, so the same project on another computer finds the same documents after `manta docs sync`. `manta rules check` reports a `.manta/` folder found inside a code repository as a violation.
 
 ## Slash Commands & TUI Shortcuts
 
