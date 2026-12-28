@@ -273,6 +273,32 @@ fn others(dir: &Path, workdir: &Path) -> Vec<Claim> {
     list
 }
 
+/// This checkout's claim and everyone else's, for viewers (Manta IDE).
+pub fn snapshot_json(repo: &Path) -> serde_json::Value {
+    let dir = DocsStore::open().project_dir(repo).join("claims");
+    let t = now();
+    let to_json = |c: &Claim| {
+        serde_json::json!({
+            "agent": c.agent,
+            "intent": c.intent,
+            "paths": c.paths,
+            "files": c.files,
+            "workdir": c.workdir,
+            "branch": c.branch,
+            "idleMinutes": t.saturating_sub(c.heartbeat) / 60,
+            "stale": c.is_stale(t),
+            "registered": c.started != 0,
+        })
+    };
+    let own = std::fs::read_to_string(claim_file(&dir, repo))
+        .ok()
+        .and_then(|text| toml::from_str::<Claim>(&text).ok());
+    serde_json::json!({
+        "own": own.as_ref().map(to_json),
+        "others": others(&dir, repo).iter().map(to_json).collect::<Vec<_>>(),
+    })
+}
+
 /// A short section for `manta rules show`, so an agent sees other sessions without being asked.
 pub fn summary_for(repo: &Path) -> Option<String> {
     let dir = DocsStore::open().project_dir(repo).join("claims");

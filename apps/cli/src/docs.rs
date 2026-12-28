@@ -136,15 +136,25 @@ pub fn project_key(repo: &Path) -> String {
     if let Some(key) = key_from_remote(&remote) {
         return key;
     }
-    // No remote: fall back to the folder name plus a short hash of its path.
-    let name = repo
+    // No remote: fall back to the folder name plus a short hash of its path. Every worktree of
+    // a repository must map to the same project, so the path used is the main checkout's.
+    let main = git(
+        repo,
+        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+    )
+    .ok()
+    .map(|s| PathBuf::from(s.trim()))
+    .and_then(|git_dir| git_dir.parent().map(Path::to_path_buf))
+    .filter(|p| p.is_dir())
+    .unwrap_or_else(|| repo.to_path_buf());
+    let name = main
         .file_name()
         .and_then(|n| n.to_str())
         .unwrap_or("project");
     format!(
         "local-{}-{}",
         slug(name),
-        short_hash(&repo.to_string_lossy())
+        short_hash(&main.to_string_lossy())
     )
 }
 
@@ -408,6 +418,22 @@ mod tests {
             "two different folders with the same name must not share documents"
         );
         assert_eq!(ka, project_key(&a));
+
+        // A worktree of the same repository is the same project, wherever it is checked out.
+        std::fs::write(a.join("f.txt"), "x").unwrap();
+        git(&a, &["add", "-A"]).unwrap();
+        git(&a, &["commit", "-qm", "init"]).unwrap();
+        let wt = a.parent().unwrap().join("elsewhere");
+        git(
+            &a,
+            &["worktree", "add", "-q", "-b", "side", wt.to_str().unwrap()],
+        )
+        .unwrap();
+        assert_eq!(
+            project_key(&wt),
+            ka,
+            "worktrees share the project's documents"
+        );
     }
 
     #[test]

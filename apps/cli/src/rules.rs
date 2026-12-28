@@ -91,6 +91,27 @@ pub enum RulesCommand {
         /// Act on the global rules instead of this project's
         #[arg(long)]
         global: bool,
+        /// Skip the terminal confirmation. For Manta IDE, where the person approved by clicking;
+        /// agents must never pass this
+        #[arg(long, requires = "via")]
+        yes: bool,
+        /// Which tool the person approved in, recorded with the approval (e.g. `ide`)
+        #[arg(long)]
+        via: Option<String>,
+    },
+    /// Discard a proposal without applying it
+    Reject {
+        /// Proposal file name
+        proposal: String,
+        /// The proposal is for the global rules
+        #[arg(long)]
+        global: bool,
+    },
+    /// Everything a viewer needs in one JSON document: rules, pending proposals, other sessions
+    Status {
+        /// Print JSON (the only format)
+        #[arg(long)]
+        json: bool,
     },
 }
 
@@ -976,12 +997,88 @@ pub fn run(command: &RulesCommand, cwd: &Path) -> Result<bool> {
             );
             Ok(true)
         }
+        RulesCommand::Status { .. } => {
+            let scope_json = |store: &Store, name: &str| -> serde_json::Value {
+                let rules = if store.exists() {
+                    store.load().map(|(r, _)| r).unwrap_or_default()
+                } else {
+                    RuleSet::default()
+                };
+                let pending: Vec<serde_json::Value> = store
+                    .pending()
+                    .iter()
+                    .filter_map(|file| {
+                        let prop: Proposal =
+                            toml::from_str(&std::fs::read_to_string(file).ok()?).ok()?;
+                        Some(serde_json::json!({
+                            "scope": name,
+                            "file": file.file_name()?.to_string_lossy(),
+                            "reason": prop.reason,
+                            "summary": describe(&prop),
+                            "remove": prop.remove,
+                            "rule": prop.rule,
+                        }))
+                    })
+                    .collect();
+                serde_json::json!({ "exists": store.exists(), "rules": rules.rules, "pending": pending })
+            };
+            let mut out = serde_json::json!({ "global": scope_json(&global, "global") });
+            if let Some(store) = &project {
+                out["project"] = scope_json(store, "project");
+                if let Some(repo) = store.repo.as_deref() {
+                    out["sessions"] = crate::claims::snapshot_json(repo);
+                }
+            }
+            println!("{out}");
+            Ok(true)
+        }
+        RulesCommand::Reject {
+            proposal,
+            global: on_global,
+        } => {
+            let store = if *on_global {
+                global.clone()
+            } else {
+                project.context("not inside a Git repository (use --global)")?
+            };
+            let file = store.proposals_dir().join(
+                Path::new(proposal)
+                    .file_name()
+                    .context("bad proposal name")?,
+            );
+            std::fs::remove_file(&file).context("proposal not found")?;
+            store.docs.commit("rules: proposal rejected");
+            println!("Rejected.");
+            Ok(true)
+        }
         RulesCommand::Approve {
             proposal,
             current,
             all,
             global: on_global,
+            yes,
+            via,
         } => {
+            // Approval belongs to a person. Without `--yes` that means an interactive terminal;
+            // with it, a tool (Manta IDE) vouches that the person clicked, and says who it is.
+            if *yes {
+                let via = via.as_deref().unwrap_or("tool");
+                let store = if *on_global {
+                    global.clone()
+                } else {
+                    project.context("not inside a Git repository (use --global)")?
+                };
+                let name = proposal
+                    .as_deref()
+                    .context("--yes needs the proposal file name")?;
+                let file = store
+                    .proposals_dir()
+                    .join(Path::new(name).file_name().context("bad proposal name")?);
+                let what = apply_proposal(&store, &file)?;
+                store.docs.commit(&format!("rules: approved via {via}"));
+                println!("Approved via {via}: {what}.");
+                return Ok(true);
+            }
             if !(std::io::stdin().is_terminal() && std::io::stdout().is_terminal()) {
                 bail!("`manta rules approve` must be run by a person in an interactive terminal");
             }
