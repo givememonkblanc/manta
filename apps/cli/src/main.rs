@@ -7,6 +7,7 @@ mod notes;
 mod res;
 mod rules;
 mod runtime;
+mod session;
 mod submit;
 mod task;
 mod tidy;
@@ -51,6 +52,16 @@ pub enum Commands {
     Hook {
         #[command(subcommand)]
         command: hook::HookCommand,
+    },
+    /// What the person does: give an order; pado assigns a session to it. new, list, dispatch
+    Order {
+        #[command(subcommand)]
+        command: session::OrderCommand,
+    },
+    /// The one door sessions come through: start (project, task, engine and mode required), list, show, send, stop
+    Session {
+        #[command(subcommand)]
+        command: session::SessionCommand,
     },
     /// Work that outlives sessions: start (own folder and branch), list, show, drop, gc, log
     Task {
@@ -253,6 +264,18 @@ async fn run() -> Result<()> {
     }
     if let Some(Commands::Hook { command }) = &cli.command {
         if !hook::run(command, &workspace)? {
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
+    if let Some(Commands::Order { command }) = &cli.command {
+        if !session::run_order(command, &workspace)? {
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
+    if let Some(Commands::Session { command }) = &cli.command {
+        if !session::run(command, &workspace)? {
             std::process::exit(1);
         }
         return Ok(());

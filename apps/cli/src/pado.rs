@@ -30,6 +30,8 @@ mod notes;
 mod res;
 #[path = "rules.rs"]
 mod rules;
+#[path = "session.rs"]
+mod session;
 #[path = "submit.rs"]
 mod submit;
 #[path = "task.rs"]
@@ -60,6 +62,16 @@ struct Cli {
 
 #[derive(Subcommand, Debug)]
 enum Commands {
+    /// What the person does: give an order; pado assigns a session to it. new, list, dispatch
+    Order {
+        #[command(subcommand)]
+        command: session::OrderCommand,
+    },
+    /// The one door sessions come through: start (project, task, engine and mode required), list, show, send, stop
+    Session {
+        #[command(subcommand)]
+        command: session::SessionCommand,
+    },
     /// Work that outlives sessions: start (own folder and branch), list, show, drop, gc, log
     Task {
         #[command(subcommand)]
@@ -127,6 +139,8 @@ fn main() -> Result<()> {
         None => std::env::current_dir().context("Failed to determine current directory")?,
     };
     let ok = match &cli.command {
+        Commands::Order { command } => session::run_order(command, &cwd)?,
+        Commands::Session { command } => session::run(command, &cwd)?,
         Commands::Task { command } => task::run(command, &cwd)?,
         Commands::Submit(args) => submit::run(args, &cwd)?,
         Commands::Drift(args) => drift::run(args, &cwd)?,

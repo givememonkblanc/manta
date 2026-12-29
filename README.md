@@ -155,6 +155,7 @@ Git keeps the history of files. It does not keep track of what goes wrong when m
 
 | | |
 |---|---|
+| `pado order` | what the person does: give an order; pado assigns and closes the session |
 | `pado task` | work that outlives sessions, each in its own folder and branch |
 | `pado submit` | hand finished work back to the main line, now |
 | `pado drift` | where a project's work has drifted apart |
@@ -165,6 +166,20 @@ Git keeps the history of files. It does not keep track of what goes wrong when m
 | `pado method` | how the project is run: `trunk`, `gated` or `release` |
 | `pado web` | all of it per project in a browser, laid out like a code-hosting site |
 | `pado rules` · `note` · `claim` · `docs` | rules, the trail of intent, who is on what, and the private store behind it all |
+
+### Orders, not sessions (`pado order`, `pado session`)
+
+A person does not open sessions; a person gives orders. An order says what is wanted, why, what done looks like, what is off limits, where the work may reach, which agent carries it out and with what permissions — and cannot be given without the first three.
+
+```sh
+pado order new --title "Shipping fee" --intent "free above 30000" --done-when "shipping(30000)==0 verified and on main" \
+               --not "do not change total()" --area "cart.py" --engine claude --mode build
+pado order list       # waiting · running · needs you · done
+pado session show pado-<id>              # what the session's screen shows
+pado session send pado-<id> "..."        # say something to it
+```
+
+Pado assigns a session to a waiting order as soon as one is free, at most seven at a time (the span one person directs), holds it in tmux so it can be watched and spoken to whatever agent it is, and closes it when the order is done. `pado session start` is the same door for opening a session by hand: it refuses without a project, an order, an engine and a mode. On the site, **Orders** has the form, the queue, each session's screen, buttons to answer a permission prompt, and a box to speak to the session.
 
 ### The site (`pado web`)
 

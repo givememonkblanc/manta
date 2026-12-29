@@ -259,6 +259,11 @@ fn home() -> Value {
             desk.push(json!({ "kind": "drift", "project": key, "title": "원격 저장소가 없습니다 — 이 기기에만 있습니다", "detail": "" }));
         }
     }
+    let all_orders = orders();
+    for o in all_orders.iter().filter(|o| o["state"] == "needs_you") {
+        desk.push(json!({ "kind": "session", "project": o["project"], "session": o["session"],
+            "title": format!("세션이 허락을 기다립니다 — {}", o["task"]["title"].as_str().unwrap_or("")), "detail": o["screen"] }));
+    }
     recent.sort_by_key(|e| std::cmp::Reverse(e["time"].as_u64().unwrap_or(0)));
     recent.truncate(8);
     let disk = Command::new("df")
@@ -282,6 +287,8 @@ fn home() -> Value {
         "desk": desk,
         "tasks": tasks,
         "accepted_today": accepted_today,
+        "orders": { "running": all_orders.iter().filter(|o| o["state"] == "running" || o["state"] == "needs_you").count(),
+                    "waiting": all_orders.iter().filter(|o| o["state"] == "waiting").count() },
         "recent": recent,
         "holds": crate::res::holds(),
         "devices": res.iter().filter(|r| r.kind == "serial" || r.kind == "gpu").collect::<Vec<_>>(),
@@ -296,6 +303,117 @@ fn now() -> u64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0)
+}
+
+fn key_of(root: &Path) -> String {
+    DocsStore::open()
+        .project_dir(root)
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default()
+}
+
+/// Orders with the state a person cares about, and the screen of the session carrying each out.
+fn orders() -> Vec<Value> {
+    let sessions = crate::session::live();
+    let mut out = Vec::new();
+    for root in crate::session::projects() {
+        let key = key_of(&root);
+        for t in Home::of(&root).load() {
+            if t.engine.is_empty() {
+                continue;
+            }
+            let name = format!("pado-{}", t.id);
+            let held = sessions.iter().find(|l| l.name == name);
+            let view = held
+                .and_then(|_| crate::session::screen(&name, 40).ok())
+                .unwrap_or_default();
+            let stuck = held.is_some() && crate::session::waiting(&view);
+            let state = match (t.state.as_str(), held.is_some(), stuck) {
+                ("planned", _, _) => "waiting",
+                ("active" | "submitted", true, true) => "needs_you",
+                ("active" | "submitted", true, false) => "running",
+                ("active" | "submitted", false, _) => "no_session",
+                (other, _, _) => other,
+            };
+            let tail: Vec<&str> = view.lines().filter(|l| !l.trim().is_empty()).collect();
+            let tail = tail[tail.len().saturating_sub(14)..].join("\n");
+            out.push(json!({ "state": state, "project": key, "task": t, "session": held.map(|_| &name), "screen": tail }));
+        }
+    }
+    out.sort_by_key(|o| std::cmp::Reverse(o["task"]["updated"].as_u64().unwrap_or(0)));
+    out
+}
+
+/// The body of a POST that changes something, answered as (status, JSON).
+fn post(path: &str, v: &Value) -> (u16, Value) {
+    let text = |k: &str| v[k].as_str().unwrap_or("").to_string();
+    let list = |k: &str| -> Vec<String> {
+        v[k].as_array()
+            .map(|a| {
+                a.iter()
+                    .filter_map(|x| x.as_str().map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    match path {
+        "/api/approval" => match crate::res::decide(
+            &text("id"),
+            v["approve"].as_bool().unwrap_or(false),
+            &text("comment"),
+        ) {
+            Some(a) => (200, json!(a)),
+            None => (404, json!({"error": "no such request"})),
+        },
+        "/api/order" => {
+            let key = text("project");
+            let Some(root) = valid_key(&key).then(|| place(&key)).flatten() else {
+                return (
+                    400,
+                    json!({"error": "오더는 이 기기에 폴더가 있는 프로젝트에 내립니다"}),
+                );
+            };
+            let mode = text("mode");
+            match crate::session::order(
+                &root,
+                &text("title"),
+                &text("intent"),
+                &text("done_when"),
+                &list("limits"),
+                &list("area"),
+                &text("engine"),
+                if mode.is_empty() { "build" } else { &mode },
+                &text("owner"),
+                &text("due"),
+            ) {
+                Ok(t) => {
+                    std::thread::spawn(|| {
+                        let _ = crate::session::dispatch();
+                    });
+                    (200, json!(t))
+                }
+                Err(e) => (400, json!({"error": e.to_string()})),
+            }
+        }
+        "/api/session/send" => match crate::session::send(&text("name"), &text("message")) {
+            Ok(()) => (200, json!({"ok": true})),
+            Err(e) => (400, json!({"error": e.to_string()})),
+        },
+        "/api/session/key" => {
+            let key = text("key");
+            if !["1", "2", "3", "4", "Enter", "Escape"].contains(&key.as_str())
+                || !text("name").starts_with("pado-")
+            {
+                return (400, json!({"error": "that key cannot be sent"}));
+            }
+            match crate::session::key(&text("name"), &key) {
+                Ok(()) => (200, json!({"ok": true})),
+                Err(e) => (400, json!({"error": e.to_string()})),
+            }
+        }
+        _ => (404, json!({"error": "not found"})),
+    }
 }
 
 fn summary(key: &str) -> Value {
@@ -389,6 +507,9 @@ fn route(path: &str, query: &[(String, String)]) -> (u16, &'static str, String) 
             json_ok(out)
         }
         "/api/home" => json_ok(home()),
+        "/api/orders" => {
+            json_ok(json!({ "orders": orders(), "span": 7, "open": crate::session::live().len() }))
+        }
         "/api/approvals" => json_ok(json!(crate::res::approvals())),
         "/api/machine" => json_ok(json!({
             "host": host_name(),
@@ -490,20 +611,10 @@ fn handle(mut stream: TcpStream, token: &Option<String>) {
                 || cookie.split(';').any(|c| c.trim() == format!("pado={t}"))
         }
     };
-    let (status, kind, body) = if method == "POST" && path == "/api/approval" && ours && allowed {
+    let (status, kind, body) = if method == "POST" && ours && allowed {
         let v: Value = serde_json::from_slice(&body_in).unwrap_or(Value::Null);
-        match crate::res::decide(
-            v["id"].as_str().unwrap_or(""),
-            v["approve"].as_bool().unwrap_or(false),
-            v["comment"].as_str().unwrap_or(""),
-        ) {
-            Some(a) => (200, "application/json; charset=utf-8", json!(a).to_string()),
-            None => (
-                404,
-                "application/json; charset=utf-8",
-                json!({"error": "no such request"}).to_string(),
-            ),
-        }
+        let (code, out) = post(path, &v);
+        (code, "application/json; charset=utf-8", out.to_string())
     } else if method != "GET" {
         (
             405,
@@ -566,6 +677,13 @@ pub fn run(args: &WebArgs, _cwd: &Path) -> Result<bool> {
     // The first look at every project takes a while; do it before anyone opens the page.
     std::thread::spawn(|| {
         let _ = home();
+    });
+    // The dispatcher: waiting orders get a session when one is free; finished orders lose theirs.
+    std::thread::spawn(|| {
+        loop {
+            std::thread::sleep(std::time::Duration::from_secs(20));
+            let _ = crate::session::dispatch();
+        }
     });
     for stream in listener.incoming().flatten() {
         let token = args.token.clone();

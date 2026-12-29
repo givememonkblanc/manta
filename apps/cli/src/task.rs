@@ -158,6 +158,11 @@ pub struct Task {
     pub limits: Vec<String>,
     #[serde(default)]
     pub area: Vec<String>,
+    /// Which agent is to carry the order out, and with what permissions (`plan`, `build`, `yolo`).
+    #[serde(default)]
+    pub engine: String,
+    #[serde(default)]
+    pub mode: String,
 }
 
 /// One accepted submission, as written to the project's ledger.
@@ -398,6 +403,49 @@ pub fn outside_area(file: &Path) -> Option<(Task, String)> {
     (!inside).then_some((task, rel))
 }
 
+/// Puts a task on the plan without starting it.
+#[allow(clippy::too_many_arguments)]
+pub fn plan(
+    home: &Home,
+    title: &str,
+    intent: &str,
+    parent: &str,
+    owner: &str,
+    due: &str,
+    done_when: &str,
+    limits: &[String],
+    area: &[String],
+    engine: &str,
+    mode: &str,
+) -> Result<Task> {
+    let t = now();
+    let task = Task {
+        id: new_id(t, title),
+        title: title.trim().to_string(),
+        intent: intent.trim().to_string(),
+        state: "planned".into(),
+        branch: String::new(),
+        workdir: String::new(),
+        host: host(),
+        agent: String::new(),
+        created: t,
+        updated: t,
+        note: String::new(),
+        receipts: Vec::new(),
+        parent: parent.to_string(),
+        owner: owner.trim().to_string(),
+        due: due.trim().to_string(),
+        done_when: done_when.trim().to_string(),
+        limits: limits.to_vec(),
+        area: area.to_vec(),
+        engine: engine.to_string(),
+        mode: mode.to_string(),
+    };
+    home.save(&task)?;
+    DocsStore::open().commit("task: plan");
+    Ok(task)
+}
+
 fn new_id(t: u64, title: &str) -> String {
     format!(
         "t{}",
@@ -486,6 +534,8 @@ pub fn start(
         done_when: String::new(),
         limits: Vec::new(),
         area: Vec::new(),
+        engine: String::new(),
+        mode: String::new(),
     });
     let task = Task {
         id,
@@ -510,6 +560,8 @@ pub fn start(
         done_when: plan.done_when,
         limits: plan.limits,
         area: plan.area,
+        engine: plan.engine,
+        mode: plan.mode,
     };
     home.save(&task)?;
     Ok(task)
@@ -783,6 +835,8 @@ pub fn run(command: &TaskCommand, cwd: &Path) -> Result<bool> {
                 done_when: done_when.clone().unwrap_or_default(),
                 limits: clean(limits),
                 area: clean(area),
+                engine: String::new(),
+                mode: String::new(),
             };
             home.save(&task)?;
             DocsStore::open().commit("task: plan");
