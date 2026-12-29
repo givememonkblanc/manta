@@ -248,6 +248,25 @@ pub fn leftovers(cwd: &Path, session: &str) -> Option<String> {
             "- {dirty} file(s) you changed are uncommitted. Commit what belongs to the work.\n"
         ));
     }
+    // A branch that already had its own commits before this session is someone's standing
+    // decision (a release line, a long-running effort): the session must not fold it into the
+    // main line on its own.
+    let apart_before: u64 = git(
+        &root,
+        &[
+            "rev-list",
+            "--count",
+            &format!("{base}..{}", base_state.head),
+        ],
+    )
+    .and_then(|s| s.parse().ok())
+    .unwrap_or(0);
+    if ahead > 0 && apart_before > 0 {
+        msg.push_str(&format!(
+            "- You committed on `{branch}`, a branch that was already apart from `{base}` before this session ({apart_before} commit(s) of its own). Do NOT merge or rebase it yourself. Record what you added and that the branch stays separate: `manta submit --hold \"<what this branch is for>\"`, and tell the user.\n"
+        ));
+        return Some(msg);
+    }
     if ahead > 0 {
         msg.push_str(&format!(
             "- You committed on `{branch}`, which has {ahead} commit(s) that `{base}` does not have. Run `manta submit` now (add `--check \"<the project's test command>\"` when there is one; on `stale base` use `--rebase`).\n"
