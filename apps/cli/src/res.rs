@@ -90,6 +90,18 @@ pub enum ApprovalCommand {
     },
     /// One request with the decision and the person's comment
     Show { id: String },
+    /// Approve a request (the person does this)
+    Approve {
+        id: String,
+        #[arg(long)]
+        comment: Option<String>,
+    },
+    /// Reject a request (the person does this)
+    Reject {
+        id: String,
+        #[arg(long)]
+        comment: Option<String>,
+    },
     /// Decide a request (the person does this, here or on the site)
     Decide {
         id: String,
@@ -853,6 +865,16 @@ pub fn run_approval(command: &ApprovalCommand, cwd: &Path) -> Result<bool> {
                 ),
             }
             Ok(a.state != "rejected")
+        }
+        ApprovalCommand::Approve { id, comment } | ApprovalCommand::Reject { id, comment } => {
+            let approve = matches!(command, ApprovalCommand::Approve { .. });
+            match decide(id, approve, comment.as_deref().unwrap_or("")) {
+                Some(a) => {
+                    println!("{} {}: {}", a.id, a.state, a.title);
+                    Ok(true)
+                }
+                None => bail!("no request `{id}`"),
+            }
         }
         ApprovalCommand::Decide {
             id,

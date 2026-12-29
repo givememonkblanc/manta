@@ -267,6 +267,8 @@ pado task gc         # remove folders of tasks whose work is on the main line
 
 Two sessions started at the same moment **in the same folder**, on the same file, with nothing prepared: each started its own task, both pieces of work reached the main line (the second resolving the conflict with the first), both folders and branches were gone afterwards, and the ledger held two entries.
 
+A task is given as an order, not as steps: what is wanted (`--intent`), what done looks like (`--done-when`), what must not be touched (`--not`, repeatable) and where the work may reach (`--area`, glob patterns). The guard refuses an edit outside the task's area, and an edit in a project other than the one the session was started in; both send the agent to `pado approval request`. Every session also reads the **rules of engagement**: what it may do alone (read, change its own area, build and test, anything undoable, what the person asked for in so many words) and what needs approval first (deleting what it did not create, rewriting history, releasing, touching branches that existed before, crossing its area or project, held devices, sending anything out, system or home configuration). `pado approval approve <id>` / `reject <id>` decide a request, as do the buttons on the site.
+
 ### Handing work back (`pado submit`)
 
 Parallel sessions on separate branches are fine; branches that are never brought back are not. The rule that prevents it is simple — one accepted head per project, submit each finished piece at once, accept only work built on the current head, and whoever fell behind re-applies and resubmits:

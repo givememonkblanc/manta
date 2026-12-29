@@ -378,8 +378,55 @@ fn save_baseline(root: &Path, session: &str, b: &Baseline) {
     let _ = std::fs::write(path, format!("{}\n{}\n", b.head, b.dirty.join("\n")));
 }
 
+fn home_file(session: &str) -> PathBuf {
+    DocsStore::open()
+        .global_dir()
+        .join("sessions")
+        .join(format!("{}.txt", slug(session)))
+}
+
+/// Whether `file` belongs to another project than the one `session` was started in.
+///
+/// A session is posted to one project — the repository of the folder it started in. Reaching
+/// into a different repository is another unit's ground: the work goes to a session of that
+/// project, or the person approves the crossing. Folders of the session's own tasks and files
+/// outside any repository are its own ground. Returns (home, foreign project) on a crossing.
+pub fn out_of_post(file: &Path, session: &str) -> Option<(String, String)> {
+    if session.is_empty() {
+        return None;
+    }
+    let root = git(file.parent()?, &["rev-parse", "--show-toplevel"])?;
+    let home = std::fs::read_to_string(home_file(session)).unwrap_or_default();
+    let home = home.trim();
+    if home.is_empty() {
+        // Started in a folder that is no project (a home or a workspace folder): the first
+        // project it changes becomes its post.
+        let _ = std::fs::create_dir_all(home_file(session).parent().unwrap_or(Path::new(".")));
+        let _ = std::fs::write(home_file(session), &root);
+        return None;
+    }
+    // worktrees of the home repository (task folders) share its Git directory
+    let common = |dir: &str| {
+        git(
+            Path::new(dir),
+            &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+        )
+    };
+    if root == home || common(&root) == common(home) {
+        return None;
+    }
+    Some((home.to_string(), root))
+}
+
 /// Remembers the state a session starts from, unless it is already remembered.
 pub fn remember(cwd: &Path, session: &str) {
+    // The project a session starts in is its post.
+    if !session.is_empty() && !home_file(session).exists() {
+        if let Some(root) = git(cwd, &["rev-parse", "--show-toplevel"]) {
+            let _ = std::fs::create_dir_all(home_file(session).parent().unwrap_or(Path::new(".")));
+            let _ = std::fs::write(home_file(session), root);
+        }
+    }
     // Seeing a session in a project is also how the project gets on the map.
     let _ = crate::task::Home::of(cwd);
     if let Some(root) = git(cwd, &["rev-parse", "--show-toplevel"]).map(PathBuf::from)
@@ -806,6 +853,42 @@ pub fn run(command: &HookCommand, cwd: &Path) -> Result<bool> {
                     })
                 })
             };
+            // A session posted to one project may not change another project on its own.
+            let reason = reason.or_else(|| {
+                if mode == "off" {
+                    return None;
+                }
+                files.iter().find_map(|f| {
+                    let (home, other) = out_of_post(f, &id)?;
+                    use std::io::Write;
+                    if let Ok(mut log) = std::fs::OpenOptions::new().create(true).append(true).open(guard_log()) {
+                        let _ = writeln!(log, "{}\t{mode}\t{id}\t{}", unix_now(), f.display());
+                    }
+                    Some(format!(
+                        "pado: this session is posted to {home}; `{}` belongs to another project ({other}). Do not change another project's files from here. Hand it over: tell the user which session or project should make this change and what exactly, or ask for the crossing with `pado approval request`.",
+                        f.display()
+                    ))
+                })
+            });
+            // A task with an area may not reach outside it without the person's approval.
+            let reason = reason.or_else(|| {
+                if mode == "off" {
+                    return None;
+                }
+                files.iter().find_map(|f| {
+                    let (task, rel) = crate::task::outside_area(f)?;
+                    use std::io::Write;
+                    if let Ok(mut log) = std::fs::OpenOptions::new().create(true).append(true).open(guard_log()) {
+                        let _ = writeln!(log, "{}\t{mode}\t{id}\t{}", unix_now(), f.display());
+                    }
+                    Some(format!(
+                        "pado: `{rel}` is outside the area of task {} ({}): {}. Crossing the boundary needs the person's approval: `pado approval request --title \"...\" --detail \"why this file must change\"`, then wait for `pado approval show <id>` to say approved.",
+                        task.id,
+                        task.title,
+                        task.area.join(", ")
+                    ))
+                })
+            });
             let refuse = reason.filter(|_| mode == "enforce");
             match (agent, refuse) {
                 (Agent::Opencode, Some(r)) => println!("{r}"),

@@ -44,6 +44,15 @@ pub enum TaskCommand {
         /// By when, e.g. `2026-12-31`
         #[arg(long)]
         due: Option<String>,
+        /// What the result looks like when this is done — how anyone can tell it is finished
+        #[arg(long)]
+        done_when: Option<String>,
+        /// Something that must not be done or changed (repeatable)
+        #[arg(long = "not")]
+        limits: Vec<String>,
+        /// The files and folders this task may change, as glob patterns (comma separated)
+        #[arg(long, value_delimiter = ',')]
+        area: Vec<String>,
     },
     Start {
         /// What this task is, in a few words (not needed with `--id`)
@@ -61,6 +70,15 @@ pub enum TaskCommand {
         /// By when, e.g. `2026-12-31`
         #[arg(long)]
         due: Option<String>,
+        /// What the result looks like when this is done — how anyone can tell it is finished
+        #[arg(long)]
+        done_when: Option<String>,
+        /// Something that must not be done or changed (repeatable)
+        #[arg(long = "not")]
+        limits: Vec<String>,
+        /// The files and folders this task may change, as glob patterns (comma separated)
+        #[arg(long, value_delimiter = ',')]
+        area: Vec<String>,
         /// What is wanted, in one sentence
         #[arg(long)]
         intent: Option<String>,
@@ -132,6 +150,14 @@ pub struct Task {
     pub owner: String,
     #[serde(default)]
     pub due: String,
+    /// The order, beyond the intent: what done looks like, what is off limits, and the area the
+    /// task may change.
+    #[serde(default)]
+    pub done_when: String,
+    #[serde(default)]
+    pub limits: Vec<String>,
+    #[serde(default)]
+    pub area: Vec<String>,
 }
 
 /// One accepted submission, as written to the project's ledger.
@@ -312,6 +338,66 @@ impl Home {
     }
 }
 
+fn clean(list: &[String]) -> Vec<String> {
+    list.iter()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect()
+}
+
+/// The task as an order: what is wanted and why, what done looks like, what is off limits, and
+/// where the work may reach. Lines that were not given are left out.
+pub fn order(t: &Task) -> String {
+    let mut s = String::new();
+    if !t.intent.is_empty() {
+        s.push_str(&format!("  Intent:    {}\n", t.intent));
+    }
+    if !t.done_when.is_empty() {
+        s.push_str(&format!("  Done when: {}\n", t.done_when));
+    }
+    for l in &t.limits {
+        s.push_str(&format!("  Do not:    {l}\n"));
+    }
+    if !t.area.is_empty() {
+        s.push_str(&format!(
+            "  Area:      {} — changing anything else needs the person's approval (`pado approval request`)\n",
+            t.area.join(", ")
+        ));
+    }
+    if !t.owner.is_empty() || !t.due.is_empty() {
+        s.push_str(&format!("  Owner/due: {} {}\n", t.owner, t.due));
+    }
+    s
+}
+
+/// The task whose folder holds `file`, and whether the file lies inside the task's area.
+/// `None` when the file is in no task folder or the task has no area.
+pub fn outside_area(file: &Path) -> Option<(Task, String)> {
+    let dir = file.parent()?;
+    let root = PathBuf::from(git(dir, &["rev-parse", "--show-toplevel"]).ok()?);
+    let task = Home::of(&root)
+        .load()
+        .into_iter()
+        .find(|t| t.state == "active" && Path::new(&t.workdir) == root)?;
+    if task.area.is_empty() {
+        return None;
+    }
+    let rel = file
+        .strip_prefix(&root)
+        .ok()?
+        .to_string_lossy()
+        .replace('\\', "/");
+    let inside = task.area.iter().any(|pattern| {
+        let p = pattern.trim_end_matches('/');
+        rel == p
+            || rel.starts_with(&format!("{p}/"))
+            || globset::Glob::new(pattern)
+                .map(|g| g.compile_matcher().is_match(&rel))
+                .unwrap_or(false)
+    });
+    (!inside).then_some((task, rel))
+}
+
 fn new_id(t: u64, title: &str) -> String {
     format!(
         "t{}",
@@ -397,6 +483,9 @@ pub fn start(
         parent: String::new(),
         owner: String::new(),
         due: String::new(),
+        done_when: String::new(),
+        limits: Vec::new(),
+        area: Vec::new(),
     });
     let task = Task {
         id,
@@ -418,6 +507,9 @@ pub fn start(
         parent: plan.parent,
         owner: plan.owner,
         due: plan.due,
+        done_when: plan.done_when,
+        limits: plan.limits,
+        area: plan.area,
     };
     home.save(&task)?;
     Ok(task)
@@ -627,6 +719,15 @@ pub fn render_list(repo: &Path, tasks: &[Task], all: bool) -> String {
         if !t.intent.is_empty() {
             s.push_str(&format!("      wants: {}\n", t.intent));
         }
+        if !t.done_when.is_empty() {
+            s.push_str(&format!("      done when: {}\n", t.done_when));
+        }
+        for l in &t.limits {
+            s.push_str(&format!("      do not: {l}\n"));
+        }
+        if !t.area.is_empty() {
+            s.push_str(&format!("      area: {}\n", t.area.join(", ")));
+        }
         if t.state == "active" || t.state == "submitted" {
             s.push_str(&format!(
                 "      where: {}:{}  branch {}\n",
@@ -654,6 +755,9 @@ pub fn run(command: &TaskCommand, cwd: &Path) -> Result<bool> {
             parent,
             owner,
             due,
+            done_when,
+            limits,
+            area,
         } => {
             let t = now();
             let parent = match parent {
@@ -676,6 +780,9 @@ pub fn run(command: &TaskCommand, cwd: &Path) -> Result<bool> {
                 parent,
                 owner: owner.clone().unwrap_or_default(),
                 due: due.clone().unwrap_or_default(),
+                done_when: done_when.clone().unwrap_or_default(),
+                limits: clean(limits),
+                area: clean(area),
             };
             home.save(&task)?;
             DocsStore::open().commit("task: plan");
@@ -691,6 +798,9 @@ pub fn run(command: &TaskCommand, cwd: &Path) -> Result<bool> {
             parent,
             owner,
             due,
+            done_when,
+            limits,
+            area,
             intent,
             agent,
             link,
@@ -726,9 +836,19 @@ pub fn run(command: &TaskCommand, cwd: &Path) -> Result<bool> {
             if let Some(d) = due {
                 t.due = d.clone();
             }
+            if let Some(d) = done_when {
+                t.done_when = d.trim().to_string();
+            }
+            if !limits.is_empty() {
+                t.limits = clean(limits);
+            }
+            if !area.is_empty() {
+                t.area = clean(area);
+            }
             home.save(&t)?;
             DocsStore::open().commit("task: start");
             println!("Task {} started: {}", t.id, t.title);
+            print!("{}", order(&t));
             println!(
                 "Work in this folder (your own, on branch `{}`):\n  {}",
                 t.branch, t.workdir
@@ -968,6 +1088,43 @@ mod tests {
         );
         let open = render_list(&repo, &home.load(), false);
         assert!(open.contains("Add coupons") && !open.contains("Add shipping fee"));
+    }
+
+    #[test]
+    fn a_task_carries_its_order_and_knows_its_area() {
+        let (_t, repo, home) = project("order");
+        let mut a = start(
+            &home,
+            &repo,
+            "Fix coupons",
+            "cap WELCOME10",
+            "claude",
+            &[],
+            None,
+        )
+        .unwrap();
+        a.done_when = "tests pass and cap is 5000".into();
+        a.limits = vec!["change the shipping fee".into()];
+        a.area = vec!["shop/**".into(), "README.md".into()];
+        let text = order(&a);
+        assert!(
+            text.contains("Done when: tests pass")
+                && text.contains("Do not:    change the shipping fee")
+        );
+        assert!(text.contains("Area:      shop/**, README.md"));
+        // the same matching the guard uses, on relative paths
+        let inside = |rel: &str| {
+            a.area.iter().any(|pattern| {
+                let p = pattern.trim_end_matches('/');
+                rel == p
+                    || rel.starts_with(&format!("{p}/"))
+                    || globset::Glob::new(pattern)
+                        .map(|g| g.compile_matcher().is_match(rel))
+                        .unwrap_or(false)
+            })
+        };
+        assert!(inside("shop/coupons.py") && inside("README.md"));
+        assert!(!inside("billing/pay.py") && !inside("a.txt"));
     }
 
     #[test]

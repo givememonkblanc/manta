@@ -355,6 +355,16 @@ the user says so — rebuilding throws away work that was already paid for and c
 (`pado drift` prints the pattern) and put a new file where that pattern says — never at the top of an \
 organised folder, and do not invent a new folder name when one fits. When you save a new version, run \
 `pado tidy --apply` so only the current one stays in view; older ones go to the archive folder beside it.\n\
+\nRules of engagement. You may do on your own: read anything; change files inside your task and its area; \
+run builds and tests; anything you can undo; and whatever the person asked for in so many words in this \
+conversation (say what cannot be undone before you do it). You must ask first — `pado approval request --title \"<what>\" \
+--detail \"<what you propose, why, what happens if approved or rejected>\"`, then stop that part until \
+`pado approval show <id>` says approved — before you: delete files or folders you did not create in this \
+session; rewrite history, force-push or reset; tag, release, deploy or publish; merge, rebase or delete a \
+branch that existed before this session; change files outside your task's area or in a project other than the one this session started in; use a device or port another \
+session holds; send anything outside this computer (mail, messages, uploads); install system packages or \
+change configuration in the home folder. Report at once, without being asked: tests failing on the main \
+line, data that looks lost, a secret found in a file, disk nearly full.\n\
 \nWhen a piece of work is done, or the user changed direction, record it with `pado note add --title \"...\" \
 --intent \"<what they wanted>\" --decision \"<what is settled; say whether the user decided it or you chose it>\" \
 --reversed \"<what was given up>\" --open \"<what is still undecided>\" --agent <your name>` (repeat a flag for \
@@ -1580,6 +1590,8 @@ mod tests {
                 && ROUTINE.contains("pado tidy --apply")
                 && ROUTINE.contains("pado submit --rebase")
                 && ROUTINE.contains("pado task start")
+                && ROUTINE.contains("Rules of engagement")
+                && ROUTINE.contains("pado approval request")
         );
     }
 }
