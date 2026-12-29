@@ -38,6 +38,9 @@ pub struct DriftArgs {
     /// Skip measuring folder sizes (faster on very large projects)
     #[arg(long)]
     pub no_sizes: bool,
+    /// Skip the scan for document versions and folder layout (faster: Git state only)
+    #[arg(long)]
+    pub no_docs: bool,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -565,7 +568,12 @@ pub fn survey(workspace: &Path, args: &DriftArgs) -> Result<Report> {
     }
     r.base = base;
 
-    let status = git(&root, &["status", "--porcelain=v1", "-z", "--ignored"]).unwrap_or_default();
+    // Listing ignored folders means walking them; without sizes nobody needs the list.
+    let mut status_args = vec!["status", "--porcelain=v1", "-z"];
+    if !args.no_sizes {
+        status_args.push("--ignored");
+    }
+    let status = git(&root, &status_args).unwrap_or_default();
     let mut found: Vec<(String, &str)> = Vec::new();
     for (code, path) in status_entries(&status) {
         match code.as_str() {
@@ -608,8 +616,10 @@ pub fn survey(workspace: &Path, args: &DriftArgs) -> Result<Report> {
 
     r.variants = variant_families(&top_names(&root));
     r.siblings = sibling_copies(&root);
-    r.chains = crate::tidy::chains(&root);
-    r.layout = crate::tidy::layouts(&root, 4);
+    if !args.no_docs {
+        r.chains = crate::tidy::chains(&root);
+        r.layout = crate::tidy::layouts(&root, 4);
+    }
     r.worktrees = worktrees(&root);
     Ok(r)
 }
@@ -828,6 +838,7 @@ mod tests {
             json: false,
             base: None,
             no_sizes: false,
+            no_docs: false,
         }
     }
 

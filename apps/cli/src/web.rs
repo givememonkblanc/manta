@@ -6,12 +6,15 @@
 //! shows all of it per project, read from the private store and the repositories themselves.
 //!
 //! The store holds documents that must not be published, so the server listens on this computer
-//! only unless a token is given, and it changes nothing: every route is a read.
+//! only unless a token is given. It reads; the one thing it writes is the person's decision on a
+//! request an agent made.
 
 use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Mutex;
+use std::time::Instant;
 
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
@@ -144,6 +147,157 @@ fn places(key: &str) -> Vec<Value> {
         .unwrap_or_default()
 }
 
+fn project_keys() -> Vec<String> {
+    let mut keys: Vec<String> = std::fs::read_dir(projects_dir())
+        .map(|rd| {
+            rd.flatten()
+                .filter(|e| e.path().is_dir())
+                .map(|e| e.file_name().to_string_lossy().to_string())
+                .collect()
+        })
+        .unwrap_or_default();
+    keys.sort();
+    keys
+}
+
+/// The drift survey of a project, kept for a minute: it walks the repository.
+fn drift_cached(key: &str, repo: &Path) -> Value {
+    static CACHE: Mutex<Vec<(String, Instant, Value)>> = Mutex::new(Vec::new());
+    let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, at, v)) = cache.iter().find(|(k, _, _)| k == key)
+        && at.elapsed().as_secs() < 60
+    {
+        return v.clone();
+    }
+    let v = own_json(repo, &["drift", "--json", "--no-sizes", "--no-docs"]);
+    cache.retain(|(k, _, _)| k != key);
+    cache.push((key.to_string(), Instant::now(), v.clone()));
+    v
+}
+
+/// Everything the person's desk shows: what waits for a decision, who is at work, what is open.
+fn home() -> Value {
+    let keys = project_keys();
+    let places: Vec<(String, PathBuf)> = keys
+        .iter()
+        .filter_map(|k| place(k).map(|p| (k.clone(), p)))
+        .collect();
+    let project_of = |cwd: &str| -> Option<&str> {
+        places
+            .iter()
+            .filter(|(_, p)| Path::new(cwd).starts_with(p))
+            .max_by_key(|(_, p)| p.as_os_str().len())
+            .map(|(k, _)| k.as_str())
+    };
+    let sessions: Vec<Value> = crate::res::sessions()
+        .into_iter()
+        .map(|s| json!({ "engine": s.engine, "cwd": s.cwd, "project": project_of(&s.cwd) }))
+        .collect();
+    let mut desk: Vec<Value> = crate::res::approvals()
+        .into_iter()
+        .filter(|a| a.state == "pending")
+        .map(|a| {
+            json!({ "kind": "request", "id": a.id, "title": a.title, "detail": a.detail, "who": a.agent,
+                    "project": project_of(&a.place), "time": a.created })
+        })
+        .collect();
+    let (mut tasks, mut accepted_today, mut recent) = (Vec::new(), 0u64, Vec::new());
+    let day = now() - now() % 86_400;
+    for key in &keys {
+        let repo = place(key);
+        for t in tasks_json(key, repo.as_deref()) {
+            if ["planned", "active", "submitted"].contains(&t["state"].as_str().unwrap_or("")) {
+                let mut t = t.clone();
+                t["project"] = json!(key);
+                tasks.push(t);
+            }
+        }
+        for e in home_of(key).entries() {
+            if e.time >= day {
+                accepted_today += 1;
+            }
+            recent.push(json!({ "time": e.time, "project": key, "what": format!("{} → {}", e.branch, e.base), "commits": e.commits, "task": e.task }));
+        }
+        // a branch held back on purpose: the person should know the reason stands
+        if let Ok(rd) = std::fs::read_dir(projects_dir().join(key).join("holds")) {
+            for e in rd.flatten() {
+                if let Ok(text) = std::fs::read_to_string(e.path()) {
+                    let reason = text.lines().nth(1).unwrap_or("").to_string();
+                    desk.push(json!({ "kind": "hold", "project": key, "title": format!("보류 중: {}", e.path().file_stem().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()), "detail": reason }));
+                }
+            }
+        }
+        let Some(repo) = repo else { continue };
+        let rules = own_json(&repo, &["rules", "status", "--json"]);
+        for p in rules["project"]["pending"].as_array().into_iter().flatten() {
+            desk.push(json!({ "kind": "rule", "project": key, "title": format!("규칙 제안: {}", p["summary"].as_str().unwrap_or("")), "detail": p["reason"] }));
+        }
+        let d = drift_cached(key, &repo);
+        let owned: Vec<String> = tasks
+            .iter()
+            .filter_map(|t| t["branch"].as_str().map(str::to_string))
+            .collect();
+        let stray: Vec<&Value> = d["branches"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|b| !owned.iter().any(|o| Some(o.as_str()) == b["name"].as_str()))
+            .collect();
+        if !stray.is_empty() {
+            let commits: u64 = stray.iter().map(|b| b["ahead"].as_u64().unwrap_or(0)).sum();
+            desk.push(json!({ "kind": "drift", "project": key,
+                "title": format!("주인 없는 브랜치 {}개 — 합칠지, 따로 둘지 정해야 합니다", stray.len()),
+                "detail": format!("본선에 없는 커밋 {commits}개 · {}", stray.iter().take(4).filter_map(|b| b["name"].as_str()).collect::<Vec<_>>().join(", ")) }));
+        }
+        let loose = d["modified"].as_u64().unwrap_or(0) + d["deleted"].as_u64().unwrap_or(0);
+        if loose >= 20 && d["days_since_commit"].as_u64().unwrap_or(0) >= 7 {
+            desk.push(json!({ "kind": "drift", "project": key,
+                "title": format!("커밋되지 않은 변경 {loose}건이 {}일째 떠 있습니다", d["days_since_commit"].as_u64().unwrap_or(0)),
+                "detail": "깃 밖에 있어서 다른 세션과 기기에서 보이지 않습니다" }));
+        }
+        if d["git"] == true && d["remote"] == false {
+            desk.push(json!({ "kind": "drift", "project": key, "title": "원격 저장소가 없습니다 — 이 기기에만 있습니다", "detail": "" }));
+        }
+    }
+    recent.sort_by_key(|e| std::cmp::Reverse(e["time"].as_u64().unwrap_or(0)));
+    recent.truncate(8);
+    let disk = Command::new("df")
+        .args(["-k", "--output=size,avail", "/"])
+        .output()
+        .ok()
+        .and_then(|o| {
+            let t = String::from_utf8_lossy(&o.stdout).to_string();
+            let n: Vec<u64> = t
+                .lines()
+                .nth(1)?
+                .split_whitespace()
+                .filter_map(|x| x.parse().ok())
+                .collect();
+            Some(json!({ "total_gb": n.first()? / 1_048_576, "free_gb": n.get(1)? / 1_048_576 }))
+        });
+    let res = crate::res::resources();
+    json!({
+        "host": host_name(),
+        "sessions": sessions,
+        "desk": desk,
+        "tasks": tasks,
+        "accepted_today": accepted_today,
+        "recent": recent,
+        "holds": crate::res::holds(),
+        "devices": res.iter().filter(|r| r.kind == "serial" || r.kind == "gpu").collect::<Vec<_>>(),
+        "counts": { "containers": res.iter().filter(|r| r.kind == "container").count(), "ports": res.iter().filter(|r| r.kind == "port").count() },
+        "disk": disk,
+        "projects": keys.iter().map(|k| json!({ "key": k, "path": place(k).map(|p| p.display().to_string()) })).collect::<Vec<_>>(),
+    })
+}
+
+fn now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
 fn summary(key: &str) -> Value {
     let repo = place(key);
     let tasks = tasks_json(key, repo.as_deref());
@@ -234,11 +388,14 @@ fn route(path: &str, query: &[(String, String)]) -> (u16, &'static str, String) 
             };
             json_ok(out)
         }
+        "/api/home" => json_ok(home()),
+        "/api/approvals" => json_ok(json!(crate::res::approvals())),
         "/api/machine" => json_ok(json!({
             "host": host_name(),
             "resources": crate::res::resources(),
             "holds": crate::res::holds(),
             "access": access_json(),
+            "sessions": crate::res::sessions(),
         })),
         "/api/drift" => {
             let key = get("key");
@@ -297,18 +454,25 @@ fn handle(mut stream: TcpStream, token: &Option<String>) {
     if reader.read_line(&mut line).is_err() {
         return;
     }
-    let mut cookie = String::new();
+    let (mut cookie, mut length, mut ours) = (String::new(), 0usize, false);
     loop {
         let mut h = String::new();
         if reader.read_line(&mut h).unwrap_or(0) == 0 || h == "\r\n" || h == "\n" {
             break;
         }
-        if let Some(v) = h
-            .strip_prefix("Cookie:")
-            .or_else(|| h.strip_prefix("cookie:"))
-        {
-            cookie = v.trim().to_string();
+        let lower = h.to_lowercase();
+        if let Some(v) = lower.strip_prefix("cookie:") {
+            cookie = h[h.len() - v.len()..].trim().to_string();
+        } else if let Some(v) = lower.strip_prefix("content-length:") {
+            length = v.trim().parse().unwrap_or(0);
+        } else if lower.starts_with("x-pado:") {
+            // A header a plain cross-site form cannot send.
+            ours = true;
         }
+    }
+    let mut body_in = vec![0u8; length.min(65_536)];
+    if length > 0 && std::io::Read::read_exact(&mut reader, &mut body_in).is_err() {
+        return;
     }
     let mut parts = line.split_whitespace();
     let (method, target) = (parts.next().unwrap_or(""), parts.next().unwrap_or("/"));
@@ -319,8 +483,33 @@ fn handle(mut stream: TcpStream, token: &Option<String>) {
         .map(|(k, v)| (decode(k), decode(v)))
         .collect();
     let mut extra = String::new();
-    let (status, kind, body) = if method != "GET" {
-        (405, "text/plain; charset=utf-8", "read only".to_string())
+    let allowed = match token {
+        None => true,
+        Some(t) => {
+            query.iter().any(|(k, v)| k == "t" && v == t)
+                || cookie.split(';').any(|c| c.trim() == format!("pado={t}"))
+        }
+    };
+    let (status, kind, body) = if method == "POST" && path == "/api/approval" && ours && allowed {
+        let v: Value = serde_json::from_slice(&body_in).unwrap_or(Value::Null);
+        match crate::res::decide(
+            v["id"].as_str().unwrap_or(""),
+            v["approve"].as_bool().unwrap_or(false),
+            v["comment"].as_str().unwrap_or(""),
+        ) {
+            Some(a) => (200, "application/json; charset=utf-8", json!(a).to_string()),
+            None => (
+                404,
+                "application/json; charset=utf-8",
+                json!({"error": "no such request"}).to_string(),
+            ),
+        }
+    } else if method != "GET" {
+        (
+            405,
+            "text/plain; charset=utf-8",
+            "only decisions can be posted".to_string(),
+        )
     } else if let Some(t) = token {
         let presented = query.iter().any(|(k, v)| k == "t" && v == t);
         let remembered = cookie.split(';').any(|c| c.trim() == format!("pado={t}"));
@@ -373,7 +562,11 @@ pub fn run(args: &WebArgs, _cwd: &Path) -> Result<bool> {
             ""
         }
     );
-    println!("Read-only. Stop with Ctrl+C.");
+    println!("Stop with Ctrl+C.");
+    // The first look at every project takes a while; do it before anyone opens the page.
+    std::thread::spawn(|| {
+        let _ = home();
+    });
     for stream in listener.incoming().flatten() {
         let token = args.token.clone();
         std::thread::spawn(move || handle(stream, &token));

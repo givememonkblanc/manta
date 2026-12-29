@@ -44,11 +44,24 @@ td{padding:9px 16px;border-top:1px solid var(--line2);vertical-align:top}tr:firs
 input.f{width:100%;padding:5px 12px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit;margin-bottom:10px}
 button{font:inherit;font-weight:500;padding:5px 14px;border:1px solid var(--line);border-radius:6px;background:var(--canvas);color:var(--ink);cursor:pointer}
 .err{color:var(--bad)}
+.shell{display:flex;align-items:flex-start;min-height:calc(100vh - 48px)}
+.menu{width:208px;flex:none;border-right:1px solid var(--line);background:var(--canvas);padding:12px 8px;align-self:stretch}
+.menu a{display:flex;align-items:center;gap:8px;padding:7px 12px;border-radius:6px;color:var(--ink)}.menu a:hover{background:var(--line2);text-decoration:none}.menu a.on{background:var(--line2);font-weight:600}
+.menu a .cnt{margin-left:auto}.menu a .cnt.hot{background:var(--bad);color:#fff}
+.menu .sep{font-size:12px;color:var(--sub);padding:14px 12px 4px}
+#app{flex:1;min-width:0}
+.hero{font-size:26px;font-weight:700;line-height:1.3;margin:4px 0 6px}.hero2{color:var(--sub);font-size:15px;margin-bottom:18px}
+.mine{border-left:4px solid var(--bad);padding:8px 14px;margin:0 0 18px;background:var(--badbg);border-radius:0 6px 6px 0}.mine.ok{border-left-color:var(--good);background:var(--goodbg)}
+.chip{display:inline-flex;align-items:center;gap:4px;padding:1px 8px;border-radius:2em;font-size:12px;font-weight:500;color:#fff;margin:0 4px 4px 0}
+.chip.claude{background:#c15f3c}.chip.codex{background:#10a37f}.chip.agy{background:#4285f4}.chip.opencode{background:#8250df}
+.act{display:flex;gap:8px;margin-top:8px;align-items:center}.act input{flex:1;padding:5px 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit}
+button.ok{background:var(--open);color:#fff;border-color:transparent}button.no{background:var(--bg);color:var(--bad)}
+.two{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:20px}@media(max-width:980px){.two{grid-template-columns:1fr}.menu{display:none}}
 </style>
 </head>
 <body>
-<div class="top"><a class="logo" href="#/"><i>~</i>Pado</a><a href="#/">대시보드</a><a href="#/machine">이 기기</a><span class="host" id="host"></span></div>
-<div id="app"><div class="wrap"><div class="empty">불러오는 중…</div></div></div>
+<div class="top"><a class="logo" href="#/"><i>~</i>Pado</a><span style="opacity:.75">에이전트 그룹웨어</span><span class="host" id="host"></span></div>
+<div class="shell"><nav class="menu" id="menu"></nav><div id="app"><div class="wrap"><div class="empty">불러오는 중…</div></div></div></div>
 <script>
 const $=s=>document.querySelector(s),app=$('#app');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -65,24 +78,48 @@ const box=(h,b,r)=>`<div class="box"><div class="h">${h}${r?`<span class="r">${r
 const KIND={serial:'직렬 장치',gpu:'GPU',port:'포트',container:'컨테이너'};
 const agentPort=r=>r.kind==='port'&&/(hapi|claude|codex|agy|opencode)/.test(r.used_by);
 
-async function home(){
-  const d=await api('/api/projects');$('#host').textContent=d.host;
-  const all=await Promise.all(d.projects.map(p=>api('/api/project?key='+E(p.key)).catch(()=>null)));
-  const open=[],need=[];
-  all.forEach(p=>{if(!p)return;p.tasks.filter(isOpen).forEach(t=>open.push([p,t]));
-    const pend=((p.rules&&p.rules.project&&p.rules.project.pending)||[]).length;if(pend)need.push(`<a href="#/p/${E(p.key)}/rules">${esc(parts(p.key)[1])}</a> — 규칙 제안 ${pend}건이 승인을 기다립니다`);
-    p.tasks.filter(t=>t.ahead+t.dirty>0).forEach(t=>need.push(`<a href="#/p/${E(p.key)}/wbs">${esc(parts(p.key)[1])}</a> — 「${esc(t.title)}」에 본선에 없는 작업 (커밋 ${t.ahead}, 미커밋 ${t.dirty})`));
-    p.tasks.filter(t=>t.folder_gone).forEach(t=>need.push(`<a href="#/p/${E(p.key)}/wbs">${esc(parts(p.key)[1])}</a> — 「${esc(t.title)}」의 작업 폴더가 사라졌습니다`))});
-  open.sort((a,b)=>b[1].updated-a[1].updated);
-  app.innerHTML=`<div class="wrap"><div class="cols" style="grid-template-columns:320px minmax(0,1fr)">
-  <div><h2>프로젝트 <span class="cnt">${d.projects.length}</span></h2><input class="f" id="q" placeholder="프로젝트 찾기…">
-    <div id="plist">${d.projects.map(p=>{const[o,n]=parts(p.key);return `<div class="row" data-n="${esc(nm(p.key))}" style="padding:8px 0"><div class="g"><a href="#/p/${E(p.key)}"><span class="sub">${esc(o)} / </span><b>${esc(n)}</b></a>
-    <div class="small sub wrapany">${p.path?esc(p.path):'이 기기에 폴더 없음'}</div></div><div class="m">${p.open_tasks?`작업 ${p.open_tasks}`:''} ${p.owed?`<span class="lb warn">미반영 ${p.owed}</span>`:''}</div></div>`}).join('')||'<div class="sub">아직 없습니다.</div>'}</div></div>
-  <div>${need.length?box('확인이 필요한 것',need.map(n=>`<div class="row"><div class="g">${n}</div></div>`).join(''),need.length+'건'):''}
-    ${box('진행 중인 작업',open.length?open.map(([p,t])=>`<div class="row"><span class="st ${t.state}">${ST[t.state]}</span><div class="g"><a href="#/p/${E(p.key)}/wbs"><b>${esc(t.title)}</b></a> <span class="sub">${esc(parts(p.key)[1])}</span>${t.intent?`<div class="sub small">${esc(t.intent)}</div>`:''}</div><div class="m">${esc(t.owner||t.agent||'')}${t.due?' · ~'+esc(t.due):''}<br>${ago(t.updated)}</div></div>`).join(''):'<div class="empty">진행 중인 작업이 없습니다.</div>','모든 프로젝트')}
-    ${cmd('세션이 작업을 시작하고 끝내는 명령','pado task start --title "무엇을" --intent "왜" --agent claude','pado submit --done')}</div></div></div>`;
-  $('#q').oninput=e=>{const v=e.target.value.toLowerCase();document.querySelectorAll('#plist .row').forEach(r=>r.style.display=r.dataset.n.toLowerCase().includes(v)?'':'none')};
-}
+let H=null;
+const pn=k=>k?parts(k)[1]:'';
+const KINDL={request:'결재',rule:'규칙 승인',hold:'보류 확인',drift:'확인 필요'};
+async function load(){H=await api('/api/home');$('#host').textContent=H.host+' · '+new Date().toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'})+' 기준';menu();return H}
+function menu(){const h=location.hash,req=H.desk.filter(x=>x.kind==='request').length,rest=H.desk.length-req;
+  const it=(href,l,c,hot)=>`<a href="${href}" class="${(href==='#/'?h===''||h==='#/':h.startsWith(href))?'on':''}">${l}${c?`<span class="cnt ${hot?'hot':''}">${c}</span>`:''}</a>`;
+  $('#menu').innerHTML=it('#/','홈')+it('#/approvals','결재함',req+rest,req>0)+it('#/work','업무',H.tasks.length)+it('#/presence','재석 현황',H.sessions.length)+it('#/resources','자원 예약',H.holds.length)+it('#/board','게시판 · 규칙')+it('#/contacts','주소록')+it('#/journal','업무 일지',H.accepted_today)
+   +`<div class="sep">프로젝트</div>`+H.projects.map(p=>`<a href="#/p/${E(p.key)}" class="${h.startsWith('#/p/'+E(p.key))?'on':''}">${esc(pn(p.key))}</a>`).join('')}
+function deskItem(x,full){const pj=x.project?`<a href="#/p/${E(x.project)}">${esc(pn(x.project))}</a>`:'';
+  if(x.kind==='request')return `<div class="row"><span class="lb bad">결재</span><div class="g"><b>${esc(x.title)}</b> <span class="sub small">${esc(x.who||'')} · ${pj} · ${ago(x.time)}</span><div class="small" style="margin-top:4px">${esc(x.detail)}</div>
+    <div class="act"><input placeholder="의견 (선택)" id="c_${esc(x.id)}"><button class="ok" onclick="decide('${esc(x.id)}',true)">승인</button><button class="no" onclick="decide('${esc(x.id)}',false)">반려</button></div></div></div>`;
+  return `<div class="row"><span class="lb ${x.kind==='drift'?'warn':''}">${KINDL[x.kind]||''}</span><div class="g">${pj} — ${esc(x.title)}${x.detail&&full?`<div class="sub small">${esc(typeof x.detail==='string'?x.detail:'')}</div>`:''}</div></div>`}
+async function decide(id,ok){const c=document.getElementById('c_'+id);await fetch('/api/approval',{method:'POST',headers:{'X-Pado':'1','Content-Type':'application/json'},body:JSON.stringify({id,approve:ok,comment:c?c.value:''})});await load();go()}
+function presenceRows(){const g={};H.sessions.forEach(s=>{const k=s.project?pn(s.project):s.cwd;(g[k]=g[k]||{p:s.project,n:{}}).n[s.engine]=(g[k].n[s.engine]||0)+1});
+  return Object.keys(g).sort((a,b)=>Object.values(g[b].n).reduce((x,y)=>x+y,0)-Object.values(g[a].n).reduce((x,y)=>x+y,0)).map(k=>`<div class="row"><div class="g">${g[k].p?`<a href="#/p/${E(g[k].p)}"><b>${esc(k)}</b></a>`:`<span class="mono">${esc(k)}</span>`}</div><div>${Object.entries(g[k].n).map(([e,n])=>`<span class="chip ${esc(e)}">${esc(e)} ${n}</span>`).join('')}</div></div>`).join('')||'<div class="empty">지금 일하는 세션이 없습니다.</div>'}
+function taskRows(ts){return ts.length?ts.sort((a,b)=>b.updated-a.updated).map(t=>`<div class="row"><span class="st ${t.state}">${ST[t.state]}</span><div class="g"><a href="#/p/${E(t.project)}/wbs"><b>${esc(t.title)}</b></a> <span class="sub">${esc(pn(t.project))}</span>${t.intent?`<div class="sub small">${esc(t.intent)}</div>`:''}</div><div class="m">${esc(t.owner||t.agent||'')}${t.due?' · ~'+esc(t.due):''}${t.ahead+t.dirty>0?'<br><span class="lb warn">본선 미반영</span>':''}</div></div>`).join(''):'<div class="empty">열린 업무가 없습니다.</div>'}
+async function home(){await load();const req=H.desk.filter(x=>x.kind==='request'),rest=H.desk.filter(x=>x.kind!=='request'),np=new Set(H.sessions.map(s=>s.project||s.cwd)).size;
+  app.innerHTML=`<div class="wrap"><div class="hero">지금 세션 ${H.sessions.length}개가 ${np}곳에서 일하고 있습니다</div>
+  <div class="hero2">오늘 본선에 들어온 작업 ${H.accepted_today}건 · 열린 업무 ${H.tasks.length}건${H.disk?` · 디스크 ${H.disk.free_gb}GB 남음`:''}</div>
+  <div class="mine ${req.length?'':'ok'}"><b>도현님 몫</b> — ${req.length?`결재 ${req.length}건이 기다립니다.`:'기다리는 결재가 없습니다.'}${rest.length?` 확인할 것 ${rest.length}건.`:''}</div>
+  <div class="two"><div>${box(`결재 대기 <span class="cnt">${req.length}</span>`,req.length?req.map(x=>deskItem(x,true)).join(''):'<div class="empty">에이전트가 올린 결재가 없습니다.</div>','에이전트가 올리고 · 사람이 결재')}
+   ${box(`확인이 필요한 것 <span class="cnt">${rest.length}</span>`,rest.length?rest.map(x=>deskItem(x,false)).join(''):'<div class="empty">없습니다.</div>',`<a href="#/approvals">전체 보기</a>`)}
+   ${box(`오늘의 업무 <span class="cnt">${H.tasks.length}</span>`,taskRows(H.tasks.slice()),`<a href="#/work">업무 전체</a>`)}</div>
+  <div>${box(`재석 현황 <span class="cnt">${H.sessions.length}</span>`,presenceRows(),'이 기기에서 지금 돌고 있는 세션')}
+   ${box('자원',`<div class="b">${H.devices.map(r=>{const h=H.holds.find(x=>x.name===r.name);return `<div class="small" style="margin-bottom:6px"><b>${KIND[r.kind]}</b> <span class="mono">${esc(r.name)}</span> <span class="sub">${esc(r.detail)}</span> ${h?`<span class="lb warn">${esc(h.agent)} 사용 중</span>`:r.used_by?'<span class="lb">열려 있음</span>':'<span class="lb good">비어 있음</span>'}</div>`}).join('')}<div class="sub small">컨테이너 ${H.counts.containers}개 · 열린 포트 ${H.counts.ports}개</div></div>`,`<a href="#/resources">자원 예약</a>`)}
+   ${box('최근 본선 반영',H.recent.length?H.recent.map(e=>`<div class="row"><div class="g"><span class="lb good">반영</span> ${esc(pn(e.project))} <span class="mono small">${esc(e.what)}</span></div><div class="m">${ago(e.time)}</div></div>`).join(''):'<div class="empty">아직 없습니다.</div>',`<a href="#/journal">업무 일지</a>`)}</div></div></div>`}
+async function approvalsPage(){await load();const all=await api('/api/approvals'),done=all.filter(a=>a.state!=='pending');
+  app.innerHTML=`<div class="wrap"><h2>결재함</h2>${box(`결재 대기 <span class="cnt">${H.desk.filter(x=>x.kind==='request').length}</span>`,H.desk.filter(x=>x.kind==='request').map(x=>deskItem(x,true)).join('')||'<div class="empty">없습니다.</div>','에이전트는 승인 전에는 진행하지 않습니다')}
+  ${box(`확인이 필요한 것 <span class="cnt">${H.desk.filter(x=>x.kind!=='request').length}</span>`,H.desk.filter(x=>x.kind!=='request').map(x=>deskItem(x,true)).join('')||'<div class="empty">없습니다.</div>','pado가 프로젝트 상태에서 찾아낸 것')}
+  ${box(`결재 완료 <span class="cnt">${done.length}</span>`,done.map(a=>`<div class="row"><span class="lb ${a.state==='approved'?'good':'bad'}">${a.state==='approved'?'승인':'반려'}</span><div class="g"><b>${esc(a.title)}</b>${a.comment?`<div class="small">의견: ${esc(a.comment)}</div>`:''}</div><div class="m">${ago(a.decided)}</div></div>`).join('')||'<div class="empty">아직 없습니다.</div>')}
+  ${cmd('에이전트가 결재를 올리고 결과를 확인하는 명령','pado approval request --title "무엇을 정해야 하나" --detail "제안, 이유, 승인·반려 시 일어나는 일" --agent claude','pado approval show <번호>      # 승인 전에는 진행하지 않음','pado approval decide <번호> --approve --comment "…"   # 사람 (이 화면의 버튼과 같음)')}</div>`}
+async function workPage(){await load();const g={};H.tasks.forEach(t=>(g[t.project]=g[t.project]||[]).push(t));
+  app.innerHTML=`<div class="wrap"><h2>업무</h2>${Object.keys(g).map(k=>box(`<a href="#/p/${E(k)}/wbs">${esc(pn(k))}</a> <span class="cnt">${g[k].length}</span>`,taskRows(g[k]),'눌러서 작업 분해(WBS) 보기')).join('')||'<div class="box"><div class="empty">열린 업무가 없습니다.</div></div>'}
+  ${cmd('업무를 올리고, 맡고, 끝내는 명령','pado task plan --title "…" --owner <담당> --due 2026-12-31 [--parent <번호>]','pado task start --id <번호>     # 자기 폴더·브랜치를 받아 시작','pado submit --done               # 본선 반영 + 기록 + 정리')}</div>`}
+async function presencePage(){await load();app.innerHTML=`<div class="wrap"><h2>재석 현황</h2>${box(`지금 일하는 세션 <span class="cnt">${H.sessions.length}</span>`,presenceRows(),H.host)}
+  ${box('폴더별',`<table><thead><tr><th>폴더</th><th>프로젝트</th><th>엔진</th></tr></thead><tbody>${H.sessions.map(s=>`<tr><td class="mono wrapany">${esc(s.cwd)}</td><td>${s.project?esc(pn(s.project)):'<span class="sub">등록 안 됨</span>'}</td><td><span class="chip ${esc(s.engine)}">${esc(s.engine)}</span></td></tr>`).join('')}</tbody></table>`)}
+  <div class="sub">다른 기기(데스크톱·노트북)의 세션은 그 기기에 pado가 설치되면 보입니다.</div></div>`}
+async function boardPage(){await load();const ps=await Promise.all(H.projects.map(p=>api('/api/project?key='+E(p.key)).catch(()=>null)));
+  app.innerHTML=`<div class="wrap"><h2>게시판 · 규칙</h2>${box('프로젝트별 개발 방식과 규칙',`<table><thead><tr><th>프로젝트</th><th>개발 방식</th><th class="num">규칙</th><th class="num">승인 대기</th></tr></thead><tbody>${ps.filter(Boolean).map(d=>`<tr><td><a href="#/p/${E(d.key)}/rules"><b>${esc(pn(d.key))}</b></a></td><td>${d.method?esc(d.method.label):'<span class="sub">폴더 없음</span>'}</td><td class="num">${((d.rules&&d.rules.project&&d.rules.project.rules)||[]).length}</td><td class="num">${((d.rules&&d.rules.project&&d.rules.project.pending)||[]).length||''}</td></tr>`).join('')}</tbody></table>`,'세션이 시작할 때 읽는 것')}
+  ${cmd('규칙과 방식을 다루는 명령','pado method set gated            # trunk · gated · release','pado rules propose --text "…" --why "…"   # 에이전트가 제안 → 결재함으로','pado rules approve --all')}</div>`}
+async function journalPage(){await load();app.innerHTML=`<div class="wrap"><h2>업무 일지</h2>${box(`본선 반영 <span class="cnt">${H.recent.length}</span>`,H.recent.map(e=>`<div class="row"><div class="g"><span class="lb good">반영</span> <a href="#/p/${E(e.project)}/branches">${esc(pn(e.project))}</a> <span class="mono small">${esc(e.what)}</span> · 커밋 ${e.commits}</div><div class="m">${ago(e.time)}</div></div>`).join('')||'<div class="empty">아직 없습니다.</div>','pado가 직접 남긴 기록')}
+  <div class="sub">세션이 남긴 인계 기록은 각 프로젝트의 「기록」에서 봅니다.</div>${cmd('일지를 남기는 명령','pado note add --title "…" --intent "원한 것" --decision "정한 것" --open "미정" --agent claude','pado task log')}</div>`}
 
 function wbs(d){
   const ts=d.tasks.slice().sort((a,b)=>a.created-b.created),by={};ts.forEach(t=>(by[t.parent||'']=by[t.parent||'']||[]).push(t));
@@ -164,9 +201,9 @@ async function machine(){const m=await api('/api/machine');$('#host').textConten
   ${(()=>{const g={};own.forEach(r=>(g[r.cwd]=g[r.cwd]||[]).push(r));const ks=Object.keys(g).sort((a,b)=>g[b].length-g[a].length);return box(`서비스 포트 <span class="cnt">${own.length}</span>`,ks.map(k=>`<details><summary class="row" style="cursor:pointer"><div class="g mono wrapany">${esc(k)}</div><div class="m">포트 ${g[k].length}개 · ${g[k].slice(0,6).map(r=>esc(r.name.replace('port:',''))).join(' ')}${g[k].length>6?' …':''}</div></summary>${resRows(g[k],m.holds)}</details>`).join(''),'띄운 폴더별 — 눌러서 펼침')})()}
   <details class="box"><summary class="h" style="cursor:pointer">그 밖의 포트 <span class="cnt">${rest.length}</span> · 에이전트 세션 포트 <span class="cnt">${ag.length}</span></summary>${resRows(rest,m.holds)}<div class="b sub small">에이전트 세션: ${ag.map(r=>esc(r.name.replace('port:',''))).join(' · ')||'없음'}</div></details>
   ${resCmd()}<div style="height:20px"></div>${accessBoxes(m.access)}</div>`}
-async function go(){const h=location.hash,m=h.match(/^#\/p\/([^/]+)(?:\/(\w+))?/);
-  try{h.startsWith('#/machine')?await machine():m?await project(decodeURIComponent(m[1]),m[2]||''):await home()}catch(e){app.innerHTML=`<div class="wrap"><div class="empty err">${esc(e.message)}</div></div>`}}
-addEventListener('hashchange',go);go();
+async function go(){const h=location.hash,m=h.match(/^#\/p\/([^/]+)(?:\/(\w+))?/),R={'#/approvals':approvalsPage,'#/work':workPage,'#/presence':presencePage,'#/resources':machine,'#/contacts':machine,'#/machine':machine,'#/board':boardPage,'#/journal':journalPage},k=Object.keys(R).find(x=>h.startsWith(x));
+  try{if(!H)await load();menu();k?await R[k]():m?await project(decodeURIComponent(m[1]),m[2]||''):await home()}catch(e){app.innerHTML=`<div class="wrap"><div class="empty err">${esc(e.message)}</div></div>`}}
+addEventListener('hashchange',go);go();setInterval(()=>{if(location.hash===''||location.hash==='#/')go()},30000);
 </script>
 </body>
 </html>

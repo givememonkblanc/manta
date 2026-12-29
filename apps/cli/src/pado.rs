@@ -81,6 +81,11 @@ enum Commands {
         #[command(subcommand)]
         command: res::AccessCommand,
     },
+    /// Decisions agents ask the person for: request, list, show, decide
+    Approval {
+        #[command(subcommand)]
+        command: res::ApprovalCommand,
+    },
     /// How this project is run: trunk, gated or release
     Method {
         #[command(subcommand)]
@@ -128,6 +133,7 @@ fn main() -> Result<()> {
         Commands::Tidy(args) => tidy::run(args, &cwd)?,
         Commands::Res { command } => res::run_res(command, &cwd)?,
         Commands::Access { command } => res::run_access(command, &cwd)?,
+        Commands::Approval { command } => res::run_approval(command, &cwd)?,
         Commands::Method { command } => res::run_method(command, &cwd)?,
         Commands::Web(args) => web::run(args, &cwd)?,
         Commands::Hook { command } => hook::run(command, &cwd)?,

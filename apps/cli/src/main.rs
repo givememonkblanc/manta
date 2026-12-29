@@ -69,6 +69,11 @@ pub enum Commands {
         #[command(subcommand)]
         command: res::AccessCommand,
     },
+    /// Decisions agents ask the person for: request, list, show, decide
+    Approval {
+        #[command(subcommand)]
+        command: res::ApprovalCommand,
+    },
     /// How this project is run: trunk, gated or release
     Method {
         #[command(subcommand)]
@@ -272,6 +277,12 @@ async fn run() -> Result<()> {
     }
     if let Some(Commands::Access { command }) = &cli.command {
         if !res::run_access(command, &workspace)? {
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
+    if let Some(Commands::Approval { command }) = &cli.command {
+        if !res::run_approval(command, &workspace)? {
             std::process::exit(1);
         }
         return Ok(());

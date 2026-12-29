@@ -68,6 +68,41 @@ pub enum AccessCommand {
 }
 
 #[derive(Subcommand, Debug, Clone)]
+pub enum ApprovalCommand {
+    /// Ask the person to decide something; work that depends on it waits for the answer
+    Request {
+        /// What is to be decided, in one line
+        #[arg(long)]
+        title: String,
+        /// What you propose and why; what happens on approval and on rejection
+        #[arg(long)]
+        detail: String,
+        #[arg(long)]
+        agent: Option<String>,
+    },
+    /// Requests and their state
+    List {
+        /// Include decided ones
+        #[arg(long)]
+        all: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    /// One request with the decision and the person's comment
+    Show { id: String },
+    /// Decide a request (the person does this, here or on the site)
+    Decide {
+        id: String,
+        #[arg(long, conflicts_with = "reject")]
+        approve: bool,
+        #[arg(long)]
+        reject: bool,
+        #[arg(long)]
+        comment: Option<String>,
+    },
+}
+
+#[derive(Subcommand, Debug, Clone)]
 pub enum MethodCommand {
     /// How this project is run
     Show,
@@ -110,6 +145,33 @@ pub struct Entry {
     pub target: String,
     #[serde(default)]
     pub note: String,
+}
+
+/// A decision an agent asked the person for.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Approval {
+    pub id: String,
+    pub title: String,
+    pub detail: String,
+    pub agent: String,
+    pub host: String,
+    /// The project folder the request came from.
+    pub place: String,
+    pub created: u64,
+    /// `pending`, `approved`, `rejected`
+    pub state: String,
+    #[serde(default)]
+    pub comment: String,
+    #[serde(default)]
+    pub decided: u64,
+}
+
+/// An agent session running on this computer.
+#[derive(Debug, Clone, Serialize)]
+pub struct Session {
+    pub engine: String,
+    pub cwd: String,
+    pub pid: String,
 }
 
 #[derive(Debug, Clone, Serialize, Default)]
@@ -473,6 +535,86 @@ pub fn tailnet() -> Vec<Entry> {
         .unwrap_or_default()
 }
 
+fn approvals_dir() -> PathBuf {
+    DocsStore::open().global_dir().join("approvals")
+}
+
+pub fn approvals() -> Vec<Approval> {
+    let mut v: Vec<Approval> = std::fs::read_dir(approvals_dir())
+        .map(|rd| {
+            rd.flatten()
+                .filter_map(|e| std::fs::read_to_string(e.path()).ok())
+                .filter_map(|t| toml::from_str(&t).ok())
+                .collect()
+        })
+        .unwrap_or_default();
+    v.sort_by_key(|a| std::cmp::Reverse(a.created));
+    v
+}
+
+/// Records the person's decision. Returns the request, or `None` when the id matches nothing.
+pub fn decide(id: &str, approve: bool, comment: &str) -> Option<Approval> {
+    let mut a = approvals()
+        .into_iter()
+        .find(|a| a.id.starts_with(id) && !id.is_empty())?;
+    a.state = if approve {
+        "approved".into()
+    } else {
+        "rejected".into()
+    };
+    a.comment = comment.trim().to_string();
+    a.decided = now();
+    std::fs::write(
+        approvals_dir().join(format!("{}.toml", a.id)),
+        toml::to_string_pretty(&a).ok()?,
+    )
+    .ok()?;
+    DocsStore::open().commit("approval: decided");
+    Some(a)
+}
+
+/// Agent sessions running on this computer, found by their processes. Linux only.
+pub fn sessions() -> Vec<Session> {
+    let mut v = Vec::new();
+    let Ok(rd) = std::fs::read_dir("/proc") else {
+        return v;
+    };
+    for e in rd.flatten() {
+        let pid = e.file_name().to_string_lossy().to_string();
+        if !pid.chars().all(|c| c.is_ascii_digit()) {
+            continue;
+        }
+        let Ok(raw) = std::fs::read(e.path().join("cmdline")) else {
+            continue;
+        };
+        let args: Vec<String> = String::from_utf8_lossy(&raw)
+            .split('\0')
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .collect();
+        let Some(first) = args.first() else { continue };
+        let name = first.rsplit('/').next().unwrap_or("");
+        // A session started through the hub is `hapi <engine> …`; one started by hand is the
+        // engine's own program.
+        let engine = if name == "hapi" {
+            args.get(1)
+                .filter(|a| ["claude", "codex", "agy", "opencode"].contains(&a.as_str()))
+                .cloned()
+        } else if ["claude", "codex", "agy", "opencode"].contains(&name) && args.len() <= 3 {
+            Some(name.to_string())
+        } else {
+            None
+        };
+        let Some(engine) = engine else { continue };
+        let cwd = std::fs::read_link(e.path().join("cwd"))
+            .map(|p| p.to_string_lossy().to_string())
+            .unwrap_or_default();
+        v.push(Session { engine, cwd, pid });
+    }
+    v.sort_by(|a, b| a.cwd.cmp(&b.cwd).then(a.engine.cmp(&b.engine)));
+    v
+}
+
 fn method_file(repo: &Path) -> PathBuf {
     DocsStore::open().project_dir(repo).join("method")
 }
@@ -624,6 +766,110 @@ pub fn run_access(command: &AccessCommand, _cwd: &Path) -> Result<bool> {
             DocsStore::open().commit("access: remove");
             println!("Removed `{name}`.");
             Ok(true)
+        }
+    }
+}
+
+pub fn run_approval(command: &ApprovalCommand, cwd: &Path) -> Result<bool> {
+    match command {
+        ApprovalCommand::Request {
+            title,
+            detail,
+            agent,
+        } => {
+            let t = now();
+            let a = Approval {
+                id: format!(
+                    "a{}",
+                    &crate::rules::fingerprint(&format!("{t}{title}"))[..5]
+                ),
+                title: title.trim().to_string(),
+                detail: detail.trim().to_string(),
+                agent: agent.clone().unwrap_or_else(|| "agent".into()),
+                host: host(),
+                place: cwd.to_string_lossy().to_string(),
+                created: t,
+                state: "pending".into(),
+                comment: String::new(),
+                decided: 0,
+            };
+            std::fs::create_dir_all(approvals_dir())?;
+            std::fs::write(
+                approvals_dir().join(format!("{}.toml", a.id)),
+                toml::to_string_pretty(&a)?,
+            )?;
+            DocsStore::open().commit("approval: request");
+            println!(
+                "Requested {}: {}. Do not act on it until it is approved — check with `pado approval show {}`. Tell the user it is waiting.",
+                a.id, a.title, a.id
+            );
+            Ok(true)
+        }
+        ApprovalCommand::List { all, json } => {
+            let list: Vec<Approval> = approvals()
+                .into_iter()
+                .filter(|a| *all || a.state == "pending")
+                .collect();
+            if *json {
+                println!("{}", serde_json::to_string_pretty(&list)?);
+                return Ok(true);
+            }
+            if list.is_empty() {
+                println!("Nothing is waiting for a decision.");
+            }
+            for a in list {
+                println!(
+                    "{}  {:<9} {}  ({}, {})",
+                    a.id, a.state, a.title, a.agent, a.place
+                );
+            }
+            Ok(true)
+        }
+        ApprovalCommand::Show { id } => {
+            let Some(a) = approvals()
+                .into_iter()
+                .find(|a| a.id.starts_with(id.as_str()))
+            else {
+                bail!("no request `{id}`");
+            };
+            println!("{} [{}] {}\n{}", a.id, a.state, a.title, a.detail);
+            match a.state.as_str() {
+                "pending" => println!("Still waiting for the person. Do not go ahead."),
+                "approved" => println!(
+                    "APPROVED{}",
+                    if a.comment.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" — {}", a.comment)
+                    }
+                ),
+                _ => println!(
+                    "REJECTED{} — do not do it.",
+                    if a.comment.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" — {}", a.comment)
+                    }
+                ),
+            }
+            Ok(a.state != "rejected")
+        }
+        ApprovalCommand::Decide {
+            id,
+            approve,
+            reject,
+            comment,
+        } => {
+            if approve == reject {
+                bail!("say `--approve` or `--reject`");
+            }
+            match decide(id, *approve, comment.as_deref().unwrap_or("")) {
+                Some(a) => {
+                    println!("{} {}: {}", a.id, a.state, a.title);
+                    Ok(true)
+                }
+                None => bail!("no request `{id}`"),
+            }
         }
     }
 }
