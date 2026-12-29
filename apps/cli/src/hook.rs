@@ -734,7 +734,7 @@ pub fn run(command: &HookCommand, cwd: &Path) -> Result<bool> {
                 e.1.insert(f[2].to_string());
             }
             println!(
-                "Folder rule: {} (one session per working folder; others take a task folder)",
+                "Same-file rule: {} (sessions share a folder; one session per file at a time)",
                 guard_mode()
             );
             if by_folder.is_empty() {
