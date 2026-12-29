@@ -182,6 +182,19 @@ pado session send pado-<id> "..."        # say something to it
 
 Pado assigns a session to a waiting order as soon as one is free, at most seven at a time (the span one person directs), holds it in tmux so it can be watched and spoken to whatever agent it is, and closes it when the order is done. `pado session start` is the same door for opening a session by hand: it refuses without a project, an order, an engine and a mode. On the site, **Orders** has the form, the queue, each session's screen, buttons to answer a permission prompt, and a box to speak to the session.
 
+### What the work relied on (read-set validation)
+
+Two sessions can change different files and still break each other: one reads `tax.py` and writes `cart.py` to fit the rate it found, the other changes the rate. Git merges that cleanly. A submission is therefore checked like a database transaction — against what it **read**, not only what it wrote.
+
+- A hook records each file a session reads, with the version of the main line that content came from (the read set). The write set is what the branch changed.
+- At `pado submit`, every file read but not written is compared with the main line now, and graded so that large projects do not stall: comments and whitespace are ignored; documents, and changed code the submission does not use, are noted and pass; **a changed definition that the submission's own files use is refused** until the session reads that file again. The other direction is checked too: a definition the submission changed, now used by code that reached the main line meanwhile.
+- When a submission is accepted, sessions that had read what it changed are told at once — on their next tool call, at the end of their turn, or straight into the session if pado holds it — rather than at their own submit.
+- Validation and the fast-forward happen under the project's submission lock, and the fast-forward itself fails if the main line is not what was validated.
+
+Reads are seen through the agents' read tools and file names in shell commands; a program that opens files by itself is not seen. Definitions are found by their shape, line by line — one function to replace with a parser for function-level precision.
+
+Holds on devices and ports are leases: they end by themselves (`--minutes`, two hours by default) and carry a token that grows with each grant.
+
 ### Several computers, no conflicts (`pado sync`)
 
 Each computer writes its own copy of the store, and they meet in no particular order. So that meeting never needs a person, every kind of record merges by a rule that gives the same result whichever side merges into which, however often (a state-based CRDT):

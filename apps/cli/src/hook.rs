@@ -64,6 +64,15 @@ pub enum HookCommand {
         #[arg(long)]
         file: Option<PathBuf>,
     },
+    /// After a file is read: remember it for the read-set check, and pass on news of the main line
+    Read {
+        #[arg(long, value_enum, default_value = "claude")]
+        agent: Agent,
+        #[arg(long)]
+        session: Option<String>,
+        #[arg(long)]
+        file: Option<PathBuf>,
+    },
     /// The same-file rule: `off`, `warn` (only record what would be refused) or `enforce`; no argument shows the record
     Guard { mode: Option<String> },
     /// Register the hooks with Claude Code, Codex, Antigravity and OpenCode
@@ -323,6 +332,80 @@ pub fn edited_files(input: &Value, cwd: &Path) -> Vec<PathBuf> {
     found
 }
 
+/// The files a tool call read: the file of a read tool, or files named in a shell command.
+/// Shell commands are followed only this far — a program that opens files by itself is not seen.
+pub fn read_files(input: &Value, cwd: &Path) -> Vec<PathBuf> {
+    let name = input["tool_name"]
+        .as_str()
+        .or_else(|| input["toolCall"]["name"].as_str())
+        .or_else(|| input["tool"].as_str())
+        .unwrap_or("")
+        .to_lowercase();
+    let args = if input["tool_input"].is_null() {
+        if input["toolCall"]["args"].is_null() {
+            &input["args"]
+        } else {
+            &input["toolCall"]["args"]
+        }
+    } else {
+        &input["tool_input"]
+    };
+    let mut out: Vec<PathBuf> = Vec::new();
+    let mut add = |p: &str| {
+        let p = p.trim().trim_matches(|c| c == '"' || c == '\'' || c == '`');
+        if p.is_empty() || p.len() > 512 || p.starts_with('-') {
+            return;
+        }
+        let path = if Path::new(p).is_absolute() {
+            PathBuf::from(p)
+        } else {
+            cwd.join(p)
+        };
+        if path.is_file() && !out.contains(&path) && out.len() < 40 {
+            out.push(path);
+        }
+    };
+    if ["read", "view", "open"].iter().any(|w| name.contains(w)) {
+        for k in [
+            "file_path",
+            "filePath",
+            "path",
+            "AbsolutePath",
+            "TargetFile",
+            "notebook_path",
+        ] {
+            if let Some(p) = args[k].as_str() {
+                add(p);
+            }
+        }
+    } else if ["bash", "shell", "exec", "command", "powershell"]
+        .iter()
+        .any(|w| name.contains(w))
+    {
+        let cmd = args["command"]
+            .as_str()
+            .map(str::to_string)
+            .or_else(|| args["CommandLine"].as_str().map(str::to_string))
+            .or_else(|| {
+                args["command"].as_array().map(|a| {
+                    a.iter()
+                        .filter_map(|x| x.as_str())
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                })
+            })
+            .unwrap_or_default();
+        for token in cmd.split(|c: char| {
+            c.is_whitespace() || [';', '|', '&', '<', '>', '(', ')', '='].contains(&c)
+        }) {
+            if token.contains('.') || token.contains('/') {
+                add(token);
+            }
+        }
+    }
+    out
+}
+
 fn guard_log() -> PathBuf {
     DocsStore::open().global_dir().join("guard.log")
 }
@@ -568,12 +651,22 @@ fn settings_with_hooks(mut settings: Value, agent: &str, program: &str) -> Value
         ("Stop", "stop", None),
     ];
     match agent {
-        "claude" => events.push((
-            "PreToolUse",
-            "pre-edit",
-            Some("Edit|Write|MultiEdit|NotebookEdit"),
-        )),
-        "codex" => events.push(("PreToolUse", "pre-edit", Some("apply_patch|Edit|Write"))),
+        "claude" => {
+            events.push((
+                "PreToolUse",
+                "pre-edit",
+                Some("Edit|Write|MultiEdit|NotebookEdit"),
+            ));
+            events.push(("PostToolUse", "read", Some("Read|Bash")));
+        }
+        "codex" => {
+            events.push(("PreToolUse", "pre-edit", Some("apply_patch|Edit|Write")));
+            events.push((
+                "PostToolUse",
+                "read",
+                Some("shell|local_shell|exec_command|Bash|Read"),
+            ));
+        }
         _ => {}
     }
     for (event, sub, matcher) in events {
@@ -610,6 +703,7 @@ fn agy_hooks(mut file: Value, program: &str) -> Value {
             "SessionStart": [{ "type": "command", "command": format!("{program} hook session-start --agent agy") }],
             "Stop": [{ "type": "command", "command": format!("{program} hook stop --agent agy") }],
             "PreToolUse": [{ "matcher": "*", "hooks": [{ "type": "command", "command": format!("{program} hook pre-edit --agent agy") }] }],
+            "PostToolUse": [{ "matcher": "*", "hooks": [{ "type": "command", "command": format!("{program} hook read --agent agy") }] }],
         }),
     );
     file
@@ -645,6 +739,12 @@ export const Manta = async ({ client, $, directory }) => ({
     if (!file || !/edit|write|patch/i.test(input.tool || "")) return
     const refusal = await pado($, directory, ["hook", "pre-edit", "--agent", "opencode", "--session", input.sessionID, "--file", String(file)])
     if (refusal) throw new Error(refusal)
+  },
+  "tool.execute.after": async (input, output) => {
+    const a = (output && output.args) || {}
+    const file = a.filePath || a.file_path || a.path
+    if (!file || !/read/i.test(input.tool || "")) return
+    await pado($, directory, ["hook", "read", "--agent", "opencode", "--session", input.sessionID, "--file", String(file)])
   },
   "chat.message": async (input) => {
     if (input && input.sessionID) nudged.delete(input.sessionID)
@@ -811,7 +911,14 @@ pub fn run(command: &HookCommand, cwd: &Path) -> Result<bool> {
             // behind, do not hold the turn forever.
             let again = input["stop_hook_active"].as_bool() == Some(true)
                 || input["continuationActive"].as_bool() == Some(true);
+            let news = git(&dir, &["rev-parse", "--show-toplevel"])
+                .and_then(|r| crate::reads::take_notices(Path::new(&r), &id));
             let reason = if again { None } else { leftovers(&dir, &id) };
+            let reason = match (reason, news) {
+                (Some(r), Some(n)) => Some(format!("{n}\n{r}")),
+                (None, Some(n)) if !again => Some(n),
+                (r, _) => r,
+            };
             match (agent, reason) {
                 (Agent::Opencode, Some(r)) => println!("{r}"),
                 (Agent::Agy, Some(r)) => {
@@ -900,6 +1007,42 @@ pub fn run(command: &HookCommand, cwd: &Path) -> Result<bool> {
                     json!({ "hookSpecificOutput": { "hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": r } })
                 ),
                 (_, None) => {}
+            }
+            Ok(true)
+        }
+        HookCommand::Read {
+            agent,
+            session,
+            file,
+        } => {
+            let (input, dir, id) = context(*agent, cwd, session);
+            let files: Vec<PathBuf> = match file {
+                Some(f) => vec![if f.is_absolute() {
+                    f.clone()
+                } else {
+                    dir.join(f)
+                }],
+                None => read_files(&input, &dir),
+            };
+            let root = files
+                .first()
+                .and_then(|f| f.parent())
+                .and_then(|d| git(d, &["rev-parse", "--show-toplevel"]))
+                .or_else(|| git(&dir, &["rev-parse", "--show-toplevel"]))
+                .map(PathBuf::from);
+            let mut news = None;
+            if let Some(root) = &root {
+                crate::reads::record(root, &id, &files);
+                news = crate::reads::take_notices(root, &id);
+            }
+            match (agent, news) {
+                (Agent::Agy, _) => println!("{{}}"),
+                (Agent::Opencode, Some(n)) => println!("{n}"),
+                (Agent::Claude | Agent::Codex, Some(n)) => println!(
+                    "{}",
+                    json!({ "hookSpecificOutput": { "hookEventName": "PostToolUse", "additionalContext": n } })
+                ),
+                _ => {}
             }
             Ok(true)
         }

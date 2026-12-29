@@ -26,6 +26,8 @@ mod drift;
 mod hook;
 #[path = "notes.rs"]
 mod notes;
+#[path = "reads.rs"]
+mod reads;
 #[path = "res.rs"]
 mod res;
 #[path = "rules.rs"]

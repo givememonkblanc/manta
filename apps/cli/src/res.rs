@@ -37,6 +37,9 @@ pub enum ResCommand {
         /// What you are doing with it
         #[arg(long)]
         why: String,
+        /// How long the hold lasts, in minutes (it ends by itself; hold again to extend)
+        #[arg(long, default_value_t = 120)]
+        minutes: u64,
         #[arg(long)]
         agent: Option<String>,
     },
@@ -148,6 +151,12 @@ pub struct Hold {
     pub agent: String,
     pub host: String,
     pub since: u64,
+    /// A hold is a lease: after this moment it no longer counts, whoever forgot to release it.
+    #[serde(default)]
+    pub until: u64,
+    /// Grows with every grant of this resource; a holder with an older number has been overtaken.
+    #[serde(default)]
+    pub token: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -243,14 +252,18 @@ fn access_dir() -> PathBuf {
 }
 
 pub fn holds() -> Vec<Hold> {
-    std::fs::read_dir(holds_dir())
+    let all: Vec<Hold> = std::fs::read_dir(holds_dir())
         .map(|rd| {
             rd.flatten()
                 .filter_map(|e| std::fs::read_to_string(e.path()).ok())
                 .filter_map(|t| toml::from_str(&t).ok())
                 .collect()
         })
-        .unwrap_or_default()
+        .unwrap_or_default();
+    let t = now();
+    all.into_iter()
+        .filter(|h| h.until == 0 || h.until > t)
+        .collect()
 }
 
 pub fn entries() -> Vec<Entry> {
@@ -678,7 +691,12 @@ pub fn run_res(command: &ResCommand, _cwd: &Path) -> Result<bool> {
             }
             Ok(true)
         }
-        ResCommand::Hold { name, why, agent } => {
+        ResCommand::Hold {
+            name,
+            why,
+            agent,
+            minutes,
+        } => {
             if let Some(h) = holds().into_iter().find(|h| h.name == *name) {
                 println!(
                     "`{name}` is already held by {} — {}. Tell the user, or wait for `pado res release {name}`.",
@@ -686,12 +704,25 @@ pub fn run_res(command: &ResCommand, _cwd: &Path) -> Result<bool> {
                 );
                 return Ok(false);
             }
+            // The token only grows: read the last one granted for this resource, live or not.
+            let last = std::fs::read_to_string(holds_dir().join(format!("{}.toml", slug(name))))
+                .ok()
+                .and_then(|t| {
+                    t.lines().find_map(|l| {
+                        l.strip_prefix("token = ")
+                            .or_else(|| l.strip_prefix("released_token = "))
+                            .and_then(|v| v.trim().parse::<u64>().ok())
+                    })
+                })
+                .unwrap_or(0);
             let h = Hold {
                 name: name.clone(),
                 why: why.trim().to_string(),
                 agent: agent.clone().unwrap_or_else(|| "agent".into()),
                 host: host(),
                 since: now(),
+                until: now() + minutes * 60,
+                token: last + 1,
             };
             std::fs::create_dir_all(holds_dir())?;
             std::fs::write(
@@ -699,7 +730,10 @@ pub fn run_res(command: &ResCommand, _cwd: &Path) -> Result<bool> {
                 toml::to_string_pretty(&h)?,
             )?;
             DocsStore::open().commit("res: hold");
-            println!("`{name}` is yours until `pado res release {name}`.");
+            println!(
+                "`{name}` is yours for {minutes} minute(s) (lease {}), or until `pado res release {name}`.",
+                h.token
+            );
             Ok(true)
         }
         ResCommand::Release { name } => {
@@ -709,7 +743,15 @@ pub fn run_res(command: &ResCommand, _cwd: &Path) -> Result<bool> {
             }
             // Not deleted but marked released: a deletion cannot be told apart from "never heard
             // of it" when computers exchange records, and the hold would come back.
-            std::fs::write(&file, format!("released = {}\n", now()))?;
+            let token = holds()
+                .iter()
+                .find(|h| h.name == *name)
+                .map(|h| h.token)
+                .unwrap_or(0);
+            std::fs::write(
+                &file,
+                format!("released = {}\nreleased_token = {token}\n", now()),
+            )?;
             DocsStore::open().commit("res: release");
             println!("`{name}` released.");
             Ok(true)

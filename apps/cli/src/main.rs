@@ -4,6 +4,7 @@ mod drift;
 mod hook;
 mod modes;
 mod notes;
+mod reads;
 mod res;
 mod rules;
 mod runtime;

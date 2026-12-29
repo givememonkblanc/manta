@@ -211,6 +211,13 @@ pub fn send(name: &str, message: &str) -> Result<()> {
     Ok(())
 }
 
+/// Says `message` to the session pado holds in the checkout at `root`, if it holds one.
+pub fn tell(root: &str, message: &str) {
+    if let Some(l) = live().into_iter().find(|l| l.cwd == root) {
+        let _ = send(&l.name, message);
+    }
+}
+
 /// Presses one key in a session — how a person answers a permission prompt from afar.
 pub fn key(name: &str, key: &str) -> Result<()> {
     if !live().iter().any(|l| l.name == name) {

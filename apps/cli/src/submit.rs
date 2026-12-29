@@ -37,6 +37,9 @@ pub struct SubmitArgs {
     /// Command that must succeed before the work is accepted (repeatable), e.g. `--check "cargo test"`
     #[arg(long)]
     pub check: Vec<String>,
+    /// Skip the read-set check (what this work relied on may have changed)
+    #[arg(long)]
+    pub no_reads: bool,
     /// Skip `pado rules check`
     #[arg(long)]
     pub no_rules: bool,
@@ -59,9 +62,12 @@ pub enum Outcome {
         commits: u64,
         branch: String,
         head: String,
+        changed: Vec<String>,
     },
     NothingToSubmit(String),
     Dirty(Vec<String>),
+    /// A file the session relied on changed on the main line in a way its own files use.
+    StaleRead(Vec<crate::reads::Stale>),
     StaleBase {
         base: String,
         behind: u64,
@@ -270,6 +276,35 @@ pub fn submit(workspace: &Path, args: &SubmitArgs, lock_path: PathBuf) -> Result
         }
     }
 
+    // The read set: what this work relied on must still be what the main line says.
+    let stale = crate::reads::validate(&root, &base);
+    for x in &stale {
+        let kind = match (&x.level, x.reverse) {
+            (crate::reads::Level::Must, true) => "must-reverse",
+            (crate::reads::Level::Must, false) => "must",
+            _ => "note",
+        };
+        crate::reads::log(&root, kind, &branch, &x.file, &x.symbols);
+    }
+    if stale.iter().any(|x| x.level == crate::reads::Level::Must) && !args.no_reads {
+        return Ok(Outcome::StaleRead(stale));
+    }
+    for x in stale
+        .iter()
+        .filter(|x| x.level == crate::reads::Level::Note)
+    {
+        println!(
+            "note: `{}` changed on `{base}` since you read it{}",
+            x.file,
+            if x.symbols.is_empty() {
+                String::new()
+            } else {
+                format!(" ({})", x.symbols.join(", "))
+            }
+        );
+    }
+    let changed: Vec<String> =
+        lines(&git(&root, &["diff", "--name-only", &format!("{base}..HEAD")]).unwrap_or_default());
     if !args.no_rules
         && let Ok(exe) = std::env::current_exe()
         && let Ok(o) = Command::new(exe)
@@ -313,6 +348,7 @@ pub fn submit(workspace: &Path, args: &SubmitArgs, lock_path: PathBuf) -> Result
         commits,
         branch,
         head,
+        changed,
     })
 }
 
@@ -347,8 +383,24 @@ pub fn run(args: &SubmitArgs, workspace: &Path) -> Result<bool> {
             commits,
             branch,
             head,
+            changed,
         } => {
             println!("Accepted: `{base}` now includes this work ({commits} commit(s)).");
+            // Sessions that had read what this changed are told now, not when they submit.
+            if let Ok(root) = git(workspace, &["rev-parse", "--show-toplevel"]) {
+                let root = PathBuf::from(root.trim());
+                let main = checkout_of(&root, &base).unwrap_or_else(|| root.clone());
+                for (session, their_root, msg) in
+                    crate::reads::notify(&main, &root, &changed, &branch)
+                {
+                    println!(
+                        "Told session {} ({}) that files it read have changed.",
+                        &session[..session.len().min(8)],
+                        their_root
+                    );
+                    crate::session::tell(&their_root, &msg);
+                }
+            }
             // The record of what was accepted is written here, not by the agent.
             let home = crate::task::Home::of(workspace);
             let task = crate::task::accepted(
@@ -408,6 +460,41 @@ pub fn run(args: &SubmitArgs, workspace: &Path) -> Result<bool> {
             );
             files.iter().take(10).for_each(|f| println!("  {f}"));
             1
+        }
+        Outcome::StaleRead(items) => {
+            println!(
+                "Not accepted: what this work relied on has changed on the main line since you read it."
+            );
+            for x in items
+                .iter()
+                .filter(|x| x.level == crate::reads::Level::Must)
+            {
+                let quoted = |v: &[String]| {
+                    v.iter()
+                        .map(|s| format!("`{s}`"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                };
+                if x.reverse {
+                    println!(
+                        "  `{}` reached the main line while you worked and uses {}, which you changed in {}.",
+                        x.file,
+                        quoted(&x.symbols),
+                        quoted(&x.used_in)
+                    );
+                } else {
+                    println!(
+                        "  `{}`: {} changed, and your {} relies on it.",
+                        x.file,
+                        quoted(&x.symbols),
+                        quoted(&x.used_in)
+                    );
+                }
+            }
+            println!(
+                "Read those files again now, check that your change still does what was asked with the new definitions, fix it if not, commit, and `pado submit` again. Reading them is what clears this."
+            );
+            2
         }
         Outcome::StaleBase {
             base,
@@ -533,6 +620,7 @@ mod tests {
             check: vec![],
             no_rules: true,
             hold: None,
+            no_reads: false,
             done: false,
             cleanup: false,
         }
