@@ -203,6 +203,17 @@ manta note list      # the recent trail: what was wanted, decided, given up, and
 
 Notes are Markdown files in the private store (the same format Manta IDE shows as a timeline), with the commits made since the previous note attached. `manta rules show` prints the recent trail, so a new session — in any agent — starts from it without being told: in a trial, one agent recorded that a design had been reversed and one item deferred, and a different agent, given only "continue", read the trail and did the deferred item.
 
+### Where the work has drifted apart (`manta drift`)
+
+Sessions that run side by side avoid each other by copying — a branch, a worktree, a folder with a suffix, a file with a version number — and the copies are rarely brought back together. Later one version is shipped and the work done in the others is missing, and nothing says which is current. Git shows only part of this: a repository whose branches are all merged can still carry a month of uncommitted changes and gigabytes it never tracked.
+
+```sh
+manta drift          # one screen, read-only
+manta drift --json   # the same report for other tools
+```
+
+It lists (1) branches never merged into the main line, with what each side lacks, (2) work Git does not hold — uncommitted changes and the largest untracked and ignored folders, (3) variants told apart only by name (`build_v31b`, `fix_quic2.py`, `sdkconfig.old`) and look-alike folders next to the project, and (4) worktrees elsewhere, including ones in temporary folders or already gone. It also says when the repository has no remote.
+
 ## Slash Commands & TUI Shortcuts
 
 | Command | Action |

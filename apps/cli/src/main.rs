@@ -1,5 +1,6 @@
 mod claims;
 mod docs;
+mod drift;
 mod modes;
 mod notes;
 mod rules;
@@ -38,6 +39,8 @@ pub enum Commands {
         #[command(subcommand)]
         command: notes::NoteCommand,
     },
+    /// Where the project's work has drifted apart: unmerged branches, work outside Git, name-only variants, stray worktrees
+    Drift(drift::DriftArgs),
     /// The private store for agent documents (rules, records): path, status, remote, sync, migrate
     Docs {
         #[command(subcommand)]
@@ -196,6 +199,12 @@ async fn run() -> Result<()> {
     // `manta rules ...` is a plain tool like `git`: no model, no config, no session.
     if let Some(Commands::Claim { command }) = &cli.command {
         if !claims::run(command, &workspace)? {
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
+    if let Some(Commands::Drift(args)) = &cli.command {
+        if !drift::run(args, &workspace)? {
             std::process::exit(1);
         }
         return Ok(());
