@@ -24,18 +24,45 @@ use serde_json::{Value, json};
 
 use crate::docs::DocsStore;
 
+/// The agent programs whose sessions Manta can wrap.
+#[derive(clap::ValueEnum, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Agent {
+    Claude,
+    Codex,
+    /// Antigravity CLI (`agy`)
+    Agy,
+    Opencode,
+    /// Every one of the above (install only)
+    All,
+}
+
 #[derive(Subcommand, Debug, Clone)]
 pub enum HookCommand {
-    /// Print the rules and routine for a starting session (SessionStart)
-    SessionStart,
-    /// Keep a turn from ending while finished work is off the main line (Stop)
-    Stop,
-    /// Register the hooks in a Claude Code settings file
+    /// Print the rules and routine for a starting session
+    SessionStart {
+        #[arg(long, value_enum, default_value = "claude")]
+        agent: Agent,
+        /// Session id, for agents that do not pass one on standard input
+        #[arg(long)]
+        session: Option<String>,
+    },
+    /// Keep a turn from ending while finished work is off the main line
+    Stop {
+        #[arg(long, value_enum, default_value = "claude")]
+        agent: Agent,
+        /// Session id, for agents that do not pass one on standard input
+        #[arg(long)]
+        session: Option<String>,
+    },
+    /// Register the hooks with Claude Code, Codex, Antigravity and OpenCode
     Install {
-        /// Write `.claude/settings.json` in this project instead of the user's `~/.claude/settings.json`
+        /// Which agent program (default: all of them)
+        #[arg(long, value_enum, default_value = "all")]
+        agent: Agent,
+        /// Write into this project's folder instead of the user's home configuration
         #[arg(long)]
         project: bool,
-        /// Only print the resulting file
+        /// Only print what would be written
         #[arg(long)]
         dry_run: bool,
     },
@@ -103,9 +130,79 @@ fn state_id(root: &Path) -> String {
     format!("{head}:{}", crate::rules::fingerprint(&dirty))
 }
 
-/// What a session is leaving behind in `cwd`, as a message for the agent; `None` when nothing.
-pub fn leftovers(cwd: &Path) -> Option<String> {
+/// What the working folder looked like when a session was first seen: the commit and the files
+/// that already had uncommitted changes. A session answers only for what it adds to this — a
+/// repository that was already behind or dirty must not make every later session pay for it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Baseline {
+    pub head: String,
+    pub dirty: Vec<String>,
+}
+
+fn dirty_files(root: &Path) -> Vec<String> {
+    git(root, &["status", "--porcelain=v1", "--untracked-files=no"])
+        .map(|s| {
+            s.lines()
+                .map(|l| l.trim().to_string())
+                .filter(|l| !l.is_empty())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn current(root: &Path) -> Baseline {
+    Baseline {
+        head: git(root, &["rev-parse", "HEAD"]).unwrap_or_default(),
+        dirty: dirty_files(root),
+    }
+}
+
+fn baseline_path(root: &Path, session: &str) -> PathBuf {
+    DocsStore::open()
+        .project_dir(root)
+        .join("sessions")
+        .join(format!("{}.txt", slug(session)))
+}
+
+fn load_baseline(root: &Path, session: &str) -> Option<Baseline> {
+    let text = std::fs::read_to_string(baseline_path(root, session)).ok()?;
+    let mut lines = text.lines();
+    Some(Baseline {
+        head: lines.next()?.to_string(),
+        dirty: lines.map(str::to_string).collect(),
+    })
+}
+
+fn save_baseline(root: &Path, session: &str, b: &Baseline) {
+    let path = baseline_path(root, session);
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let _ = std::fs::write(path, format!("{}\n{}\n", b.head, b.dirty.join("\n")));
+}
+
+/// Remembers the state a session starts from, unless it is already remembered.
+pub fn remember(cwd: &Path, session: &str) {
+    if let Some(root) = git(cwd, &["rev-parse", "--show-toplevel"]).map(PathBuf::from)
+        && !session.is_empty()
+        && load_baseline(&root, session).is_none()
+    {
+        save_baseline(&root, session, &current(&root));
+    }
+}
+
+/// What this session added and is about to leave behind in `cwd`, as a message for the agent.
+/// `None` when it added nothing — or when the session's starting point is unknown, in which case
+/// the present state is taken as the starting point from now on.
+pub fn leftovers(cwd: &Path, session: &str) -> Option<String> {
     let root = PathBuf::from(git(cwd, &["rev-parse", "--show-toplevel"])?);
+    let now = current(&root);
+    let Some(base_state) = load_baseline(&root, session) else {
+        if !session.is_empty() {
+            save_baseline(&root, session, &now);
+        }
+        return None;
+    };
     let branch = git(&root, &["branch", "--show-current"]).unwrap_or_default();
     if held(&root, &branch).is_some() {
         return None;
@@ -124,10 +221,12 @@ pub fn leftovers(cwd: &Path) -> Option<String> {
             )
             .is_some()
         })?;
-    let dirty = git(&root, &["status", "--porcelain=v1", "--untracked-files=no"])
-        .map(|s| s.lines().count())
-        .unwrap_or(0);
-    let ahead: u64 = if branch.is_empty() || branch == base {
+    let dirty = now
+        .dirty
+        .iter()
+        .filter(|f| !base_state.dirty.contains(f))
+        .count();
+    let ahead: u64 = if branch.is_empty() || branch == base || now.head == base_state.head {
         0
     } else {
         git(&root, &["rev-list", "--count", &format!("{base}..HEAD")])
@@ -135,19 +234,23 @@ pub fn leftovers(cwd: &Path) -> Option<String> {
             .unwrap_or(0)
     };
     if ahead == 0 && dirty == 0 {
+        // Nothing owed: what is here now is the new starting point.
+        if now != base_state {
+            save_baseline(&root, session, &now);
+        }
         return None;
     }
     let mut msg = String::from(
-        "manta: this turn cannot end yet — work is being left where nobody will find it.\n",
+        "manta: this turn cannot end yet — work from this session is being left where nobody will find it.\n",
     );
     if dirty > 0 {
         msg.push_str(&format!(
-            "- {dirty} file(s) have uncommitted changes. Commit what belongs to the work.\n"
+            "- {dirty} file(s) you changed are uncommitted. Commit what belongs to the work.\n"
         ));
     }
     if ahead > 0 {
         msg.push_str(&format!(
-            "- `{branch}` has {ahead} commit(s) that `{base}` does not have. Run `manta submit` now (add `--check \"<the project's test command>\"` when there is one; on `stale base` use `--rebase`).\n"
+            "- You committed on `{branch}`, which has {ahead} commit(s) that `{base}` does not have. Run `manta submit` now (add `--check \"<the project's test command>\"` when there is one; on `stale base` use `--rebase`).\n"
         ));
     }
     msg.push_str(
@@ -156,7 +259,8 @@ pub fn leftovers(cwd: &Path) -> Option<String> {
     Some(msg)
 }
 
-fn settings_with_hooks(mut settings: Value) -> Value {
+/// Claude Code and Codex share one layout: `hooks` → event → groups → handlers.
+fn settings_with_hooks(mut settings: Value, agent: &str) -> Value {
     if !settings.is_object() {
         settings = json!({});
     }
@@ -168,10 +272,8 @@ fn settings_with_hooks(mut settings: Value) -> Value {
     if !hooks.is_object() {
         *hooks = json!({});
     }
-    for (event, command) in [
-        ("SessionStart", "manta hook session-start"),
-        ("Stop", "manta hook stop"),
-    ] {
+    for (event, sub) in [("SessionStart", "session-start"), ("Stop", "stop")] {
+        let command = format!("manta hook {sub} --agent {agent}");
         let list = hooks
             .as_object_mut()
             .unwrap()
@@ -180,8 +282,7 @@ fn settings_with_hooks(mut settings: Value) -> Value {
         if !list.is_array() {
             *list = json!([]);
         }
-        let present = list.to_string().contains(command);
-        if !present {
+        if !list.to_string().contains(&format!("manta hook {sub}")) {
             list.as_array_mut()
                 .unwrap()
                 .push(json!({ "hooks": [{ "type": "command", "command": command }] }));
@@ -190,56 +291,202 @@ fn settings_with_hooks(mut settings: Value) -> Value {
     settings
 }
 
+/// Antigravity: named hooks at the top level, flat handler lists for these two events.
+fn agy_hooks(mut file: Value) -> Value {
+    if !file.is_object() {
+        file = json!({});
+    }
+    file.as_object_mut().unwrap().insert(
+        "manta".into(),
+        json!({
+            "SessionStart": [{ "type": "command", "command": "manta hook session-start --agent agy" }],
+            "Stop": [{ "type": "command", "command": "manta hook stop --agent agy" }],
+        }),
+    );
+    file
+}
+
+/// OpenCode has no command hooks; a small plugin calls the same two commands.
+const OPENCODE_PLUGIN: &str = r#"// Installed by `manta hook install`. Puts the Manta rules into every session and keeps a turn
+// from ending while finished work is off the main line. Remove this file to turn it off.
+const nudged = new Set()
+const rulesBySession = new Map()
+
+async function manta($, cwd, args) {
+  try {
+    return (await $`manta ${args}`.cwd(cwd).quiet().nothrow().text()).trim()
+  } catch {
+    return ""
+  }
+}
+
+export const Manta = async ({ client, $, directory }) => ({
+  "experimental.chat.system.transform": async (_input, output) => {
+    const id = (_input && _input.sessionID) || "opencode"
+    // The system prompt is rebuilt for every model call; ask Manta once per session.
+    if (!rulesBySession.has(id)) {
+      rulesBySession.set(id, await manta($, directory, ["hook", "session-start", "--agent", "opencode", "--session", id]))
+    }
+    const rules = rulesBySession.get(id)
+    if (rules) output.system.push(rules)
+  },
+  "chat.message": async (input) => {
+    if (input && input.sessionID) nudged.delete(input.sessionID)
+  },
+  event: async ({ event }) => {
+    if (event.type !== "session.idle") return
+    const id = event.properties.sessionID
+    if (nudged.has(id)) return
+    const reason = await manta($, directory, ["hook", "stop", "--agent", "opencode", "--session", id])
+    if (!reason) return
+    nudged.add(id)
+    await client.session.prompt({ path: { id }, body: { parts: [{ type: "text", text: reason }] } })
+  },
+})
+"#;
+
+fn home() -> Result<PathBuf> {
+    std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
+        .context("cannot find the home folder")
+}
+
+/// Where each agent reads its hooks, at user level or inside the project.
+fn target(agent: Agent, cwd: &Path, project: bool) -> Result<PathBuf> {
+    let h = home()?;
+    Ok(match (agent, project) {
+        (Agent::Claude, false) => h.join(".claude/settings.json"),
+        (Agent::Claude, true) => cwd.join(".claude/settings.json"),
+        (Agent::Codex, false) => std::env::var_os("CODEX_HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| h.join(".codex"))
+            .join("hooks.json"),
+        (Agent::Codex, true) => cwd.join(".codex/hooks.json"),
+        (Agent::Agy, false) => h.join(".gemini/config/hooks.json"),
+        (Agent::Agy, true) => cwd.join(".agents/hooks.json"),
+        (Agent::Opencode, false) => h.join(".config/opencode/plugins/manta.js"),
+        (Agent::Opencode, true) => cwd.join(".opencode/plugins/manta.js"),
+        (Agent::All, _) => unreachable!("expanded by the caller"),
+    })
+}
+
+fn install_one(agent: Agent, cwd: &Path, project: bool, dry_run: bool) -> Result<()> {
+    let path = target(agent, cwd, project)?;
+    let existing = || -> Value {
+        std::fs::read_to_string(&path)
+            .ok()
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or_else(|| json!({}))
+    };
+    let text = match agent {
+        Agent::Claude => {
+            serde_json::to_string_pretty(&settings_with_hooks(existing(), "claude"))? + "\n"
+        }
+        Agent::Codex => {
+            serde_json::to_string_pretty(&settings_with_hooks(existing(), "codex"))? + "\n"
+        }
+        Agent::Agy => serde_json::to_string_pretty(&agy_hooks(existing()))? + "\n",
+        Agent::Opencode => OPENCODE_PLUGIN.to_string(),
+        Agent::All => unreachable!(),
+    };
+    if dry_run {
+        println!("--- {}\n{text}", path.display());
+        return Ok(());
+    }
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    std::fs::write(&path, text)?;
+    println!("{agent:?}: {}", path.display());
+    Ok(())
+}
+
+/// What the agent told the hook: its JSON input, the folder it works in, and the session id.
+fn context(agent: Agent, cwd: &Path, session: &Option<String>) -> (Value, PathBuf, String) {
+    let mut raw = String::new();
+    if agent != Agent::Opencode {
+        let _ = std::io::stdin().read_to_string(&mut raw);
+    }
+    let input: Value = serde_json::from_str(&raw).unwrap_or(Value::Null);
+    // Antigravity runs hooks in the folder of `hooks.json`, so the folder must come from the input.
+    let dir = input["cwd"]
+        .as_str()
+        .or_else(|| input["workspacePaths"][0].as_str())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| cwd.to_path_buf());
+    let id = session
+        .clone()
+        .or_else(|| input["session_id"].as_str().map(str::to_string))
+        .or_else(|| input["conversationId"].as_str().map(str::to_string))
+        .unwrap_or_default();
+    (input, dir, id)
+}
+
 pub fn run(command: &HookCommand, cwd: &Path) -> Result<bool> {
     match command {
-        HookCommand::SessionStart => {
-            // Plain output of a SessionStart hook is added to the session's context.
-            crate::rules::run(&crate::rules::RulesCommand::Show, cwd)
-        }
-        HookCommand::Stop => {
-            let mut raw = String::new();
-            let _ = std::io::stdin().read_to_string(&mut raw);
-            let input: Value = serde_json::from_str(&raw).unwrap_or(Value::Null);
-            // One reminder per stop: if the agent was already sent back and still leaves work
-            // behind, do not hold the turn forever.
-            if input["stop_hook_active"].as_bool() == Some(true) {
-                return Ok(true);
+        HookCommand::SessionStart { agent, session } => {
+            let (input, dir, id) = context(*agent, cwd, session);
+            let _ = input;
+            remember(&dir, &id);
+            if *agent != Agent::Agy {
+                // Plain output is added to the session's context (Claude Code, Codex), or
+                // collected by the OpenCode plugin.
+                return crate::rules::run(&crate::rules::RulesCommand::Show, &dir);
             }
-            let dir = input["cwd"]
-                .as_str()
-                .map(PathBuf::from)
-                .unwrap_or_else(|| cwd.to_path_buf());
-            if let Some(reason) = leftovers(&dir) {
-                println!("{}", json!({ "decision": "block", "reason": reason }));
+            // Antigravity wants a JSON step; get the same text from ourselves.
+            let text = std::env::current_exe()
+                .ok()
+                .and_then(|exe| {
+                    Command::new(exe)
+                        .args(["rules", "show"])
+                        .current_dir(&dir)
+                        .output()
+                        .ok()
+                })
+                .map(|o| String::from_utf8_lossy(&o.stdout).to_string())
+                .unwrap_or_default();
+            println!(
+                "{}",
+                json!({ "injectSteps": [{ "systemMessage": { "systemMessage": text } }] })
+            );
+            Ok(true)
+        }
+        HookCommand::Stop { agent, session } => {
+            let (input, dir, id) = context(*agent, cwd, session);
+            // One reminder per turn: if the agent was already sent back and still leaves work
+            // behind, do not hold the turn forever.
+            let again = input["stop_hook_active"].as_bool() == Some(true)
+                || input["continuationActive"].as_bool() == Some(true);
+            let reason = if again { None } else { leftovers(&dir, &id) };
+            match (agent, reason) {
+                (Agent::Opencode, Some(r)) => println!("{r}"),
+                (Agent::Agy, Some(r)) => {
+                    println!("{}", json!({ "decision": "continue", "reason": r }))
+                }
+                (Agent::Agy, None) => println!("{{}}"),
+                (_, Some(r)) => println!("{}", json!({ "decision": "block", "reason": r })),
+                (_, None) => {}
             }
             Ok(true)
         }
-        HookCommand::Install { project, dry_run } => {
-            let path = if *project {
-                cwd.join(".claude").join("settings.json")
-            } else {
-                let home = std::env::var_os("HOME")
-                    .or_else(|| std::env::var_os("USERPROFILE"))
-                    .context("cannot find the home folder")?;
-                PathBuf::from(home).join(".claude").join("settings.json")
+        HookCommand::Install {
+            agent,
+            project,
+            dry_run,
+        } => {
+            let agents: &[Agent] = match agent {
+                Agent::All => &[Agent::Claude, Agent::Codex, Agent::Agy, Agent::Opencode],
+                one => std::slice::from_ref(one),
             };
-            let existing = std::fs::read_to_string(&path)
-                .ok()
-                .and_then(|t| serde_json::from_str(&t).ok())
-                .unwrap_or_else(|| json!({}));
-            let text = serde_json::to_string_pretty(&settings_with_hooks(existing))?;
-            if *dry_run {
-                println!("{}:\n{text}", path.display());
-                return Ok(true);
+            for a in agents {
+                install_one(*a, cwd, *project, *dry_run)?;
             }
-            if let Some(dir) = path.parent() {
-                std::fs::create_dir_all(dir)?;
+            if !dry_run {
+                println!(
+                    "Sessions of these agents now get the rules at start and are checked for leftover work before a turn ends.\nCodex asks you to trust new hooks once: open Codex and run `/hooks`."
+                );
             }
-            std::fs::write(&path, format!("{text}\n"))?;
-            println!(
-                "Claude Code will now read the rules at session start and check for leftover work before a turn ends ({}).",
-                path.display()
-            );
             Ok(true)
         }
     }
@@ -285,54 +532,64 @@ mod tests {
         Temp(dir)
     }
 
-    #[test]
-    fn nothing_left_means_no_message() {
-        let t = repo("clean");
-        assert_eq!(leftovers(&t.0), None);
-        std::fs::write(t.0.join("untracked.txt"), "x").unwrap();
-        assert_eq!(
-            leftovers(&t.0),
-            None,
-            "untracked files alone do not hold a turn"
-        );
+    /// Points the private store at the test folder, so baselines are written there.
+    fn store(t: &Temp) -> DocsStore {
+        DocsStore::at(t.0.join(".store"))
     }
 
     #[test]
-    fn side_branch_commits_and_uncommitted_changes_are_reported() {
-        let t = repo("left");
-        std::fs::write(t.0.join("a.txt"), "edited\n").unwrap();
-        assert!(
-            leftovers(&t.0)
-                .unwrap()
-                .contains("1 file(s) have uncommitted changes")
-        );
-        sh(&t.0, &["checkout", "-q", "-b", "feature"]);
-        sh(&t.0, &["commit", "-q", "-am", "feature work"]);
-        let msg = leftovers(&t.0).unwrap();
-        assert!(msg.contains("`feature` has 1 commit(s) that `main` does not have"));
-        assert!(msg.contains("manta submit --hold"));
-        sh(&t.0, &["checkout", "-q", "main"]);
-        sh(&t.0, &["merge", "-q", "--ff-only", "feature"]);
-        sh(&t.0, &["checkout", "-q", "feature"]);
+    fn a_session_answers_only_for_what_it_added() {
+        let t = repo("mine");
+        let root = &t.0;
+        // The repository was already dirty and already on a side branch that is ahead.
+        sh(root, &["checkout", "-q", "-b", "old-feature"]);
+        std::fs::write(root.join("b.txt"), "old\n").unwrap();
+        sh(root, &["add", "."]);
+        sh(root, &["commit", "-q", "-m", "old work"]);
+        std::fs::write(root.join("a.txt"), "dirty before the session\n").unwrap();
+        let start = current(root);
+        let owed = |now: &Baseline| {
+            let dirty = now
+                .dirty
+                .iter()
+                .filter(|f| !start.dirty.contains(f))
+                .count();
+            (dirty, now.head != start.head)
+        };
         assert_eq!(
-            leftovers(&t.0),
-            None,
-            "once the main line has it, the turn may end"
+            owed(&current(root)),
+            (0, false),
+            "inherited state is not this session's debt"
         );
+        std::fs::write(root.join("b.txt"), "changed in the session\n").unwrap();
+        assert_eq!(owed(&current(root)), (1, false));
+        sh(root, &["commit", "-q", "-m", "session work", "b.txt"]);
+        assert_eq!(
+            owed(&current(root)),
+            (0, true),
+            "a commit made in the session is owed to the main line"
+        );
+        let _ = store(&t);
     }
 
     #[test]
     fn hooks_are_added_once_and_other_settings_kept() {
         let s = settings_with_hooks(
             json!({"model": "x", "hooks": {"Stop": [{"hooks": [{"type": "command", "command": "other"}]}]}}),
+            "claude",
         );
         assert_eq!(s["model"], "x");
         assert_eq!(s["hooks"]["Stop"].as_array().unwrap().len(), 2);
         assert_eq!(
             s["hooks"]["SessionStart"][0]["hooks"][0]["command"],
-            "manta hook session-start"
+            "manta hook session-start --agent claude"
         );
-        let again = settings_with_hooks(s.clone());
-        assert_eq!(again, s);
+        assert_eq!(settings_with_hooks(s.clone(), "claude"), s);
+        let agy = agy_hooks(json!({"lint": {"Stop": []}}));
+        assert!(agy["lint"].is_object(), "other named hooks are kept");
+        assert_eq!(
+            agy["manta"]["Stop"][0]["command"],
+            "manta hook stop --agent agy"
+        );
     }
 }

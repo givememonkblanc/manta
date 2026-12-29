@@ -151,7 +151,12 @@ impl Lock {
             .open(&path)
         {
             Ok(_) => Ok(Self(path)),
-            Err(_) => Err(std::fs::read_to_string(&path).unwrap_or_default()),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                Err(std::fs::read_to_string(&path).unwrap_or_default())
+            }
+            // The store is not writable here (a sandboxed agent): go on without the lock
+            // rather than refuse the submission.
+            Err(_) => Ok(Self(PathBuf::new())),
         }
     }
 }

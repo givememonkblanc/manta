@@ -229,10 +229,10 @@ The main line only ever moves by fast-forward: no merge commits, no rewriting. W
 
 ### Enforced by the harness (`manta hook`)
 
-A routine in a prompt works when the agent follows it; a system has to work when it does not. Claude Code calls commands at fixed points of a session, and `manta hook install` registers two (in `~/.claude/settings.json`, or the project's with `--project`):
+A routine in a prompt works when the agent follows it; a system has to work when it does not. Claude Code, Codex and Antigravity call commands at fixed points of a session, and OpenCode loads plugins; `manta hook install` registers the same two checks with all four (`--agent claude|codex|agy|opencode` for one, `--project` to write into the project instead of the home folder; Codex asks you to trust new hooks once with `/hooks`):
 
 - **session start** — the rules and routine are put into the session's context, whether or not anyone told the agent to read them;
-- **stop** — when a turn is about to end with commits on a side branch that the main line lacks, or with uncommitted changes, the turn does not end: the agent is sent back to `manta submit`, or to `manta submit --hold "<reason>"`, which records why the work must wait (shown by `manta drift`; it covers the current state only).
+- **stop** — when a turn is about to end with commits on a side branch that the main line lacks, or with uncommitted changes, the turn does not end: the agent is sent back to `manta submit`, or to `manta submit --hold "<reason>"`, which records why the work must wait (shown by `manta drift`; it covers the current state only). A session answers only for what it added: commits and changes that were already there when it started are left to `manta drift`.
 
 In a trial, two sessions were started at the same time in two worktrees with prompts that never mentioned Manta; both features reached the main line, the second one resolving the conflict with the first. Without the hooks, the same prompts left both features on their branches.
 
