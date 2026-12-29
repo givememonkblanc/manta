@@ -94,6 +94,10 @@ pub struct Report {
     pub variants: Vec<Family>,
     pub siblings: Vec<String>,
     pub worktrees: Vec<Worktree>,
+    /// False for a plain folder: sections 1, 2 and 4 do not apply.
+    pub git: bool,
+    pub chains: Vec<crate::tidy::Chain>,
+    pub layout: Vec<crate::tidy::Layout>,
 }
 
 fn git(dir: &Path, args: &[&str]) -> Result<String> {
@@ -434,10 +438,52 @@ fn worktrees(root: &Path) -> Vec<Worktree> {
     out
 }
 
+fn top_names(root: &Path) -> Vec<String> {
+    std::fs::read_dir(root)
+        .map(|rd| {
+            rd.flatten()
+                .map(|e| e.file_name().to_string_lossy().to_string())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Folders beside the project whose name says they are another copy of it.
+fn sibling_copies(root: &Path) -> Vec<String> {
+    let (Some(parent), Some(name)) = (root.parent(), root.file_name()) else {
+        return Vec::new();
+    };
+    let name = name.to_string_lossy().to_string();
+    let mut sib: Vec<String> = std::fs::read_dir(parent)
+        .map(|rd| {
+            rd.flatten()
+                .filter(|e| e.path().is_dir())
+                .map(|e| e.file_name().to_string_lossy().to_string())
+                .filter(|n| *n != name && is_sibling_copy(&name, n))
+                .collect()
+        })
+        .unwrap_or_default();
+    sib.sort();
+    sib
+}
+
 pub fn survey(workspace: &Path, args: &DriftArgs) -> Result<Report> {
-    let root = git(workspace, &["rev-parse", "--show-toplevel"])
-        .map(|s| PathBuf::from(s.trim()))
-        .context("`manta drift` needs a Git repository")?;
+    let Ok(top) = git(workspace, &["rev-parse", "--show-toplevel"]) else {
+        // A plain folder (documents, a shared drive): only names and versions can be read.
+        let root = workspace
+            .canonicalize()
+            .context("cannot open this folder")?;
+        let mut r = Report {
+            root: root.display().to_string(),
+            ..Report::default()
+        };
+        r.variants = variant_families(&top_names(&root));
+        r.siblings = sibling_copies(&root);
+        r.chains = crate::tidy::chains(&root);
+        r.layout = crate::tidy::layouts(&root, 4);
+        return Ok(r);
+    };
+    let root = PathBuf::from(top.trim());
     let current = git(&root, &["branch", "--show-current"])
         .map(|s| s.trim().to_string())
         .unwrap_or_default();
@@ -448,6 +494,7 @@ pub fn survey(workspace: &Path, args: &DriftArgs) -> Result<Report> {
     let mut r = Report {
         root: root.display().to_string(),
         current,
+        git: true,
         remote: !git(&root, &["remote"])
             .unwrap_or_default()
             .trim()
@@ -505,29 +552,10 @@ pub fn survey(workspace: &Path, args: &DriftArgs) -> Result<Report> {
     r.loose
         .sort_by(|a, b| b.bytes.cmp(&a.bytes).then(a.path.cmp(&b.path)));
 
-    let top: Vec<String> = std::fs::read_dir(&root)
-        .map(|rd| {
-            rd.flatten()
-                .map(|e| e.file_name().to_string_lossy().to_string())
-                .collect()
-        })
-        .unwrap_or_default();
-    r.variants = variant_families(&top);
-
-    if let (Some(parent), Some(name)) = (root.parent(), root.file_name()) {
-        let name = name.to_string_lossy().to_string();
-        let mut sib: Vec<String> = std::fs::read_dir(parent)
-            .map(|rd| {
-                rd.flatten()
-                    .filter(|e| e.path().is_dir())
-                    .map(|e| e.file_name().to_string_lossy().to_string())
-                    .filter(|n| *n != name && is_sibling_copy(&name, n))
-                    .collect()
-            })
-            .unwrap_or_default();
-        sib.sort();
-        r.siblings = sib;
-    }
+    r.variants = variant_families(&top_names(&root));
+    r.siblings = sibling_copies(&root);
+    r.chains = crate::tidy::chains(&root);
+    r.layout = crate::tidy::layouts(&root, 4);
     r.worktrees = worktrees(&root);
     Ok(r)
 }
@@ -558,55 +586,58 @@ pub fn render(r: &Report) -> String {
         s.push('\n');
     };
     line(r.root.clone());
-    let mut head = format!("on `{}`", r.current);
-    if r.current != r.base {
-        head.push_str(&format!(" (main line: `{}`)", r.base));
-    }
-    if let Some(d) = r.days_since_commit {
-        head.push_str(&format!(", last commit {d} day(s) ago"));
-    }
-    if !r.remote {
-        head.push_str(", NO REMOTE: this is the only copy");
-    } else if let Some(n) = r.unpushed.filter(|n| *n > 0) {
-        head.push_str(&format!(", {n} commit(s) not pushed"));
-    }
-    line(head);
+    if r.git {
+        let mut head = format!("on `{}`", r.current);
+        if r.current != r.base {
+            head.push_str(&format!(" (main line: `{}`)", r.base));
+        }
+        if let Some(d) = r.days_since_commit {
+            head.push_str(&format!(", last commit {d} day(s) ago"));
+        }
+        if !r.remote {
+            head.push_str(", NO REMOTE: this is the only copy");
+        } else if let Some(n) = r.unpushed.filter(|n| *n > 0) {
+            head.push_str(&format!(", {n} commit(s) not pushed"));
+        }
+        line(head);
 
-    line(format!(
-        "\n1. Branches not merged into `{}`: {}",
-        r.base,
-        r.branches.len()
-    ));
-    for b in r.branches.iter().take(ROWS) {
         line(format!(
-            "  {:<32} {:>4} commit(s) only here, lacks {:>4} from `{}`, {:>4} file(s) differ, last {}",
-            b.name, b.ahead, b.behind, r.base, b.files, b.last_commit
+            "\n1. Branches not merged into `{}`: {}",
+            r.base,
+            r.branches.len()
         ));
-    }
-    more(r.branches.len()).map(&mut line);
+        for b in r.branches.iter().take(ROWS) {
+            line(format!(
+                "  {:<32} {:>4} commit(s) only here, lacks {:>4} from `{}`, {:>4} file(s) differ, last {}",
+                b.name, b.ahead, b.behind, r.base, b.files, b.last_commit
+            ));
+        }
+        more(r.branches.len()).map(&mut line);
 
-    let ignored = r.loose.iter().filter(|l| l.kind == "ignored").count();
-    line(format!(
-        "\n2. Work Git does not hold: {} modified, {} deleted, {} untracked, {} ignored",
-        r.modified, r.deleted, r.untracked, ignored
-    ));
-    for l in r.loose.iter().filter(|l| l.bytes >= 1024 * 1024).take(ROWS) {
+        let ignored = r.loose.iter().filter(|l| l.kind == "ignored").count();
         line(format!(
-            "  {:>8}{} {:>7} file(s)  {:<9} {}",
-            human(l.bytes),
-            if l.capped { "+" } else { " " },
-            l.files,
-            l.kind,
-            l.path
+            "\n2. Work Git does not hold: {} modified, {} deleted, {} untracked, {} ignored",
+            r.modified, r.deleted, r.untracked, ignored
         ));
+        for l in r.loose.iter().filter(|l| l.bytes >= 1024 * 1024).take(ROWS) {
+            line(format!(
+                "  {:>8}{} {:>7} file(s)  {:<9} {}",
+                human(l.bytes),
+                if l.capped { "+" } else { " " },
+                l.files,
+                l.kind,
+                l.path
+            ));
+        }
+        let big = r.loose.iter().filter(|l| l.bytes >= 1024 * 1024).count();
+        more(big).map(&mut line);
+        let total: u64 = r.loose.iter().map(|l| l.bytes).sum();
+        if total > 0 {
+            line(format!("  total outside Git: {}", human(total)));
+        }
+    } else {
+        line("plain folder (not a Git repository): branches, uncommitted work and worktrees do not apply".to_string());
     }
-    let big = r.loose.iter().filter(|l| l.bytes >= 1024 * 1024).count();
-    more(big).map(&mut line);
-    let total: u64 = r.loose.iter().map(|l| l.bytes).sum();
-    if total > 0 {
-        line(format!("  total outside Git: {}", human(total)));
-    }
-
     line(format!(
         "\n3. Variants told apart only by name: {} group(s) here, {} folder(s) next to the project",
         r.variants.len(),
@@ -625,20 +656,24 @@ pub fn render(r: &Report) -> String {
         line(format!("  next to it: {}", r.siblings.join(", ")));
     }
 
-    line(format!("\n4. Worktrees elsewhere: {}", r.worktrees.len()));
-    for w in r.worktrees.iter().take(ROWS) {
-        let mut note = Vec::new();
-        if w.missing {
-            note.push("folder is gone".to_string());
-        } else if w.changes > 0 {
-            note.push(format!("{} uncommitted change(s)", w.changes));
+    if r.git {
+        line(format!("\n4. Worktrees elsewhere: {}", r.worktrees.len()));
+        for w in r.worktrees.iter().take(ROWS) {
+            let mut note = Vec::new();
+            if w.missing {
+                note.push("folder is gone".to_string());
+            } else if w.changes > 0 {
+                note.push(format!("{} uncommitted change(s)", w.changes));
+            }
+            if w.volatile {
+                note.push("in a temporary/cache folder".to_string());
+            }
+            line(format!("  {} [{}] {}", w.path, w.branch, note.join(", ")));
         }
-        if w.volatile {
-            note.push("in a temporary/cache folder".to_string());
-        }
-        line(format!("  {} [{}] {}", w.path, w.branch, note.join(", ")));
+        more(r.worktrees.len()).map(&mut line);
     }
-    more(r.worktrees.len()).map(&mut line);
+    line(String::new());
+    s.push_str(&format!("5. {}", crate::tidy::render(&r.chains, &r.layout)));
     s
 }
 

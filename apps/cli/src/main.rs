@@ -5,6 +5,7 @@ mod modes;
 mod notes;
 mod rules;
 mod runtime;
+mod tidy;
 
 use std::path::PathBuf;
 
@@ -41,6 +42,8 @@ pub enum Commands {
     },
     /// Where the project's work has drifted apart: unmerged branches, work outside Git, name-only variants, stray worktrees
     Drift(drift::DriftArgs),
+    /// Put superseded versions (`_v01` … `_v17`) into the archive folder beside the current one; shows the plan unless `--apply`
+    Tidy(tidy::TidyArgs),
     /// The private store for agent documents (rules, records): path, status, remote, sync, migrate
     Docs {
         #[command(subcommand)]
@@ -205,6 +208,12 @@ async fn run() -> Result<()> {
     }
     if let Some(Commands::Drift(args)) = &cli.command {
         if !drift::run(args, &workspace)? {
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
+    if let Some(Commands::Tidy(args)) = &cli.command {
+        if !tidy::run(args, &workspace)? {
             std::process::exit(1);
         }
         return Ok(());

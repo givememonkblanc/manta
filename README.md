@@ -214,6 +214,18 @@ manta drift --json   # the same report for other tools
 
 It lists (1) branches never merged into the main line, with what each side lacks, (2) work Git does not hold — uncommitted changes and the largest untracked and ignored folders, (3) variants told apart only by name (`build_v31b`, `fix_quic2.py`, `sdkconfig.old`) and look-alike folders next to the project, and (4) worktrees elsewhere, including ones in temporary folders or already gone. It also says when the repository has no remote.
 
+### Documents and plain folders (`manta tidy`)
+
+Much agent work is not code: reports, spreadsheets, submissions on a shared drive. Told not to overwrite, an agent writes `목록_v01` … `_v17` side by side, and with no stated filing rule each session files things its own way. `manta drift` works in a plain folder too, and `manta tidy` cleans up without being told the rules:
+
+```sh
+manta tidy            # the plan: which files are superseded, what does not follow the folder's own naming pattern
+manta tidy --apply    # move superseded versions into the archive folder beside the current one (never deletes, never overwrites)
+manta tidy --undo     # put back what the last --apply moved
+```
+
+The current version is picked from the name (version number, date, words like `최종`/`final`, `.bak`) and then the modification time. The archive folder is the one already used nearby (`_이전버전`, `_old`, `archive` …), else `_이전버전`. Files tracked by Git are left alone. The layout is read from what is there: where most sibling folders are named `2024`, `2025`, `2026` or `01. 계획`, `02. 집행`, the ones that are not — and loose files beside them — are listed.
+
 ## Slash Commands & TUI Shortcuts
 
 | Command | Action |

@@ -345,6 +345,10 @@ build or data folder — must be merged into the main line, removed, or left wit
 stays. Do not make a variant by renaming (`_v2`, `-fix`, `-new`, `.bak`): commit instead. To bring work over \
 from another branch or copy, move its commits (merge or cherry-pick); never rebuild it from scratch unless \
 the user says so — rebuilding throws away work that was already paid for and checked.\n\
+\nDocuments in a folder without Git: look at how the folders there are already named and filed \
+(`manta drift` prints the pattern) and put a new file where that pattern says — never at the top of an \
+organised folder, and do not invent a new folder name when one fits. When you save a new version, run \
+`manta tidy --apply` so only the current one stays in view; older ones go to the archive folder beside it.\n\
 \nWhen a piece of work is done, or the user changed direction, record it with `manta note add --title \"...\" \
 --intent \"<what they wanted>\" --decision \"<what is settled; say whether the user decided it or you chose it>\" \
 --reversed \"<what was given up>\" --open \"<what is still undecided>\" --agent <your name>` (repeat a flag for \
@@ -1567,6 +1571,7 @@ mod tests {
                 && ROUTINE.contains("--global")
                 && ROUTINE.contains("manta drift")
                 && ROUTINE.contains("cherry-pick")
+                && ROUTINE.contains("manta tidy --apply")
         );
     }
 }
