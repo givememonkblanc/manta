@@ -10,6 +10,7 @@
 //! - `pado drift` — where a project's work has drifted apart;
 //! - `pado tidy` — put superseded document versions away;
 //! - `pado hook` — the same routine, enforced by the agent programs;
+//! - `pado web` — all of it, per project, in a browser;
 //! - `pado rules`, `pado note`, `pado claim`, `pado docs` — rules, the trail of intent, who is
 //!   working on what, and the private store all of this lives in.
 //!
@@ -25,6 +26,8 @@ mod drift;
 mod hook;
 #[path = "notes.rs"]
 mod notes;
+#[path = "res.rs"]
+mod res;
 #[path = "rules.rs"]
 mod rules;
 #[path = "submit.rs"]
@@ -33,6 +36,8 @@ mod submit;
 mod task;
 #[path = "tidy.rs"]
 mod tidy;
+#[path = "web.rs"]
+mod web;
 
 use std::path::PathBuf;
 
@@ -66,6 +71,23 @@ enum Commands {
     Drift(drift::DriftArgs),
     /// Put superseded versions (`_v01` … `_v17`) into the archive folder beside the current one
     Tidy(tidy::TidyArgs),
+    /// Devices, ports and containers on this computer, and who holds what: list, hold, release
+    Res {
+        #[command(subcommand)]
+        command: res::ResCommand,
+    },
+    /// Where things are reached (SSH hosts, tailnet, added addresses): list, add, remove
+    Access {
+        #[command(subcommand)]
+        command: res::AccessCommand,
+    },
+    /// How this project is run: trunk, gated or release
+    Method {
+        #[command(subcommand)]
+        command: res::MethodCommand,
+    },
+    /// The projects on this computer in a browser: tasks, what was accepted, drift, records, rules
+    Web(web::WebArgs),
     /// Commands the agent programs call by themselves: session-start, stop, install
     Hook {
         #[command(subcommand)]
@@ -104,6 +126,10 @@ fn main() -> Result<()> {
         Commands::Submit(args) => submit::run(args, &cwd)?,
         Commands::Drift(args) => drift::run(args, &cwd)?,
         Commands::Tidy(args) => tidy::run(args, &cwd)?,
+        Commands::Res { command } => res::run_res(command, &cwd)?,
+        Commands::Access { command } => res::run_access(command, &cwd)?,
+        Commands::Method { command } => res::run_method(command, &cwd)?,
+        Commands::Web(args) => web::run(args, &cwd)?,
         Commands::Hook { command } => hook::run(command, &cwd)?,
         Commands::Rules { command } => rules::run(command, &cwd)?,
         Commands::Note { command } => notes::run(command, &cwd)?,

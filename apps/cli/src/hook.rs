@@ -183,6 +183,8 @@ fn save_baseline(root: &Path, session: &str, b: &Baseline) {
 
 /// Remembers the state a session starts from, unless it is already remembered.
 pub fn remember(cwd: &Path, session: &str) {
+    // Seeing a session in a project is also how the project gets on the map.
+    let _ = crate::task::Home::of(cwd);
     if let Some(root) = git(cwd, &["rev-parse", "--show-toplevel"]).map(PathBuf::from)
         && !session.is_empty()
         && load_baseline(&root, session).is_none()
@@ -482,7 +484,10 @@ pub fn run(command: &HookCommand, cwd: &Path) -> Result<bool> {
             let (input, dir, id) = context(*agent, cwd, session);
             let _ = input;
             remember(&dir, &id);
+            // How this project is run comes first: it frames everything below.
+            let method = crate::res::method(&dir);
             if *agent != Agent::Agy {
+                println!("{}\n", method.2);
                 // Plain output is added to the session's context (Claude Code, Codex), or
                 // collected by the OpenCode plugin.
                 return crate::rules::run(&crate::rules::RulesCommand::Show, &dir);
@@ -497,7 +502,7 @@ pub fn run(command: &HookCommand, cwd: &Path) -> Result<bool> {
                         .output()
                         .ok()
                 })
-                .map(|o| String::from_utf8_lossy(&o.stdout).to_string())
+                .map(|o| format!("{}\n\n{}", method.2, String::from_utf8_lossy(&o.stdout)))
                 .unwrap_or_default();
             println!(
                 "{}",

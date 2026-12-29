@@ -160,7 +160,27 @@ Git keeps the history of files. It does not keep track of what goes wrong when m
 | `pado drift` | where a project's work has drifted apart |
 | `pado tidy` | put superseded document versions away |
 | `pado hook` | the same routine, enforced by Claude Code, Codex, Antigravity and OpenCode |
+| `pado res` · `access` | the hardware, ports and containers sessions share, and where things are reached |
+| `pado method` | how the project is run: `trunk`, `gated` or `release` |
+| `pado web` | all of it per project in a browser, laid out like a code-hosting site |
 | `pado rules` · `note` · `claim` · `docs` | rules, the trail of intent, who is on what, and the private store behind it all |
+
+### The site (`pado web`)
+
+`pado web` serves one read-only page on this computer (`http://127.0.0.1:7420/`; another address needs `--token`). It is the place to see what Pado is: every screen shows the commands that produce it.
+
+- **Dashboard** — projects, work in progress across them, and what needs a person.
+- **Project** — *Overview* with the four things sessions have to coordinate (work in progress, branches, hardware, access); *Tasks*, the work breakdown with owner, due date, state and what reached the main line; *Branches*, everything `pado drift` finds plus the ledger; *Hardware* and *Access*; *Rules*, including how the project is run; *Records*, the trail of intent.
+- **This computer** — serial devices, GPUs, containers and listening ports grouped by the folder that started them, read live; SSH hosts and tailnet computers.
+
+```sh
+pado task plan --title "Fix three defects" --owner dohyeon --due 2026-12-31   # put work on the plan
+pado task plan --title "DB patch" --parent <id> --owner codex                   # break it down
+pado task start --id <id>                                                       # take it: own folder and branch
+pado res hold /dev/ttyUSB0 --why "flashing firmware" --agent claude             # a device is yours for now
+pado access add tta-server --kind url --target http://host:8767 --note "do not modify"   # addresses only, never secrets
+pado method set gated                                                           # sessions are told at start
+```
 
 ### Project rules for agents (`pado rules`)
 

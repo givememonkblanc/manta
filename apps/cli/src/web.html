@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pado</title>
+<style>
+:root{--bg:#fff;--canvas:#f6f8fa;--line:#d0d7de;--line2:#eaeef2;--ink:#1f2328;--sub:#656d76;--link:#0969da;--head:#24292f;--headink:#fff;--warn:#9a6700;--warnbg:#fff8c5;--bad:#cf222e;--badbg:#ffebe9;--good:#1a7f37;--goodbg:#dafbe1;--open:#1f883d;--done:#8250df;--tab:#fd8c73;--mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace}
+@media (prefers-color-scheme:dark){:root{--bg:#0d1117;--canvas:#161b22;--line:#30363d;--line2:#21262d;--ink:#e6edf3;--sub:#8d96a0;--link:#4493f8;--head:#010409;--headink:#e6edf3;--warn:#d29922;--warnbg:#3b2e00;--bad:#f85149;--badbg:#490202;--good:#3fb950;--goodbg:#0f2d17;--open:#3fb950;--done:#a371f7;--tab:#f78166}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans KR","Malgun Gothic",Helvetica,Arial,sans-serif}
+a{color:var(--link);text-decoration:none}a:hover{text-decoration:underline}
+.top{background:var(--head);color:var(--headink);display:flex;align-items:center;gap:20px;padding:12px 24px}
+.top a{color:var(--headink);font-weight:600}.top .logo{font-size:17px;letter-spacing:.01em}.top .logo i{font-style:normal;opacity:.7;margin-right:6px}
+.top .host{margin-left:auto;font-size:12px;opacity:.75;font-weight:400}
+.repohead{background:var(--canvas);border-bottom:1px solid var(--line);padding:16px 24px 0}
+.repohead .in,.wrap{max-width:1216px;margin:0 auto}
+.title{font-size:20px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}.title .o{color:var(--link)}.title b{color:var(--link)}
+.tabs{display:flex;gap:2px;margin-top:14px;overflow-x:auto}
+.tabs a{display:flex;align-items:center;gap:6px;padding:8px 14px;color:var(--ink);border-bottom:2px solid transparent;white-space:nowrap;border-radius:6px 6px 0 0}
+.tabs a:hover{background:var(--line2);text-decoration:none}.tabs a.on{border-bottom-color:var(--tab);font-weight:600}
+.cnt{font-size:12px;padding:0 6px;border-radius:2em;background:var(--line2);font-weight:500;min-width:20px;text-align:center}
+.wrap{padding:24px}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) 296px;gap:24px}@media(max-width:860px){.cols{grid-template-columns:1fr}}
+.grid4{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:16px}
+.box{border:1px solid var(--line);border-radius:6px;background:var(--bg);margin-bottom:16px;overflow:hidden}
+.box>.h{background:var(--canvas);border-bottom:1px solid var(--line);padding:10px 16px;font-weight:600;display:flex;align-items:center;gap:8px}
+.box>.h .r{margin-left:auto;font-weight:400;color:var(--sub);font-size:12px}
+.box>.b{padding:14px 16px}.row{padding:10px 16px;border-top:1px solid var(--line2);display:flex;gap:12px;align-items:flex-start}.row:first-child{border-top:0}
+.row .g{flex:1;min-width:0}.row .m{color:var(--sub);font-size:12px;white-space:nowrap}
+h2{font-size:16px;margin:0 0 12px}h3{font-size:14px;margin:0 0 6px}
+.sub{color:var(--sub)}.small{font-size:12px}.mono{font-family:var(--mono);font-size:12px}.wrapany{overflow-wrap:anywhere}
+table{width:100%;border-collapse:collapse}th{text-align:left;font-weight:600;font-size:12px;color:var(--sub);padding:8px 16px;background:var(--canvas);border-bottom:1px solid var(--line)}
+td{padding:9px 16px;border-top:1px solid var(--line2);vertical-align:top}tr:first-child td{border-top:0}.num{text-align:right;font-variant-numeric:tabular-nums}
+.lb{display:inline-block;padding:0 7px;border:1px solid var(--line);border-radius:2em;font-size:12px;font-weight:500;line-height:18px;white-space:nowrap;color:var(--sub)}
+.lb.warn{color:var(--warn);background:var(--warnbg);border-color:transparent}.lb.bad{color:var(--bad);background:var(--badbg);border-color:transparent}.lb.good{color:var(--good);background:var(--goodbg);border-color:transparent}
+.st{display:inline-flex;align-items:center;gap:4px;padding:2px 10px;border-radius:2em;color:#fff;font-size:12px;font-weight:500;white-space:nowrap}
+.st.planned{background:var(--sub)}.st.active{background:var(--open)}.st.submitted,.st.done{background:var(--done)}.st.dropped{background:var(--bad)}
+.side h3{font-size:14px;margin:0 0 8px}.side .sec{padding-bottom:16px;margin-bottom:16px;border-bottom:1px solid var(--line2)}.side dt{color:var(--sub);font-size:12px;margin-top:8px}.side dd{margin:0}
+.cmd{background:var(--canvas);border:1px solid var(--line);border-radius:6px;padding:10px 14px;margin-top:16px}.cmd b{font-size:12px;color:var(--sub);display:block;margin-bottom:4px}.cmd code{display:block;font-family:var(--mono);font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere}
+.empty{color:var(--sub);padding:32px 16px;text-align:center}
+.method{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}.method .box{margin:0}.method .on{border-color:var(--link);box-shadow:0 0 0 1px var(--link)}
+.ind{display:inline-block;width:14px;color:var(--sub)}
+input.f{width:100%;padding:5px 12px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit;margin-bottom:10px}
+button{font:inherit;font-weight:500;padding:5px 14px;border:1px solid var(--line);border-radius:6px;background:var(--canvas);color:var(--ink);cursor:pointer}
+.err{color:var(--bad)}
+</style>
+</head>
+<body>
+<div class="top"><a class="logo" href="#/"><i>~</i>Pado</a><a href="#/">대시보드</a><a href="#/machine">이 기기</a><span class="host" id="host"></span></div>
+<div id="app"><div class="wrap"><div class="empty">불러오는 중…</div></div></div>
+<script>
+const $=s=>document.querySelector(s),app=$('#app');
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const api=async p=>{const r=await fetch(p);if(!r.ok)throw new Error((await r.json().catch(()=>({}))).error||r.status);return r.json()};
+const ago=t=>{if(!t)return'';const d=Math.max(0,Date.now()/1000-t);return d<60?'방금':d<3600?Math.floor(d/60)+'분 전':d<86400?Math.floor(d/3600)+'시간 전':Math.floor(d/86400)+'일 전'};
+const sh=h=>esc(String(h||'').slice(0,7));
+const nm=k=>k.replace(/^github\.com-/,'').replace(/^local-/,'').replace(/-[0-9a-f]{8}$/,'');
+const parts=k=>{const n=nm(k),i=n.indexOf('-');return k.startsWith('github.com-')&&i>0?[n.slice(0,i),n.slice(i+1)]:['이 기기',n]};
+const ST={planned:'계획됨',active:'진행 중',submitted:'본선 반영',done:'완료',dropped:'중단'};
+const isOpen=t=>['planned','active','submitted'].includes(t.state);
+const E=k=>encodeURIComponent(k);
+const cmd=(t,...l)=>`<div class="cmd"><b>${t}</b><code>${l.map(esc).join('\n')}</code></div>`;
+const box=(h,b,r)=>`<div class="box"><div class="h">${h}${r?`<span class="r">${r}</span>`:''}</div>${b}</div>`;
+const KIND={serial:'직렬 장치',gpu:'GPU',port:'포트',container:'컨테이너'};
+const agentPort=r=>r.kind==='port'&&/(hapi|claude|codex|agy|opencode)/.test(r.used_by);
+
+async function home(){
+  const d=await api('/api/projects');$('#host').textContent=d.host;
+  const all=await Promise.all(d.projects.map(p=>api('/api/project?key='+E(p.key)).catch(()=>null)));
+  const open=[],need=[];
+  all.forEach(p=>{if(!p)return;p.tasks.filter(isOpen).forEach(t=>open.push([p,t]));
+    const pend=((p.rules&&p.rules.project&&p.rules.project.pending)||[]).length;if(pend)need.push(`<a href="#/p/${E(p.key)}/rules">${esc(parts(p.key)[1])}</a> — 규칙 제안 ${pend}건이 승인을 기다립니다`);
+    p.tasks.filter(t=>t.ahead+t.dirty>0).forEach(t=>need.push(`<a href="#/p/${E(p.key)}/wbs">${esc(parts(p.key)[1])}</a> — 「${esc(t.title)}」에 본선에 없는 작업 (커밋 ${t.ahead}, 미커밋 ${t.dirty})`));
+    p.tasks.filter(t=>t.folder_gone).forEach(t=>need.push(`<a href="#/p/${E(p.key)}/wbs">${esc(parts(p.key)[1])}</a> — 「${esc(t.title)}」의 작업 폴더가 사라졌습니다`))});
+  open.sort((a,b)=>b[1].updated-a[1].updated);
+  app.innerHTML=`<div class="wrap"><div class="cols" style="grid-template-columns:320px minmax(0,1fr)">
+  <div><h2>프로젝트 <span class="cnt">${d.projects.length}</span></h2><input class="f" id="q" placeholder="프로젝트 찾기…">
+    <div id="plist">${d.projects.map(p=>{const[o,n]=parts(p.key);return `<div class="row" data-n="${esc(nm(p.key))}" style="padding:8px 0"><div class="g"><a href="#/p/${E(p.key)}"><span class="sub">${esc(o)} / </span><b>${esc(n)}</b></a>
+    <div class="small sub wrapany">${p.path?esc(p.path):'이 기기에 폴더 없음'}</div></div><div class="m">${p.open_tasks?`작업 ${p.open_tasks}`:''} ${p.owed?`<span class="lb warn">미반영 ${p.owed}</span>`:''}</div></div>`}).join('')||'<div class="sub">아직 없습니다.</div>'}</div></div>
+  <div>${need.length?box('확인이 필요한 것',need.map(n=>`<div class="row"><div class="g">${n}</div></div>`).join(''),need.length+'건'):''}
+    ${box('진행 중인 작업',open.length?open.map(([p,t])=>`<div class="row"><span class="st ${t.state}">${ST[t.state]}</span><div class="g"><a href="#/p/${E(p.key)}/wbs"><b>${esc(t.title)}</b></a> <span class="sub">${esc(parts(p.key)[1])}</span>${t.intent?`<div class="sub small">${esc(t.intent)}</div>`:''}</div><div class="m">${esc(t.owner||t.agent||'')}${t.due?' · ~'+esc(t.due):''}<br>${ago(t.updated)}</div></div>`).join(''):'<div class="empty">진행 중인 작업이 없습니다.</div>','모든 프로젝트')}
+    ${cmd('세션이 작업을 시작하고 끝내는 명령','pado task start --title "무엇을" --intent "왜" --agent claude','pado submit --done')}</div></div></div>`;
+  $('#q').oninput=e=>{const v=e.target.value.toLowerCase();document.querySelectorAll('#plist .row').forEach(r=>r.style.display=r.dataset.n.toLowerCase().includes(v)?'':'none')};
+}
+
+function wbs(d){
+  const ts=d.tasks.slice().sort((a,b)=>a.created-b.created),by={};ts.forEach(t=>(by[t.parent||'']=by[t.parent||'']||[]).push(t));
+  const ids=new Set(ts.map(t=>t.id));ts.forEach(t=>{if(t.parent&&!ids.has(t.parent)){(by['']=by['']||[]).push(t)}});
+  const rows=[];const walk=(p,pre,depth)=>(by[p]||[]).forEach((t,i)=>{const n=pre?pre+'.'+(i+1):String(i+1);rows.push([n,depth,t]);if(t.id!==p)walk(t.id,n,depth+1)});walk('','',0);
+  if(!rows.length)return `<div class="box"><div class="empty">아직 작업이 없습니다.</div></div>`+cmd('계획에 올리기 / 바로 시작하기','pado task plan --title "결함 3건 수정" --owner 임도현 --due 2026-12-31','pado task plan --title "DB 패치" --parent <작업번호> --owner codex','pado task start --id <작업번호>');
+  const over=t=>t.due&&isOpen(t)&&t.due<new Date().toISOString().slice(0,10);
+  return box(`작업 분해 (WBS) <span class="cnt">${rows.filter(r=>isOpen(r[2])).length} 열림</span>`,`<table><thead><tr><th style="width:64px">번호</th><th>항목</th><th>담당</th><th>기한</th><th>상태</th><th>본선 반영</th></tr></thead><tbody>
+  ${rows.map(([n,dp,t])=>`<tr><td class="mono">${n}</td><td><div style="padding-left:${dp*18}px"><b>${esc(t.title)}</b> <span class="mono sub">${esc(t.id)}</span>${t.intent?`<div class="sub small">${esc(t.intent)}</div>`:''}
+    ${t.state==='active'||t.state==='submitted'?`<div class="mono sub wrapany">${esc(t.host)}:${esc(t.workdir)} · ${esc(t.branch)}${t.here?'':' <span class="lb">다른 기기</span>'}</div>`:''}${t.note?`<div class="small">메모: ${esc(t.note)}</div>`:''}</div></td>
+    <td>${esc(t.owner||t.agent||'')}${t.owner&&t.agent&&t.owner!==t.agent?`<div class="sub small">실행: ${esc(t.agent)}</div>`:''}</td>
+    <td>${t.due?`<span class="${over(t)?'lb bad':''}">${esc(t.due)}</span>`:'<span class="sub">—</span>'}</td>
+    <td><span class="st ${t.state}">${ST[t.state]||esc(t.state)}</span>${t.folder_gone?' <span class="lb bad">폴더 없음</span>':''}<div class="sub small">${ago(t.updated)}</div></td>
+    <td>${t.ahead+t.dirty>0?`<span class="lb warn">미반영 커밋 ${t.ahead} · 미커밋 ${t.dirty}</span>`:''}${(t.receipts||[]).map(r=>`<div class="small"><span class="lb good">수락</span> ${ago(r.time)} <span class="mono">${sh(r.head)}</span><div class="sub">검사: ${esc(r.checks&&r.checks.length?r.checks.join('; '):'규칙만')}</div></div>`).join('')}</td></tr>`).join('')}</tbody></table>`,'누가 · 언제까지 · 어디까지')
+  +cmd('이 표를 만드는 명령','pado task plan --title "…" --parent <작업번호> --owner <담당> --due 2026-12-31    # 계획에 올림','pado task start --id <작업번호>     # 자기 폴더·브랜치를 받아 시작','pado submit --done                 # 본선 반영 + 수락 기록 + 폴더 정리','pado task drop <작업번호> --reason "…"');
+}
+function ledgerBox(d){return box(`본선 반영 기록 <span class="cnt">${d.ledger.length}</span>`,d.ledger.length?`<table><thead><tr><th>언제</th><th>브랜치 → 본선</th><th class="num">커밋</th><th>커밋</th><th>검사</th><th>작업</th><th>기기</th></tr></thead><tbody>${d.ledger.map(e=>`<tr><td>${ago(e.time)}</td><td class="mono">${esc(e.branch)} → ${esc(e.base)}</td><td class="num">${e.commits}</td><td class="mono">${sh(e.head)}</td><td>${e.checks&&e.checks.length?esc(e.checks.join('; ')):'<span class="sub">규칙만</span>'}</td><td class="mono">${esc(e.task||'')}</td><td class="sub">${esc(e.host)}</td></tr>`).join('')}</tbody></table>`:'<div class="empty">아직 <span class="mono">pado submit</span>으로 들어온 작업이 없습니다.</div>','에이전트가 아니라 pado가 남김')}
+async function branches(d,el){
+  el.innerHTML='<div class="empty">저장소를 살펴보는 중…</div>';let r;try{r=await api('/api/drift?key='+E(d.key))}catch(e){el.innerHTML=`<div class="box"><div class="empty">${esc(e.message)}</div></div>`+ledgerBox(d);return}
+  const tk=b=>d.tasks.find(t=>t.branch===b),br=r.branches||[],wt=r.worktrees||[],ne=r.nested||[];
+  el.innerHTML=(r.git?box('본선 상태',`<div class="b">현재 <span class="mono">${esc(r.current)}</span>${r.current!==r.base?` <span class="lb warn">본선(${esc(r.base)})이 아닌 곳에서 작업 중</span>`:''} ${r.days_since_commit!=null?`· 마지막 커밋 ${r.days_since_commit}일 전`:''} ${r.remote?(r.unpushed?`<span class="lb warn">미푸시 ${r.unpushed}</span>`:'<span class="lb good">원격과 일치</span>'):'<span class="lb bad">원격 없음 — 이 기기에만 있음</span>'}
+    <div style="margin-top:6px">커밋되지 않은 변경: 수정 ${r.modified} · 삭제 ${r.deleted} · 추적 안 됨 ${r.untracked} ${r.modified+r.deleted>0?'<span class="lb warn">깃 밖에 떠 있음</span>':''}</div></div>`,esc(r.root))
+   +box(`본선에 안 합쳐진 브랜치 <span class="cnt">${br.length}</span>`,br.length?`<table><thead><tr><th>브랜치</th><th>맡은 작업</th><th class="num">여기에만</th><th class="num">본선에서 못 받은</th><th class="num">다른 파일</th><th>마지막 커밋</th></tr></thead><tbody>${br.map(b=>{const t=tk(b.name);return `<tr><td class="mono">${esc(b.name)}</td><td>${t?`${esc(t.title)} <span class="st ${t.state}">${ST[t.state]}</span>`:'<span class="sub">주인 없음</span>'}</td><td class="num">${b.ahead}</td><td class="num">${b.behind}</td><td class="num">${b.files}</td><td>${esc(b.last_commit)}</td></tr>`}).join('')}</tbody></table>`:'<div class="empty">모든 브랜치가 본선에 들어 있습니다.</div>')
+   +(wt.length?box(`다른 곳의 작업 폴더 <span class="cnt">${wt.length}</span>`,wt.map(w=>`<div class="row"><div class="g mono wrapany">${esc(w.path)}</div><div class="m">${esc(w.branch)} ${w.missing?'<span class="lb bad">폴더 없음</span>':w.changes?`<span class="lb warn">미커밋 ${w.changes}</span>`:''} ${w.volatile?'<span class="lb">임시 폴더</span>':''}</div></div>`).join('')):'')
+   +(ne.length?box(`안쪽 저장소 <span class="cnt">${ne.length}</span>`,ne.map(n=>`<div class="row"><div class="g"><b class="mono">${esc(n.path)}</b> <span class="sub">현재 ${esc(n.current)} @ ${esc(n.head)} · 미커밋 ${n.changes}${n.unpushed?` · 미푸시 ${n.unpushed}`:''}</span>${n.branches.map(b=>`<div class="mono small">${esc(b.name)} — 여기에만 ${b.ahead} · 못 받은 ${b.behind}${br.some(x=>x.name===b.name)?' <span class="lb warn">본체의 같은 이름 브랜치와 짝</span>':''}</div>`).join('')}</div></div>`).join(''),'본체가 추적하지 않는 저장소'):'')
+   :box('깃 저장소가 아닌 폴더','<div class="b sub">브랜치가 없습니다. 문서 버전과 폴더 규칙만 봅니다.</div>'))
+   +((r.variants||[]).length+(r.siblings||[]).length?box(`이름으로만 구분된 사본 <span class="cnt">${(r.variants||[]).length+(r.siblings||[]).length}</span>`,`<div class="b">${(r.variants||[]).map(f=>`<div class="mono small wrapany">${esc(f.stem)} ×${f.members.length} — ${esc(f.members.join(', '))}</div>`).join('')}${(r.siblings||[]).length?`<div style="margin-top:8px">옆 폴더: <span class="mono small">${esc(r.siblings.join(', '))}</span></div>`:''}</div>`):'')
+   +((r.chains||[]).length?box(`여러 버전으로 남은 문서 <span class="cnt">${r.chains.length}</span>`,`<div class="b">${r.chains.slice(0,20).map(c=>`<div class="mono small wrapany">×${c.older.length+1} ${esc((c.dir?c.dir+'/':'')+c.current)}${c.uncertain?` <span class="lb warn">최신본 불확실</span>`:''}</div>`).join('')}</div>`):'')
+   +ledgerBox(d)+cmd('이 화면을 만드는 명령','pado drift                  # 갈라진 곳 전부','pado submit [--rebase]      # 본선에 반영 (뒤처졌으면 다시 얹기)','pado submit --hold "사유"   # 일부러 따로 두는 브랜치','pado tidy [--apply]         # 문서 옛 버전 정리');
+}
+function resRows(list,holds){return list.length?`<table><thead><tr><th>종류</th><th>이름</th><th>상세</th><th>쓰는 프로세스</th><th>점유 선언</th></tr></thead><tbody>${list.map(r=>{const h=holds.find(x=>x.name===r.name);return `<tr><td>${KIND[r.kind]||esc(r.kind)}</td><td class="mono">${esc(r.name)}</td><td class="small wrapany">${esc(r.detail)}</td><td class="mono small wrapany">${esc(r.used_by)}${r.cwd?`<div class="sub">${esc(r.cwd)}</div>`:''}</td><td>${h?`<span class="lb warn">${esc(h.agent)}</span> <span class="small">${esc(h.why)} · ${ago(h.since)}</span>`:''}</td></tr>`}).join('')}</tbody></table>`:'<div class="empty">해당하는 것이 없습니다.</div>'}
+const resCmd=()=>cmd('이 화면을 만드는 명령','pado res list                              # 이 기기의 장치·포트·컨테이너와 점유 상태','pado res hold /dev/ttyUSB0 --why "펌웨어 올리는 중" --agent claude','pado res release /dev/ttyUSB0');
+function hardware(d){const hw=d.resources.filter(r=>!agentPort(r));
+  return box(`이 프로젝트가 쓰는 것 <span class="cnt">${hw.length}</span>`,resRows(hw,d.holds),'프로세스가 이 프로젝트 폴더에서 실행 중인 것')
+  +(d.holds.length?box(`점유 선언 <span class="cnt">${d.holds.length}</span>`,d.holds.map(h=>`<div class="row"><div class="g"><b class="mono">${esc(h.name)}</b> — ${esc(h.why)}</div><div class="m">${esc(h.agent)} · ${ago(h.since)}</div></div>`).join(''),'이 기기 전체'):'')
+  +`<div class="sub">장치(보드·GPU)는 프로젝트를 가리지 않고 공유됩니다. 전체 목록은 <a href="#/machine">이 기기</a>에서 봅니다.</div>`+resCmd()}
+function accessBoxes(a,places){const t=(l,empty)=>l.length?`<table><thead><tr><th>이름</th><th>종류</th><th>주소</th><th>비고</th></tr></thead><tbody>${l.map(e=>`<tr><td><b>${esc(e.name)}</b></td><td>${esc(e.kind)}</td><td class="mono wrapany">${esc(e.target)}</td><td class="small sub">${esc(e.note)}</td></tr>`).join('')}</tbody></table>`:`<div class="empty">${empty}</div>`;
+  return (places?box(`이 프로젝트가 있는 기기 <span class="cnt">${places.length}</span>`,places.length?places.map(p=>`<div class="row"><div class="g"><b>${esc(p.host)}</b></div><div class="mono small wrapany">${esc(p.path)}</div></div>`).join(''):'<div class="empty">기록 없음</div>'):'')
+  +box(`등록한 접속 정보 <span class="cnt">${a.entries.length}</span>`,t(a.entries,'아직 없습니다. 시험 서버 주소, DB 주소처럼 세션마다 다시 묻게 되는 것을 적어 둡니다.'),'주소만 — 비밀번호·키는 넣지 않음')
+  +box(`SSH <span class="cnt">${a.ssh.length}</span>`,t(a.ssh,'~/.ssh/config 에 호스트가 없습니다.'),'~/.ssh/config 에서 읽음')
+  +box(`Tailscale 기기 <span class="cnt">${a.tailnet.length}</span>`,t(a.tailnet,'tailscale 상태를 읽지 못했습니다.'))
+  +cmd('이 화면을 만드는 명령','pado access list','pado access add tta-시험서버 --kind url --target http://100.83.134.111:8767 --note "GS 인증 시험용, 수정 금지"','pado access remove tta-시험서버')}
+function rules(d){const r=d.rules,cur=d.method?d.method.name:'trunk';
+  const sc=(s,l)=>{if(!s)return'';const rs=s.rules||[],pd=s.pending||[];return (pd.length?box(`${l} — 승인 대기 <span class="cnt">${pd.length}</span>`,pd.map(p=>`<div class="row"><div class="g"><b>${esc(p.summary)}</b><div class="sub small">근거: ${esc(p.reason||'')}</div></div><div class="m mono">pado rules approve --all</div></div>`).join(''),'에이전트가 제안 · 사람이 승인'):'')
+    +box(`${l} <span class="cnt">${rs.length}</span>`,rs.length?rs.map(x=>`<div class="row"><span class="mono sub">${esc(x.id)}</span><div class="g">${esc(x.text)}${x.why?`<div class="sub small">이유: ${esc(x.why)}</div>`:''}</div></div>`).join(''):'<div class="empty">아직 규칙이 없습니다.</div>')};
+  return `<h2>개발 방식</h2><div class="method">${d.methods.map(m=>`<div class="box ${m.name===cur?'on':''}"><div class="h">${esc(m.label.split(' — ')[0])} ${m.name===cur?'<span class="lb good">현재</span>':''}<span class="r mono">${esc(m.name)}</span></div><div class="b"><div>${esc(m.label.split(' — ')[1]||'')}</div><div class="sub small" style="margin-top:8px">세션이 시작할 때 듣는 말: ${esc(m.tells)}</div></div></div>`).join('')}</div>
+  ${cmd('방식 바꾸기','pado method set gated     # trunk · gated · release')}<div style="height:20px"></div>
+  ${r?sc(r.project,'프로젝트 규칙')+sc(r.global,'내 규칙 (모든 프로젝트)'):'<div class="box"><div class="empty">이 프로젝트 폴더가 이 기기에 없어 규칙을 읽지 못했습니다.</div></div>'}
+  ${cmd('규칙을 다루는 명령','pado rules show                     # 세션이 시작할 때 읽는 것','pado rules propose --text "…" --why "…"   # 에이전트가 제안','pado rules approve --all            # 사람이 승인','pado hook install                   # 네 엔진에 강제 장치 설치')}`}
+function notes(d){return box(`인계 기록 <span class="cnt">${d.notes.length}</span>`,d.notes.length?d.notes.map(n=>`<div class="row"><div class="g"><b>${esc(n.title)}</b> <span class="sub small">${esc(n.created)} · ${esc(n.engine||'')}${n.branch?' · '+esc(n.branch):''}</span>
+  ${[['원한 것',n.intent],['정한 것',n.decisions],['뒤집은 것',n.reversed],['한 일',n.result],['아직 미정',n.open]].filter(x=>x[1]&&x[1].length).map(([l,a])=>`<div class="small" style="margin-top:4px"><span class="sub">${l}</span> ${a.map(esc).join(' · ')}</div>`).join('')}</div>${n.reversed.length?'<span class="lb warn">방향 바뀜</span>':''}</div>`).join(''):'<div class="empty">아직 없습니다. 세션이 작업을 끝내거나 방향이 바뀔 때 남깁니다.</div>','다음 세션은 대화가 아니라 이 기록에서 시작')
+  +cmd('이 화면을 만드는 명령','pado note add --title "…" --intent "원한 것" --decision "정한 것" --reversed "뒤집은 것" --open "미정" --agent claude','pado note list')}
+function overview(d){const o=d.tasks.filter(isOpen),hw=d.resources.filter(r=>!agentPort(r)),acc=d.access.entries.length+d.access.ssh.length,k=E(d.key);
+  const card=(n,t,href,cnt,lines,foot)=>`<div class="box" style="margin:0"><div class="h"><span class="sub">${n}</span> <a href="#/p/${k}/${href}">${t}</a><span class="r"><span class="cnt">${cnt}</span></span></div><div class="b">${lines.length?lines.join(''):`<div class="sub">${foot}</div>`}</div></div>`;
+  const act=[...d.ledger.map(e=>[e.time,`<span class="lb good">수락</span> <span class="mono">${esc(e.branch)}</span> → ${esc(e.base)} · 커밋 ${e.commits}`]),...d.tasks.map(t=>[t.updated,`<span class="st ${t.state}">${ST[t.state]}</span> ${esc(t.title)}`])].sort((a,b)=>b[0]-a[0]).slice(0,10);
+  return `<div class="cols"><div><div class="grid4">
+   ${card('1','진행 중인 개발 내용','wbs',o.length,o.slice(0,4).map(t=>`<div class="small" style="margin-bottom:4px"><span class="st ${t.state}">${ST[t.state]}</span> ${esc(t.title)} <span class="sub">${esc(t.owner||t.agent||'')}</span></div>`),'열린 작업 없음')}
+   ${card('2','브랜치 · 상태','branches',d.owed?`미반영 ${d.owed}`:d.accepted,[`<div class="small">본선 반영 ${d.accepted}회${d.last?` · 마지막 ${ago(d.last.time)}`:''}</div>`,d.owed?`<div class="small"><span class="lb warn">본선에 없는 작업 ${d.owed}</span></div>`:''],'')}
+   ${card('3','하드웨어','hardware',hw.length,hw.slice(0,4).map(r=>`<div class="small mono wrapany" style="margin-bottom:4px">${KIND[r.kind]} ${esc(r.name)}</div>`),'이 프로젝트 폴더에서 돌고 있는 것 없음')}
+   ${card('4','접속 정보','access',acc,[...d.access.entries,...d.access.ssh].slice(0,4).map(e=>`<div class="small" style="margin-bottom:4px"><b>${esc(e.name)}</b> <span class="mono sub">${esc(e.target)}</span></div>`),'등록된 것 없음')}
+   </div><div style="height:16px"></div>${box('최근 활동',act.length?act.map(([t,h])=>`<div class="row"><div class="g">${h}</div><div class="m">${ago(t)}</div></div>`).join(''):'<div class="empty">아직 활동이 없습니다.</div>')}</div>
+   <div class="side"><div class="sec"><h3>정보</h3><dl><dt>폴더</dt><dd class="mono wrapany">${d.path?esc(d.path):'이 기기에 없음'}</dd><dt>개발 방식</dt><dd>${d.method?`<a href="#/p/${k}/rules">${esc(d.method.label.split(' — ')[0])}</a>`:'—'}</dd><dt>저장소 식별자</dt><dd class="mono wrapany">${esc(d.key)}</dd></dl></div>
+   <div class="sec"><h3>이 프로젝트가 있는 기기</h3>${d.places.map(p=>`<div><b>${esc(p.host)}</b></div>`).join('')||'<span class="sub">기록 없음</span>'}</div>
+   <div><h3>규칙</h3><div>${((d.rules&&d.rules.project&&d.rules.project.rules)||[]).length} 개 · 승인 대기 ${((d.rules&&d.rules.project&&d.rules.project.pending)||[]).length}</div></div></div></div>`}
+async function project(key,tab){
+  const d=await api('/api/project?key='+E(key)),[o,n]=parts(key),pend=((d.rules&&d.rules.project&&d.rules.project.pending)||[]).length;
+  const T=[['','개요',''],['wbs','작업',d.tasks.filter(isOpen).length],['branches','브랜치',d.owed||''],['hardware','하드웨어',d.resources.filter(r=>!agentPort(r)).length],['access','접속',d.access.entries.length+d.access.ssh.length],['rules','규칙',pend||''],['notes','기록',d.notes.length]];
+  app.innerHTML=`<div class="repohead"><div class="in"><div class="title"><span class="o">${esc(o)}</span><span class="sub">/</span><b>${esc(n)}</b>${d.method?`<span class="lb">${esc(d.method.label.split(' — ')[0])}</span>`:''}${d.path?'':'<span class="lb warn">이 기기에 폴더 없음</span>'}</div>
+  <div class="tabs">${T.map(([id,l,c])=>`<a class="${id===tab?'on':''}" href="#/p/${E(key)}${id?'/'+id:''}">${l}${c!==''&&c!==0?`<span class="cnt">${c}</span>`:''}</a>`).join('')}</div></div></div><div class="wrap" id="tab"></div>`;
+  const el=$('#tab');if(tab==='branches')return branches(d,el);
+  el.innerHTML=({'':overview,wbs,hardware,access:x=>accessBoxes(x.access,x.places),rules,notes}[tab]||overview)(d);
+}
+async function machine(){const m=await api('/api/machine');$('#host').textContent=m.host;const hw=m.resources.filter(r=>!agentPort(r)),ag=m.resources.filter(agentPort);
+  const dev=hw.filter(r=>r.kind==='serial'||r.kind==='gpu'),con=hw.filter(r=>r.kind==='container'),po=hw.filter(r=>r.kind==='port'),own=po.filter(r=>r.cwd&&r.cwd!=='/'),rest=po.filter(r=>!own.includes(r));
+  app.innerHTML=`<div class="repohead"><div class="in"><div class="title"><b>${esc(m.host)}</b><span class="lb">이 기기</span></div><div class="tabs"><a class="on">하드웨어 · 접속</a></div></div></div><div class="wrap">
+  ${m.holds.length?box(`점유 선언 <span class="cnt">${m.holds.length}</span>`,m.holds.map(h=>`<div class="row"><div class="g"><b class="mono">${esc(h.name)}</b> — ${esc(h.why)}</div><div class="m">${esc(h.agent)} · ${ago(h.since)}</div></div>`).join('')):''}
+  ${box(`장치 <span class="cnt">${dev.length}</span>`,resRows(dev,m.holds),'보드 · GPU — 세션끼리 겹치면 안 되는 것')}
+  <details class="box"><summary class="h" style="cursor:pointer">컨테이너 <span class="cnt">${con.length}</span><span class="r">docker ps — 눌러서 펼침</span></summary>${resRows(con,m.holds)}</details>
+  ${(()=>{const g={};own.forEach(r=>(g[r.cwd]=g[r.cwd]||[]).push(r));const ks=Object.keys(g).sort((a,b)=>g[b].length-g[a].length);return box(`서비스 포트 <span class="cnt">${own.length}</span>`,ks.map(k=>`<details><summary class="row" style="cursor:pointer"><div class="g mono wrapany">${esc(k)}</div><div class="m">포트 ${g[k].length}개 · ${g[k].slice(0,6).map(r=>esc(r.name.replace('port:',''))).join(' ')}${g[k].length>6?' …':''}</div></summary>${resRows(g[k],m.holds)}</details>`).join(''),'띄운 폴더별 — 눌러서 펼침')})()}
+  <details class="box"><summary class="h" style="cursor:pointer">그 밖의 포트 <span class="cnt">${rest.length}</span> · 에이전트 세션 포트 <span class="cnt">${ag.length}</span></summary>${resRows(rest,m.holds)}<div class="b sub small">에이전트 세션: ${ag.map(r=>esc(r.name.replace('port:',''))).join(' · ')||'없음'}</div></details>
+  ${resCmd()}<div style="height:20px"></div>${accessBoxes(m.access)}</div>`}
+async function go(){const h=location.hash,m=h.match(/^#\/p\/([^/]+)(?:\/(\w+))?/);
+  try{h.startsWith('#/machine')?await machine():m?await project(decodeURIComponent(m[1]),m[2]||''):await home()}catch(e){app.innerHTML=`<div class="wrap"><div class="empty err">${esc(e.message)}</div></div>`}}
+addEventListener('hashchange',go);go();
+</script>
+</body>
+</html>

@@ -27,10 +27,40 @@ const LINKED: &[&str] = &[".venv", "venv", "node_modules"];
 #[derive(Subcommand, Debug, Clone)]
 pub enum TaskCommand {
     /// Begin a task: a record, a branch and a working folder of its own, cut from the main line
-    Start {
+    /// Put a task on the plan without starting it: what, under which task, who, by when
+    Plan {
         /// What this task is, in a few words
         #[arg(long)]
         title: String,
+        /// What is wanted, in one sentence
+        #[arg(long)]
+        intent: Option<String>,
+        /// The task this one is part of (its id)
+        #[arg(long)]
+        parent: Option<String>,
+        /// Who is to do it: a person or an agent
+        #[arg(long)]
+        owner: Option<String>,
+        /// By when, e.g. `2026-12-31`
+        #[arg(long)]
+        due: Option<String>,
+    },
+    Start {
+        /// What this task is, in a few words (not needed with `--id`)
+        #[arg(long, default_value = "")]
+        title: String,
+        /// Start a task that is already on the plan
+        #[arg(long)]
+        id: Option<String>,
+        /// The task this one is part of (its id)
+        #[arg(long)]
+        parent: Option<String>,
+        /// Who is responsible: a person or an agent
+        #[arg(long)]
+        owner: Option<String>,
+        /// By when, e.g. `2026-12-31`
+        #[arg(long)]
+        due: Option<String>,
         /// What is wanted, in one sentence
         #[arg(long)]
         intent: Option<String>,
@@ -94,6 +124,14 @@ pub struct Task {
     pub note: String,
     #[serde(default)]
     pub receipts: Vec<Receipt>,
+    /// The task this one is part of: together they are the project's work breakdown.
+    #[serde(default)]
+    pub parent: String,
+    /// Who is responsible, and by when.
+    #[serde(default)]
+    pub owner: String,
+    #[serde(default)]
+    pub due: String,
 }
 
 /// One accepted submission, as written to the project's ledger.
@@ -195,6 +233,19 @@ pub struct Home {
 impl Home {
     pub fn of(repo: &Path) -> Self {
         let project = DocsStore::open().project_dir(repo);
+        // Remember where this project's main checkout is on this computer, so tools that start
+        // from the store (the web page) can find the repository again.
+        if let Ok(main) = main_checkout(repo) {
+            let file = project.join("places").join(host());
+            let path = main.to_string_lossy().to_string();
+            if std::fs::read_to_string(&file)
+                .map(|t| t.trim() != path)
+                .unwrap_or(true)
+            {
+                let _ = std::fs::create_dir_all(project.join("places"));
+                let _ = std::fs::write(&file, &path);
+            }
+        }
         let key = project
             .file_name()
             .map(|n| n.to_string_lossy().to_string())
@@ -261,6 +312,13 @@ impl Home {
     }
 }
 
+fn new_id(t: u64, title: &str) -> String {
+    format!(
+        "t{}",
+        &crate::rules::fingerprint(&format!("{t}{title}{}", std::process::id()))[..5]
+    )
+}
+
 /// Creates the record, the branch and the folder. Returns the task.
 pub fn start(
     home: &Home,
@@ -269,15 +327,21 @@ pub fn start(
     intent: &str,
     agent: &str,
     link: &[String],
+    planned: Option<Task>,
 ) -> Result<Task> {
     let main = main_checkout(cwd)?;
     let base =
         base_branch(&main).context("this repository has no main line (`main` or `master`)")?;
     let t = now();
-    let id = format!(
-        "t{}",
-        &crate::rules::fingerprint(&format!("{t}{title}{}", std::process::id()))[..5]
-    );
+    let title = planned
+        .as_ref()
+        .map(|p| p.title.clone())
+        .unwrap_or_else(|| title.to_string());
+    let title = title.as_str();
+    let id = planned
+        .as_ref()
+        .map(|p| p.id.clone())
+        .unwrap_or_else(|| new_id(t, title));
     let branch = format!("task/{id}-{}", slug(title));
     let dir = home.work.join(&id);
     std::fs::create_dir_all(&home.work)?;
@@ -317,19 +381,43 @@ pub fn start(
             );
         }
     }
+    let plan = planned.unwrap_or_else(|| Task {
+        id: String::new(),
+        title: String::new(),
+        intent: String::new(),
+        state: String::new(),
+        branch: String::new(),
+        workdir: String::new(),
+        host: String::new(),
+        agent: String::new(),
+        created: t,
+        updated: t,
+        note: String::new(),
+        receipts: Vec::new(),
+        parent: String::new(),
+        owner: String::new(),
+        due: String::new(),
+    });
     let task = Task {
         id,
         title: title.trim().to_string(),
-        intent: intent.trim().to_string(),
+        intent: if intent.trim().is_empty() {
+            plan.intent.clone()
+        } else {
+            intent.trim().to_string()
+        },
         state: "active".into(),
         branch,
         workdir: dir.to_string_lossy().to_string(),
         host: host(),
         agent: agent.to_string(),
-        created: t,
+        created: plan.created,
         updated: t,
         note: String::new(),
         receipts: Vec::new(),
+        parent: plan.parent,
+        owner: plan.owner,
+        due: plan.due,
     };
     home.save(&task)?;
     Ok(task)
@@ -475,7 +563,7 @@ fn remove_folder(repo: &Path, task: &Task) -> bool {
 }
 
 /// Commits on the task's branch that the main line lacks, and uncommitted files in its folder.
-fn unsubmitted(repo: &Path, task: &Task) -> (u64, u64) {
+pub fn unsubmitted(repo: &Path, task: &Task) -> (u64, u64) {
     let Ok(main) = main_checkout(repo) else {
         return (0, 0);
     };
@@ -507,7 +595,7 @@ fn age(secs: u64) -> String {
 pub fn render_list(repo: &Path, tasks: &[Task], all: bool) -> String {
     let shown: Vec<&Task> = tasks
         .iter()
-        .filter(|t| all || t.state == "active" || t.state == "submitted")
+        .filter(|t| all || t.state == "active" || t.state == "submitted" || t.state == "planned")
         .collect();
     if shown.is_empty() {
         return "No open tasks in this project.\n".into();
@@ -560,20 +648,85 @@ pub fn render_list(repo: &Path, tasks: &[Task], all: bool) -> String {
 pub fn run(command: &TaskCommand, cwd: &Path) -> Result<bool> {
     let home = Home::of(cwd);
     match command {
+        TaskCommand::Plan {
+            title,
+            intent,
+            parent,
+            owner,
+            due,
+        } => {
+            let t = now();
+            let parent = match parent {
+                Some(p) => home.find(p)?.id,
+                None => String::new(),
+            };
+            let task = Task {
+                id: new_id(t, title),
+                title: title.trim().to_string(),
+                intent: intent.clone().unwrap_or_default().trim().to_string(),
+                state: "planned".into(),
+                branch: String::new(),
+                workdir: String::new(),
+                host: host(),
+                agent: String::new(),
+                created: t,
+                updated: t,
+                note: String::new(),
+                receipts: Vec::new(),
+                parent,
+                owner: owner.clone().unwrap_or_default(),
+                due: due.clone().unwrap_or_default(),
+            };
+            home.save(&task)?;
+            DocsStore::open().commit("task: plan");
+            println!(
+                "Planned {}: {}. Start it with `pado task start --id {}`.",
+                task.id, task.title, task.id
+            );
+            Ok(true)
+        }
         TaskCommand::Start {
             title,
+            id,
+            parent,
+            owner,
+            due,
             intent,
             agent,
             link,
         } => {
-            let t = start(
+            let planned = match id {
+                Some(i) => {
+                    let p = home.find(i)?;
+                    if p.state != "planned" {
+                        bail!("task {} is already {}", p.id, p.state);
+                    }
+                    Some(p)
+                }
+                None if title.trim().is_empty() => {
+                    bail!("give `--title`, or `--id` of a planned task")
+                }
+                None => None,
+            };
+            let mut t = start(
                 &home,
                 cwd,
                 title,
                 intent.as_deref().unwrap_or(""),
                 agent.as_deref().unwrap_or(""),
                 link,
+                planned,
             )?;
+            if let Some(p) = parent {
+                t.parent = home.find(p)?.id;
+            }
+            if let Some(o) = owner {
+                t.owner = o.clone();
+            }
+            if let Some(d) = due {
+                t.due = d.clone();
+            }
+            home.save(&t)?;
             DocsStore::open().commit("task: start");
             println!("Task {} started: {}", t.id, t.title);
             println!(
@@ -759,9 +912,10 @@ mod tests {
             "free above 30000",
             "claude",
             &[],
+            None,
         )
         .unwrap();
-        let b = start(&home, &repo, "Add coupons", "", "codex", &[]).unwrap();
+        let b = start(&home, &repo, "Add coupons", "", "codex", &[], None).unwrap();
         assert_ne!(a.workdir, b.workdir);
         let dir = PathBuf::from(&a.workdir);
         assert!(
@@ -819,7 +973,7 @@ mod tests {
     #[test]
     fn work_that_is_nowhere_else_is_never_removed() {
         let (_t, repo, home) = project("keep");
-        let a = start(&home, &repo, "Half done", "", "", &[]).unwrap();
+        let a = start(&home, &repo, "Half done", "", "", &[], None).unwrap();
         let dir = PathBuf::from(&a.workdir);
         std::fs::write(dir.join("wip.txt"), "x\n").unwrap();
         assert_eq!(unsubmitted(&repo, &a), (0, 1));

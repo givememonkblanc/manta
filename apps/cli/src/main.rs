@@ -4,11 +4,13 @@ mod drift;
 mod hook;
 mod modes;
 mod notes;
+mod res;
 mod rules;
 mod runtime;
 mod submit;
 mod task;
 mod tidy;
+mod web;
 
 use std::path::PathBuf;
 
@@ -57,6 +59,23 @@ pub enum Commands {
     },
     /// Hand finished work back to the main line: refuses a stale base, runs the checks, fast-forwards
     Submit(submit::SubmitArgs),
+    /// Devices, ports and containers on this computer, and who holds what: list, hold, release
+    Res {
+        #[command(subcommand)]
+        command: res::ResCommand,
+    },
+    /// Where things are reached (SSH hosts, tailnet, added addresses): list, add, remove
+    Access {
+        #[command(subcommand)]
+        command: res::AccessCommand,
+    },
+    /// How this project is run: trunk, gated or release
+    Method {
+        #[command(subcommand)]
+        command: res::MethodCommand,
+    },
+    /// The projects on this computer in a browser: tasks, what was accepted, drift, records, rules
+    Web(web::WebArgs),
     /// Put superseded versions (`_v01` … `_v17`) into the archive folder beside the current one; shows the plan unless `--apply`
     Tidy(tidy::TidyArgs),
     /// The private store for agent documents (rules, records): path, status, remote, sync, migrate
@@ -241,6 +260,30 @@ async fn run() -> Result<()> {
     }
     if let Some(Commands::Submit(args)) = &cli.command {
         if !submit::run(args, &workspace)? {
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
+    if let Some(Commands::Res { command }) = &cli.command {
+        if !res::run_res(command, &workspace)? {
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
+    if let Some(Commands::Access { command }) = &cli.command {
+        if !res::run_access(command, &workspace)? {
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
+    if let Some(Commands::Method { command }) = &cli.command {
+        if !res::run_method(command, &workspace)? {
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
+    if let Some(Commands::Web(args)) = &cli.command {
+        if !web::run(args, &workspace)? {
             std::process::exit(1);
         }
         return Ok(());
