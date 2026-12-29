@@ -54,6 +54,15 @@ pub enum HookCommand {
         #[arg(long)]
         session: Option<String>,
     },
+    /// Before a file is edited: one session per folder, the others take a task folder
+    PreEdit {
+        #[arg(long, value_enum, default_value = "claude")]
+        agent: Agent,
+        #[arg(long)]
+        session: Option<String>,
+    },
+    /// The folder rule: `off`, `warn` (only record what would be refused) or `enforce`; no argument shows the record
+    Guard { mode: Option<String> },
     /// Register the hooks with Claude Code, Codex, Antigravity and OpenCode
     Install {
         /// Which agent program (default: all of them)
@@ -128,6 +137,67 @@ fn state_id(root: &Path) -> String {
     let dirty =
         git(root, &["status", "--porcelain=v1", "--untracked-files=no"]).unwrap_or_default();
     format!("{head}:{}", crate::rules::fingerprint(&dirty))
+}
+
+/// A session's claim on a folder goes stale when it has not edited there for this long.
+const SEAT_SECS: u64 = 30 * 60;
+
+fn guard_file() -> PathBuf {
+    DocsStore::open().global_dir().join("guard")
+}
+
+/// `off`, `warn` or `enforce`. Unset means `warn`: record, never refuse.
+pub fn guard_mode() -> String {
+    let m = std::fs::read_to_string(guard_file()).unwrap_or_default();
+    match m.trim() {
+        "off" | "enforce" => m.trim().to_string(),
+        _ => "warn".into(),
+    }
+}
+
+fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+/// Whether `session` may edit `file`, by the rule "one session per working folder".
+///
+/// A folder (a checkout of a repository) belongs to the session that edits in it; the claim is
+/// renewed by every edit and lapses after `SEAT_SECS`. A second session is told to take a task
+/// folder of its own. Files outside any repository, and files a session creates in its own task
+/// folder, are never refused. Returns the refusal message when the edit breaks the rule.
+pub fn seat(file: &Path, session: &str) -> Option<String> {
+    let dir = file.parent().filter(|d| d.is_dir())?;
+    let root = PathBuf::from(git(dir, &["rev-parse", "--show-toplevel"])?);
+    if session.is_empty() {
+        return None;
+    }
+    let seats = DocsStore::open().project_dir(&root).join("seats");
+    let path = seats.join(format!("{}.txt", slug(&root.to_string_lossy())));
+    let now = unix_now();
+    if let Ok(text) = std::fs::read_to_string(&path) {
+        let mut it = text.lines();
+        let (holder, at) = (
+            it.next().unwrap_or(""),
+            it.next().and_then(|t| t.parse::<u64>().ok()).unwrap_or(0),
+        );
+        if holder != session && now.saturating_sub(at) < SEAT_SECS {
+            return Some(format!(
+                "pado: another session is working in this folder ({}) and edited here {} minute(s) ago. One session per folder. Take your own: run `pado task start --title \"<what you are doing>\" --agent <your name>` in this project, then make this change in the folder it prints (same relative path). If the project cannot run from a task folder (data or services that live only here), ask the person with `pado approval request` instead of editing here.",
+                root.display(),
+                now.saturating_sub(at) / 60
+            ));
+        }
+    }
+    let _ = std::fs::create_dir_all(&seats);
+    let _ = std::fs::write(&path, format!("{session}\n{now}\n"));
+    None
+}
+
+fn guard_log() -> PathBuf {
+    DocsStore::open().global_dir().join("guard.log")
 }
 
 /// What the working folder looked like when a session was first seen: the commit and the files
@@ -318,7 +388,18 @@ fn settings_with_hooks(mut settings: Value, agent: &str, program: &str) -> Value
     if !hooks.is_object() {
         *hooks = json!({});
     }
-    for (event, sub) in [("SessionStart", "session-start"), ("Stop", "stop")] {
+    let mut events = vec![
+        ("SessionStart", "session-start", None),
+        ("Stop", "stop", None),
+    ];
+    if agent == "claude" {
+        events.push((
+            "PreToolUse",
+            "pre-edit",
+            Some("Edit|Write|MultiEdit|NotebookEdit"),
+        ));
+    }
+    for (event, sub, matcher) in events {
         let command = format!("{program} hook {sub} --agent {agent}");
         let list = hooks
             .as_object_mut()
@@ -332,7 +413,11 @@ fn settings_with_hooks(mut settings: Value, agent: &str, program: &str) -> Value
         let mine = format!(" hook {sub} --agent ");
         let groups = list.as_array_mut().unwrap();
         groups.retain(|g| !g.to_string().contains(&mine));
-        groups.push(json!({ "hooks": [{ "type": "command", "command": command }] }));
+        let mut group = json!({ "hooks": [{ "type": "command", "command": command }] });
+        if let Some(m) = matcher {
+            group["matcher"] = json!(m);
+        }
+        groups.push(group);
     }
     settings
 }
@@ -528,6 +613,78 @@ pub fn run(command: &HookCommand, cwd: &Path) -> Result<bool> {
             }
             Ok(true)
         }
+        HookCommand::PreEdit { agent, session } => {
+            let (input, _dir, id) = context(*agent, cwd, session);
+            let mode = guard_mode();
+            let file = input["tool_input"]["file_path"]
+                .as_str()
+                .or_else(|| input["tool_input"]["notebook_path"].as_str())
+                .map(PathBuf::from);
+            let (Some(file), false) = (file, mode == "off") else {
+                return Ok(true);
+            };
+            if let Some(reason) = seat(&file, &id) {
+                use std::io::Write;
+                if let Ok(mut f) = std::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(guard_log())
+                {
+                    let _ = writeln!(f, "{}\t{mode}\t{id}\t{}", unix_now(), file.display());
+                }
+                if mode == "enforce" {
+                    println!(
+                        "{}",
+                        json!({ "hookSpecificOutput": { "hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason } })
+                    );
+                }
+            }
+            Ok(true)
+        }
+        HookCommand::Guard { mode } => {
+            if let Some(m) = mode {
+                if !["off", "warn", "enforce"].contains(&m.as_str()) {
+                    anyhow::bail!("use off, warn or enforce");
+                }
+                if let Some(dir) = guard_file().parent() {
+                    std::fs::create_dir_all(dir)?;
+                }
+                std::fs::write(guard_file(), m)?;
+            }
+            let log = std::fs::read_to_string(guard_log()).unwrap_or_default();
+            let week = unix_now().saturating_sub(7 * 86_400);
+            let mut by_folder: std::collections::BTreeMap<
+                String,
+                (u64, std::collections::BTreeSet<String>),
+            > = Default::default();
+            for line in log.lines() {
+                let f: Vec<&str> = line.split('\t').collect();
+                if f.len() < 4 || f[0].parse::<u64>().unwrap_or(0) < week {
+                    continue;
+                }
+                let folder = Path::new(f[3])
+                    .parent()
+                    .and_then(|d| git(d, &["rev-parse", "--show-toplevel"]))
+                    .unwrap_or_else(|| f[3].to_string());
+                let e = by_folder.entry(folder).or_default();
+                e.0 += 1;
+                e.1.insert(f[2].to_string());
+            }
+            println!(
+                "Folder rule: {} (one session per working folder; others take a task folder)",
+                guard_mode()
+            );
+            if by_folder.is_empty() {
+                println!("Nothing would have been refused in the last 7 days.");
+            }
+            for (folder, (n, who)) in by_folder {
+                println!(
+                    "  {n:>5} edit(s) by {} session(s) into a folder another session was using: {folder}",
+                    who.len()
+                );
+            }
+            Ok(true)
+        }
         HookCommand::Install {
             agent,
             project,
@@ -628,6 +785,20 @@ mod tests {
             "a commit made in the session is owed to the main line"
         );
         let _ = store(&t);
+    }
+
+    #[test]
+    fn claude_gets_the_edit_guard_and_codex_does_not() {
+        let c = settings_with_hooks(json!({}), "claude", "pado");
+        assert_eq!(
+            c["hooks"]["PreToolUse"][0]["matcher"],
+            "Edit|Write|MultiEdit|NotebookEdit"
+        );
+        assert_eq!(
+            c["hooks"]["PreToolUse"][0]["hooks"][0]["command"],
+            "pado hook pre-edit --agent claude"
+        );
+        assert!(settings_with_hooks(json!({}), "codex", "pado")["hooks"]["PreToolUse"].is_null());
     }
 
     #[test]

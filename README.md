@@ -160,6 +160,7 @@ Git keeps the history of files. It does not keep track of what goes wrong when m
 | `pado drift` | where a project's work has drifted apart |
 | `pado tidy` | put superseded document versions away |
 | `pado hook` | the same routine, enforced by Claude Code, Codex, Antigravity and OpenCode |
+| `pado approval` | a decision an agent asks the person for, and waits on |
 | `pado res` · `access` | the hardware, ports and containers sessions share, and where things are reached |
 | `pado method` | how the project is run: `trunk`, `gated` or `release` |
 | `pado web` | all of it per project in a browser, laid out like a code-hosting site |
@@ -167,7 +168,7 @@ Git keeps the history of files. It does not keep track of what goes wrong when m
 
 ### The site (`pado web`)
 
-`pado web` serves one read-only page on this computer (`http://127.0.0.1:7420/`; another address needs `--token`). It is the place to see what Pado is: every screen shows the commands that produce it.
+`pado web` serves a groupware-style portal on this computer (`http://127.0.0.1:7420/`; another address needs `--token`): a headline in plain sentences, the person's own share (approvals waiting, with approve and reject buttons), work, who is at work, resources, board and rules, contacts, journal — and project pages underneath. Every screen shows the commands that produce it; the only thing it writes is the person's decision.
 
 - **Dashboard** — projects, work in progress across them, and what needs a person.
 - **Project** — *Overview* with the four things sessions have to coordinate (work in progress, branches, hardware, access); *Tasks*, the work breakdown with owner, due date, state and what reached the main line; *Branches*, everything `pado drift` finds plus the ledger; *Hardware* and *Access*; *Rules*, including how the project is run; *Records*, the trail of intent.
@@ -285,6 +286,8 @@ A routine in a prompt works when the agent follows it; a system has to work when
 
 - **session start** — the rules and routine are put into the session's context, whether or not anyone told the agent to read them;
 - **stop** — when a turn is about to end with commits on a side branch that the main line lacks, or with uncommitted changes, the turn does not end: the agent is sent back to `pado submit`, or to `pado submit --hold "<reason>"`, which records why the work must wait (shown by `pado drift`; it covers the current state only). A session answers only for what it added: commits and changes that were already there when it started are left to `pado drift`.
+
+- **before an edit** (Claude Code) — one session per working folder. The folder belongs to the session editing in it (the claim lapses after 30 minutes without an edit); a second session is refused and sent to `pado task start` for a folder of its own. `pado hook guard warn` only records what would have been refused (the default), `enforce` refuses, `off` disables; `pado hook guard` shows the record. Edits made through shell commands are not seen.
 
 In a trial, two sessions were started at the same time in two worktrees with prompts that never mentioned Manta; both features reached the main line, the second one resolving the conflict with the first. Without the hooks, the same prompts left both features on their branches.
 
