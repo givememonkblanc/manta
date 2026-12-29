@@ -78,6 +78,19 @@ pub struct Worktree {
     pub volatile: bool,
 }
 
+/// A repository inside the project that the project's own Git does not track. The two move
+/// together in practice, yet nothing records which commit of one goes with which of the other.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct Nested {
+    pub path: String,
+    pub current: String,
+    pub head: String,
+    pub base: String,
+    pub branches: Vec<Branch>,
+    pub changes: u64,
+    pub unpushed: Option<u64>,
+}
+
 #[derive(Debug, Clone, Serialize, Default)]
 pub struct Report {
     pub root: String,
@@ -98,6 +111,8 @@ pub struct Report {
     pub git: bool,
     pub chains: Vec<crate::tidy::Chain>,
     pub layout: Vec<crate::tidy::Layout>,
+    /// Other repositories kept inside this one (a separately versioned frontend, a vendored tool).
+    pub nested: Vec<Nested>,
 }
 
 fn git(dir: &Path, args: &[&str]) -> Result<String> {
@@ -398,6 +413,41 @@ fn volatile(path: &str) -> bool {
         || p.contains("/scratchpad/")
 }
 
+/// Repositories found at the untracked or ignored paths of `root` (one level: the path itself).
+fn nested_repos(root: &Path, paths: &[String]) -> Vec<Nested> {
+    let mut out = Vec::new();
+    for path in paths {
+        let dir = root.join(path.trim_end_matches('/'));
+        if !dir.join(".git").exists() {
+            continue;
+        }
+        let current = git(&dir, &["branch", "--show-current"])
+            .map(|s| s.trim().to_string())
+            .unwrap_or_default();
+        let base = detect_base(&dir, &current);
+        out.push(Nested {
+            path: path.trim_end_matches('/').to_string(),
+            head: git(&dir, &["rev-parse", "--short", "HEAD"])
+                .map(|s| s.trim().to_string())
+                .unwrap_or_default(),
+            branches: if base.is_empty() {
+                Vec::new()
+            } else {
+                unmerged_branches(&dir, &base)
+            },
+            changes: git(&dir, &["status", "--porcelain=v1", "-z"])
+                .map(|s| status_entries(&s).len() as u64)
+                .unwrap_or(0),
+            unpushed: git(&dir, &["rev-list", "--count", "@{u}..HEAD"])
+                .ok()
+                .and_then(|s| s.trim().parse().ok()),
+            current,
+            base,
+        });
+    }
+    out
+}
+
 fn worktrees(root: &Path) -> Vec<Worktree> {
     let raw = git(root, &["worktree", "list", "--porcelain"]).unwrap_or_default();
     let here = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
@@ -532,6 +582,8 @@ pub fn survey(workspace: &Path, args: &DriftArgs) -> Result<Report> {
         .map(|(p, _)| root.join(p.trim_end_matches('/')))
         .collect();
     let mut seen = HashSet::new();
+    let loose_paths: Vec<String> = found.iter().map(|(p, _)| p.clone()).collect();
+    r.nested = nested_repos(&root, &loose_paths);
     for (path, kind) in found {
         let full = root.join(path.trim_end_matches('/'));
         let mut skip = own.clone();
@@ -674,6 +726,41 @@ pub fn render(r: &Report) -> String {
     }
     line(String::new());
     s.push_str(&format!("5. {}", crate::tidy::render(&r.chains, &r.layout)));
+    if !r.nested.is_empty() {
+        s.push_str(&format!(
+            "\n6. Repositories inside this one: {} (not tracked here, so nothing records which commit goes with which)\n",
+            r.nested.len()
+        ));
+        for n in &r.nested {
+            let mut note = format!("on `{}` at {}", n.current, n.head);
+            if n.changes > 0 {
+                note.push_str(&format!(", {} uncommitted change(s)", n.changes));
+            }
+            if let Some(u) = n.unpushed.filter(|u| *u > 0) {
+                note.push_str(&format!(", {u} commit(s) not pushed"));
+            }
+            s.push_str(&format!(
+                "  {}: {note}; {} branch(es) not merged into `{}`\n",
+                n.path,
+                n.branches.len(),
+                n.base
+            ));
+            for b in n.branches.iter().take(ROWS) {
+                let twin = r.branches.iter().any(|x| x.name == b.name);
+                s.push_str(&format!(
+                    "    {:<30} {:>4} commit(s) only here, lacks {:>4}{}\n",
+                    b.name,
+                    b.ahead,
+                    b.behind,
+                    if twin {
+                        "  <- same name as a branch of this project: they belong together"
+                    } else {
+                        ""
+                    }
+                ));
+            }
+        }
+    }
     s
 }
 
@@ -815,7 +902,7 @@ mod tests {
         sh(&repo, &["init", "-q", "-b", "main"]);
         std::fs::write(repo.join("a.txt"), "one\n").unwrap();
         std::fs::write(repo.join("gone.txt"), "x\n").unwrap();
-        std::fs::write(repo.join(".gitignore"), "out/\n").unwrap();
+        std::fs::write(repo.join(".gitignore"), "out/\nui/\n").unwrap();
         sh(&repo, &["add", "."]);
         sh(&repo, &["commit", "-q", "-m", "first"]);
         // a branch that was never merged, and a main line that moved on
@@ -846,6 +933,19 @@ mod tests {
         );
         std::fs::write(wt.join("b.txt"), "dirty\n").unwrap();
 
+        // a separately versioned repository inside, ignored by the outer one, with its own split
+        let inner = repo.join("ui");
+        std::fs::create_dir_all(&inner).unwrap();
+        sh(&inner, &["init", "-q", "-b", "main"]);
+        std::fs::write(inner.join("x"), "1").unwrap();
+        sh(&inner, &["add", "."]);
+        sh(&inner, &["commit", "-q", "-m", "ui"]);
+        sh(&inner, &["checkout", "-q", "-b", "feature"]);
+        std::fs::write(inner.join("y"), "2").unwrap();
+        sh(&inner, &["add", "."]);
+        sh(&inner, &["commit", "-q", "-m", "ui feature"]);
+        sh(&inner, &["checkout", "-q", "main"]);
+
         let r = survey(&repo, &args()).unwrap();
         assert_eq!(r.base, "main");
         assert!(!r.remote);
@@ -868,6 +968,12 @@ mod tests {
                 .any(|f| f.stem == "build" && f.members.len() == 2)
         );
         assert_eq!(r.siblings, strs(&["proj-backup"]));
+        assert_eq!(r.nested.len(), 1);
+        assert_eq!(
+            (r.nested[0].path.as_str(), r.nested[0].branches.len()),
+            ("ui", 1)
+        );
+        assert!(render(&r).contains("same name as a branch of this project"));
         assert_eq!(r.worktrees.len(), 1);
         assert_eq!(
             (r.worktrees[0].branch.as_str(), r.worktrees[0].changes),
