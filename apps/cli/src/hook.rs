@@ -421,11 +421,12 @@ pub fn out_of_post(file: &Path, session: &str) -> Option<(String, String)> {
 /// Remembers the state a session starts from, unless it is already remembered.
 pub fn remember(cwd: &Path, session: &str) {
     // The project a session starts in is its post.
-    if !session.is_empty() && !home_file(session).exists() {
-        if let Some(root) = git(cwd, &["rev-parse", "--show-toplevel"]) {
-            let _ = std::fs::create_dir_all(home_file(session).parent().unwrap_or(Path::new(".")));
-            let _ = std::fs::write(home_file(session), root);
-        }
+    if !session.is_empty()
+        && !home_file(session).exists()
+        && let Some(root) = git(cwd, &["rev-parse", "--show-toplevel"])
+    {
+        let _ = std::fs::create_dir_all(home_file(session).parent().unwrap_or(Path::new(".")));
+        let _ = std::fs::write(home_file(session), root);
     }
     // Seeing a session in a project is also how the project gets on the map.
     let _ = crate::task::Home::of(cwd);
