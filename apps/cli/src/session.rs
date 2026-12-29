@@ -755,6 +755,8 @@ pub fn run(command: &SessionCommand, cwd: &Path) -> Result<bool> {
             let bin = tmux_bin().context(
                 "tmux is not installed: pado holds sessions in tmux (Linux, macOS, WSL)",
             )?;
+            // The screen belongs to the agent: no status line under it.
+            let _ = tmux(&["set-option", "-t", &format!("={name}"), "status", "off"]);
             // `=name` is an exact match; without it tmux takes any session the name prefixes.
             let status = Command::new(bin)
                 .args(["attach-session", "-t", &format!("={name}")])
