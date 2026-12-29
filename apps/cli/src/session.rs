@@ -128,6 +128,8 @@ pub enum SessionCommand {
     Send { name: String, message: String },
     /// Close a session (its task and folder stay)
     Stop { name: String },
+    /// Sit in a session: its live screen in this terminal (leave with Ctrl+B, D)
+    Attach { name: String },
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -192,6 +194,10 @@ pub fn live() -> Vec<Live> {
             })
         })
         .collect()
+}
+
+pub fn stop(name: &str) -> Result<()> {
+    tmux(&["kill-session", "-t", name]).map(|_| ())
 }
 
 pub fn screen(name: &str, lines: usize) -> Result<String> {
@@ -740,8 +746,19 @@ pub fn run(command: &SessionCommand, cwd: &Path) -> Result<bool> {
             println!("Sent to {name}.");
             Ok(true)
         }
+        SessionCommand::Attach { name } => {
+            let bin = tmux_bin().context(
+                "tmux is not installed: pado holds sessions in tmux (Linux, macOS, WSL)",
+            )?;
+            // `=name` is an exact match; without it tmux takes any session the name prefixes.
+            let status = Command::new(bin)
+                .args(["attach-session", "-t", &format!("={name}")])
+                .status()
+                .context("failed to run tmux")?;
+            Ok(status.success())
+        }
         SessionCommand::Stop { name } => {
-            tmux(&["kill-session", "-t", name])?;
+            stop(name)?;
             println!("Closed {name}. Its task and folder are untouched.");
             Ok(true)
         }

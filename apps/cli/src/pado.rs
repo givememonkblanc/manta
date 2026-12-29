@@ -111,6 +111,8 @@ enum Commands {
     Sync(sync::SyncArgs),
     /// The projects on this computer in a browser: tasks, what was accepted, drift, records, rules
     Web(web::WebArgs),
+    /// One answer of the web page's data on standard output, for programs (`/api/home`, `/api/orders`, …)
+    Api(web::ApiArgs),
     /// Commands the agent programs call by themselves: session-start, stop, install
     Hook {
         #[command(subcommand)]
@@ -157,6 +159,7 @@ fn main() -> Result<()> {
         Commands::Method { command } => res::run_method(command, &cwd)?,
         Commands::Sync(args) => sync::run(args, &cwd)?,
         Commands::Web(args) => web::run(args, &cwd)?,
+        Commands::Api(args) => web::api(args)?,
         Commands::Hook { command } => hook::run(command, &cwd)?,
         Commands::Rules { command } => rules::run(command, &cwd)?,
         Commands::Note { command } => notes::run(command, &cwd)?,

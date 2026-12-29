@@ -346,7 +346,7 @@ fn orders() -> Vec<Value> {
 }
 
 /// The body of a POST that changes something, answered as (status, JSON).
-fn post(path: &str, v: &Value) -> (u16, Value) {
+fn post(path: &str, v: &Value, background: bool) -> (u16, Value) {
     let text = |k: &str| v[k].as_str().unwrap_or("").to_string();
     let list = |k: &str| -> Vec<String> {
         v[k].as_array()
@@ -388,11 +388,30 @@ fn post(path: &str, v: &Value) -> (u16, Value) {
                 &text("due"),
             ) {
                 Ok(t) => {
-                    std::thread::spawn(|| {
+                    // A server answers at once and assigns behind; a one-shot command must
+                    // finish assigning before it exits.
+                    if background {
+                        std::thread::spawn(|| {
+                            let _ = crate::session::dispatch();
+                        });
+                    } else {
                         let _ = crate::session::dispatch();
-                    });
+                    }
                     (200, json!(t))
                 }
+                Err(e) => (400, json!({"error": e.to_string()})),
+            }
+        }
+        "/api/dispatch" => {
+            let (started, closed) = crate::session::dispatch();
+            (200, json!({ "started": started, "closed": closed }))
+        }
+        "/api/session/stop" => {
+            if !text("name").starts_with("pado-") {
+                return (400, json!({"error": "not a pado session"}));
+            }
+            match crate::session::stop(&text("name")) {
+                Ok(()) => (200, json!({"ok": true})),
                 Err(e) => (400, json!({"error": e.to_string()})),
             }
         }
@@ -613,7 +632,7 @@ fn handle(mut stream: TcpStream, token: &Option<String>) {
     };
     let (status, kind, body) = if method == "POST" && ours && allowed {
         let v: Value = serde_json::from_slice(&body_in).unwrap_or(Value::Null);
-        let (code, out) = post(path, &v);
+        let (code, out) = post(path, &v, true);
         (code, "application/json; charset=utf-8", out.to_string())
     } else if method != "GET" {
         (
@@ -651,6 +670,52 @@ fn handle(mut stream: TcpStream, token: &Option<String>) {
         body.len()
     );
     let _ = stream.write_all(body.as_bytes());
+}
+
+#[derive(clap::Args, Debug, Clone)]
+pub struct ApiArgs {
+    /// What to read or change, as the web page would ask: `/api/home`, `/api/orders`, …
+    pub path: String,
+    /// A query value, `key=value` (repeatable)
+    #[arg(long)]
+    pub query: Vec<String>,
+    /// Change something: the JSON body (`-` reads it from standard input)
+    #[arg(long)]
+    pub post: Option<String>,
+}
+
+/// One request answered on standard output, for a program (the IDE) that would rather run a
+/// command than keep a port open. Fails when the answer is an error.
+pub fn api(args: &ApiArgs) -> Result<bool> {
+    if !args.path.starts_with("/api/") {
+        bail!("only `/api/...` can be asked");
+    }
+    let (status, body) = match &args.post {
+        Some(raw) => {
+            let raw = if raw == "-" {
+                let mut s = String::new();
+                std::io::Read::read_to_string(&mut std::io::stdin(), &mut s)?;
+                s
+            } else {
+                raw.clone()
+            };
+            let v: Value = serde_json::from_str(&raw).context("the body is not JSON")?;
+            let (code, out) = post(&args.path, &v, false);
+            (code, out.to_string())
+        }
+        None => {
+            let query: Vec<(String, String)> = args
+                .query
+                .iter()
+                .filter_map(|kv| kv.split_once('='))
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect();
+            let (code, _, body) = route(&args.path, &query);
+            (code, body)
+        }
+    };
+    println!("{body}");
+    Ok(status < 400)
 }
 
 pub fn run(args: &WebArgs, _cwd: &Path) -> Result<bool> {

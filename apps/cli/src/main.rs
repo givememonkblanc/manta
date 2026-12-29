@@ -96,6 +96,8 @@ pub enum Commands {
     Sync(sync::SyncArgs),
     /// The projects on this computer in a browser: tasks, what was accepted, drift, records, rules
     Web(web::WebArgs),
+    /// One answer of the web page's data on standard output, for programs (`/api/home`, `/api/orders`, …)
+    Api(web::ApiArgs),
     /// Put superseded versions (`_v01` … `_v17`) into the archive folder beside the current one; shows the plan unless `--apply`
     Tidy(tidy::TidyArgs),
     /// The private store for agent documents (rules, records): path, status, remote, sync, migrate
@@ -322,6 +324,12 @@ async fn run() -> Result<()> {
     }
     if let Some(Commands::Sync(args)) = &cli.command {
         if !sync::run(args, &workspace)? {
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
+    if let Some(Commands::Api(args)) = &cli.command {
+        if !web::api(args)? {
             std::process::exit(1);
         }
         return Ok(());
