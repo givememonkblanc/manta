@@ -169,7 +169,34 @@ fn drift_cached(key: &str, repo: &Path) -> Value {
     {
         return v.clone();
     }
-    let v = own_json(repo, &["drift", "--json", "--no-sizes", "--no-docs"]);
+    // A one-shot `pado api` has no memory between runs: the survey is also kept on disk,
+    // for five minutes, so asking again does not walk every repository again.
+    let file = rustcode_storage::AppPaths::resolve()
+        .data_dir
+        .join("cache")
+        .join("drift")
+        .join(format!("{key}.json"));
+    let fresh = std::fs::metadata(&file)
+        .ok()
+        .and_then(|m| m.modified().ok())
+        .and_then(|t| t.elapsed().ok())
+        .is_some_and(|d| d.as_secs() < 300);
+    let kept = fresh
+        .then(|| std::fs::read_to_string(&file).ok())
+        .flatten()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok());
+    let v = match kept {
+        Some(v) => v,
+        None => {
+            let v = own_json(repo, &["drift", "--json", "--no-sizes", "--no-docs"]);
+            if let Some(dir) = file.parent()
+                && std::fs::create_dir_all(dir).is_ok()
+            {
+                let _ = std::fs::write(&file, v.to_string());
+            }
+            v
+        }
+    };
     cache.retain(|(k, _, _)| k != key);
     cache.push((key.to_string(), Instant::now(), v.clone()));
     v
@@ -525,6 +552,13 @@ fn route(path: &str, query: &[(String, String)]) -> (u16, &'static str, String) 
             };
             json_ok(out)
         }
+        // What this pado can do, for a program deciding how much to lean on it.
+        "/api/hello" => json_ok(json!({
+            "version": env!("CARGO_PKG_VERSION"),
+            "host": host_name(),
+            "sessions": crate::session::can_hold(),
+            "span": 7,
+        })),
         "/api/home" => json_ok(home()),
         "/api/orders" => {
             json_ok(json!({ "orders": orders(), "span": 7, "open": crate::session::live().len() }))

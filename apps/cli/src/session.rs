@@ -162,6 +162,11 @@ fn tmux_bin() -> Option<PathBuf> {
     local.filter(|p| p.exists())
 }
 
+/// Whether this computer can hold sessions at all.
+pub fn can_hold() -> bool {
+    tmux_bin().is_some()
+}
+
 fn tmux(args: &[&str]) -> Result<String> {
     let bin = tmux_bin()
         .context("tmux is not installed: pado holds sessions in tmux (Linux, macOS, WSL)")?;
