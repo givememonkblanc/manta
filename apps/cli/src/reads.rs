@@ -98,8 +98,13 @@ fn file_for(root: &Path, session: &str) -> PathBuf {
 /// Notes that `session`, working in the checkout at `root`, read `files`. Each is stored with
 /// the main-line commit its content corresponds to (the checkout's merge base with the main
 /// line), so that "has it changed since?" can be answered later.
+/// `PADO_NO_READS` switches the read-set machinery off entirely — the control arm of a measurement.
+fn off() -> bool {
+    std::env::var_os("PADO_NO_READS").is_some()
+}
+
 pub fn record(root: &Path, session: &str, files: &[PathBuf]) {
-    if session.is_empty() || files.is_empty() {
+    if off() || session.is_empty() || files.is_empty() {
         return;
     }
     let Some(base) = base_branch(root) else {
@@ -446,6 +451,22 @@ pub fn notify(
     what: &str,
 ) -> Vec<(String, String, String)> {
     let mut told = Vec::new();
+    if off() {
+        return told;
+    }
+    // The sessions that worked in the submitting checkout need no telling: it is their own change.
+    let own: Vec<String> = std::fs::read_dir(dir_for(main_root))
+        .map(|rd| {
+            rd.flatten()
+                .filter(|e| load(&e.path()).is_some_and(|(r, _)| r == from_root.to_string_lossy()))
+                .filter_map(|e| {
+                    e.path()
+                        .file_stem()
+                        .map(|n| n.to_string_lossy().to_string())
+                })
+                .collect()
+        })
+        .unwrap_or_default();
     let Ok(rd) = std::fs::read_dir(dir_for(main_root)) else {
         return told;
     };
@@ -466,6 +487,14 @@ pub fn notify(
         }
         let hit: Vec<&String> = files.iter().filter(|f| set.contains_key(*f)).collect();
         if hit.is_empty() {
+            continue;
+        }
+        let session_probe = e
+            .path()
+            .file_stem()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_default();
+        if own.contains(&session_probe) {
             continue;
         }
         let session = e
@@ -490,6 +519,13 @@ pub fn notify(
         {
             let _ = writeln!(f, "{msg}");
         }
+        log(
+            main_root,
+            "notice",
+            what,
+            &hit.iter().map(|f| f.as_str()).collect::<Vec<_>>().join(","),
+            &[],
+        );
         told.push((session, root, msg));
     }
     told
