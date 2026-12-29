@@ -54,14 +54,14 @@ pub enum HookCommand {
         #[arg(long)]
         session: Option<String>,
     },
-    /// Before a file is edited: one session per folder, the others take a task folder
+    /// Before a file is edited: sessions share a folder, but one session per file at a time
     PreEdit {
         #[arg(long, value_enum, default_value = "claude")]
         agent: Agent,
         #[arg(long)]
         session: Option<String>,
     },
-    /// The folder rule: `off`, `warn` (only record what would be refused) or `enforce`; no argument shows the record
+    /// The same-file rule: `off`, `warn` (only record what would be refused) or `enforce`; no argument shows the record
     Guard { mode: Option<String> },
     /// Register the hooks with Claude Code, Codex, Antigravity and OpenCode
     Install {
@@ -162,20 +162,29 @@ fn unix_now() -> u64 {
         .unwrap_or(0)
 }
 
-/// Whether `session` may edit `file`, by the rule "one session per working folder".
+/// Whether `session` may edit `file`, by the rule "one session per file at a time".
 ///
-/// A folder (a checkout of a repository) belongs to the session that edits in it; the claim is
-/// renewed by every edit and lapses after `SEAT_SECS`. A second session is told to take a task
-/// folder of its own. Files outside any repository, and files a session creates in its own task
-/// folder, are never refused. Returns the refusal message when the edit breaks the rule.
+/// Sessions share a folder the way people share an office: several at work at once is normal,
+/// and what must not happen is two of them writing the same sheet. A file belongs to the session
+/// that last edited it; the claim is renewed by every edit and lapses after `SEAT_SECS`. Another
+/// session that wants the same file is told who has it. Files outside any repository are never
+/// refused. Returns the refusal message when the edit breaks the rule.
 pub fn seat(file: &Path, session: &str) -> Option<String> {
     let dir = file.parent().filter(|d| d.is_dir())?;
     let root = PathBuf::from(git(dir, &["rev-parse", "--show-toplevel"])?);
     if session.is_empty() {
         return None;
     }
-    let seats = DocsStore::open().project_dir(&root).join("seats");
-    let path = seats.join(format!("{}.txt", slug(&root.to_string_lossy())));
+    let rel = file
+        .strip_prefix(&root)
+        .unwrap_or(file)
+        .to_string_lossy()
+        .to_string();
+    let seats = DocsStore::open()
+        .project_dir(&root)
+        .join("seats")
+        .join(slug(&root.to_string_lossy()));
+    let path = seats.join(format!("{}.txt", crate::rules::fingerprint(&rel)));
     let now = unix_now();
     if let Ok(text) = std::fs::read_to_string(&path) {
         let mut it = text.lines();
@@ -185,15 +194,43 @@ pub fn seat(file: &Path, session: &str) -> Option<String> {
         );
         if holder != session && now.saturating_sub(at) < SEAT_SECS {
             return Some(format!(
-                "pado: another session is working in this folder ({}) and edited here {} minute(s) ago. One session per folder. Take your own: run `pado task start --title \"<what you are doing>\" --agent <your name>` in this project, then make this change in the folder it prints (same relative path). If the project cannot run from a task folder (data or services that live only here), ask the person with `pado approval request` instead of editing here.",
-                root.display(),
+                "pado: another session edited `{rel}` {} minute(s) ago and may still be working on it. Two sessions must not write the same file at the same time. Read the file again now — it has probably changed since you last read it — and then either work on a different file first, or, if your change has to go into this file, take a folder of your own: `pado task start --title \"<what you are doing>\" --agent <your name>`, make the change there and `pado submit`; the two changes are then brought together in order.",
                 now.saturating_sub(at) / 60
             ));
         }
     }
     let _ = std::fs::create_dir_all(&seats);
-    let _ = std::fs::write(&path, format!("{session}\n{now}\n"));
+    let _ = std::fs::write(&path, format!("{session}\n{now}\n{rel}\n"));
     None
+}
+
+/// Files other sessions edited in this folder within the claim window: who else is at work here.
+pub fn neighbours(root: &Path, session: &str) -> Vec<(String, String, u64)> {
+    let seats = DocsStore::open()
+        .project_dir(root)
+        .join("seats")
+        .join(slug(&root.to_string_lossy()));
+    let now = unix_now();
+    let mut out: Vec<(String, String, u64)> = std::fs::read_dir(seats)
+        .map(|rd| {
+            rd.flatten()
+                .filter_map(|e| std::fs::read_to_string(e.path()).ok())
+                .filter_map(|t| {
+                    let l: Vec<&str> = t.lines().collect();
+                    let at = l.get(1)?.parse::<u64>().ok()?;
+                    (l[0] != session && now.saturating_sub(at) < SEAT_SECS).then(|| {
+                        (
+                            l[0].to_string(),
+                            l.get(2).unwrap_or(&"").to_string(),
+                            now.saturating_sub(at) / 60,
+                        )
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    out.sort_by_key(|x| x.2);
+    out
 }
 
 fn guard_log() -> PathBuf {
@@ -569,10 +606,30 @@ pub fn run(command: &HookCommand, cwd: &Path) -> Result<bool> {
             let (input, dir, id) = context(*agent, cwd, session);
             let _ = input;
             remember(&dir, &id);
+            let here = git(&dir, &["rev-parse", "--show-toplevel"]).map(PathBuf::from);
+            let others = here
+                .as_deref()
+                .map(|r| neighbours(r, &id))
+                .unwrap_or_default();
+            let mut around = String::new();
+            if !others.is_empty() {
+                let who: std::collections::BTreeSet<&str> =
+                    others.iter().map(|o| o.0.as_str()).collect();
+                around = format!(
+                    "Other sessions are at work in this folder right now ({}). That is fine — share the folder, but do not edit a file one of them is editing: {}. Commit only the files you changed yourself (name them in `git add`), never `git add -A`.\n",
+                    who.len(),
+                    others
+                        .iter()
+                        .take(12)
+                        .map(|o| format!("{} ({}m ago)", o.1, o.2))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                );
+            }
             // How this project is run comes first: it frames everything below.
             let method = crate::res::method(&dir);
             if *agent != Agent::Agy {
-                println!("{}\n", method.2);
+                println!("{}\n{around}", method.2);
                 // Plain output is added to the session's context (Claude Code, Codex), or
                 // collected by the OpenCode plugin.
                 return crate::rules::run(&crate::rules::RulesCommand::Show, &dir);
@@ -587,7 +644,13 @@ pub fn run(command: &HookCommand, cwd: &Path) -> Result<bool> {
                         .output()
                         .ok()
                 })
-                .map(|o| format!("{}\n\n{}", method.2, String::from_utf8_lossy(&o.stdout)))
+                .map(|o| {
+                    format!(
+                        "{}\n{around}\n{}",
+                        method.2,
+                        String::from_utf8_lossy(&o.stdout)
+                    )
+                })
                 .unwrap_or_default();
             println!(
                 "{}",
@@ -679,7 +742,7 @@ pub fn run(command: &HookCommand, cwd: &Path) -> Result<bool> {
             }
             for (folder, (n, who)) in by_folder {
                 println!(
-                    "  {n:>5} edit(s) by {} session(s) into a folder another session was using: {folder}",
+                    "  {n:>5} edit(s) by {} session(s) of a file another session was working on, in {folder}",
                     who.len()
                 );
             }
