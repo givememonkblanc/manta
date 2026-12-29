@@ -1,4 +1,4 @@
-//! `manta tidy` — put superseded versions away, in any folder.
+//! `pado tidy` — put superseded versions away, in any folder.
 //!
 //! Agents told not to overwrite a document write a new file each time: `목록_v01`, `_v02` …
 //! `_v17`, all left side by side where the person works. Nobody wrote a rule saying where files
@@ -10,7 +10,7 @@
 //! - it reads the **layout** the folder already has (siblings named `2024`, `2025`, `2026`, or
 //!   `01. 계획`, `02. 집행`) and lists what does not follow it.
 //!
-//! `manta tidy` only prints the plan. `--apply` moves files — it never deletes or overwrites —
+//! `pado tidy` only prints the plan. `--apply` moves files — it never deletes or overwrites —
 //! and writes a log so `--undo` can put everything back.
 
 use std::collections::BTreeMap;
@@ -520,7 +520,7 @@ fn human(bytes: u64) -> String {
     }
 }
 
-/// The lines `manta drift` and `manta tidy` both print about versions and layout.
+/// The lines `pado drift` and `pado tidy` both print about versions and layout.
 pub fn render(found: &[Chain], lay: &[Layout]) -> String {
     let mut s = String::new();
     let older: usize = found.iter().map(|c| c.older.len()).sum();
@@ -664,7 +664,7 @@ pub fn run(args: &TidyArgs, workspace: &Path) -> Result<bool> {
     }
     if !args.apply {
         println!(
-            "\nPlan: move {} superseded file(s) into the archive folder beside each current one (`_이전버전/`, or the one already there). Nothing is deleted.\nRun `manta tidy --apply` to do it, `manta tidy --undo` to put them back.",
+            "\nPlan: move {} superseded file(s) into the archive folder beside each current one (`_이전버전/`, or the one already there). Nothing is deleted.\nRun `pado tidy --apply` to do it, `pado tidy --undo` to put them back.",
             moves.len()
         );
         return Ok(true);
@@ -683,7 +683,7 @@ pub fn run(args: &TidyArgs, workspace: &Path) -> Result<bool> {
         DocsStore::open().commit("tidy: moved superseded versions");
     }
     println!(
-        "\nMoved {} file(s) into the archive folder beside each current one; {} left alone because something was already there. `manta tidy --undo` puts them back.",
+        "\nMoved {} file(s) into the archive folder beside each current one; {} left alone because something was already there. `pado tidy --undo` puts them back.",
         done.len(),
         skipped.len()
     );

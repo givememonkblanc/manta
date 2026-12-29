@@ -147,120 +147,135 @@ manta --provider ollama --model qwen3-coder
 
 ---
 
-## Project Rules for Agents (`manta rules`)
+## Pado — configuration management for work done by agents
 
-Coding agents each bring their own habits: stray copies, `_v2` files, new top-level folders. `manta rules` keeps a project's agreements in a private store **outside the code repository** and lets every agent — Claude Code, Codex, Antigravity, OpenCode, Manta — check itself the way it uses `git`. No model or API key is involved.
+Git keeps the history of files. It does not keep track of what goes wrong when many agent sessions work on one project: finished work left on side branches, copies told apart only by name, documents in seventeen versions, nobody knowing which state is current. **Pado** (파도, "wave") is the small tool for that. Agents run it themselves and the agent programs call it at fixed points; people only approve.
+
+`pado` is its own program — no model, no configuration, a fraction of the size of `manta` — and every `pado <command>` below also works as `manta <command>`.
+
+| | |
+|---|---|
+| `pado task` | work that outlives sessions, each in its own folder and branch |
+| `pado submit` | hand finished work back to the main line, now |
+| `pado drift` | where a project's work has drifted apart |
+| `pado tidy` | put superseded document versions away |
+| `pado hook` | the same routine, enforced by Claude Code, Codex, Antigravity and OpenCode |
+| `pado rules` · `note` · `claim` · `docs` | rules, the trail of intent, who is on what, and the private store behind it all |
+
+### Project rules for agents (`pado rules`)
+
+Coding agents each bring their own habits: stray copies, `_v2` files, new top-level folders. `pado rules` keeps a project's agreements in a private store **outside the code repository** and lets every agent — Claude Code, Codex, Antigravity, OpenCode, Manta — check itself the way it uses `git`. No model or API key is involved.
 
 ```sh
-manta rules setup     # once per computer: connect Claude Code, Codex, OpenCode and Antigravity to `manta rules`
-manta rules init      # once per project: derive rules from the current layout; install a local pre-commit hook
-manta rules show      # what an agent reads before starting (global rules, then the project's)
-manta rules check     # exit 1 with a list when changed files break a rule (add --staged in hooks, --commands to run command rules)
-manta rules propose --text "커밋 메시지는 한국어로 쓴다" --why "팀원들이 읽기 쉽다" --reason "the user said so" --global
-manta rules approve --all   # a person at a terminal reviews and accepts pending proposals
+pado rules setup     # once per computer: connect Claude Code, Codex, OpenCode and Antigravity to `pado rules`
+pado rules init      # once per project: derive rules from the current layout; install a local pre-commit hook
+pado rules show      # what an agent reads before starting (global rules, then the project's)
+pado rules check     # exit 1 with a list when changed files break a rule (add --staged in hooks, --commands to run command rules)
+pado rules propose --text "커밋 메시지는 한국어로 쓴다" --why "팀원들이 읽기 쉽다" --reason "the user said so" --global
+pado rules approve --all   # a person at a terminal reviews and accepts pending proposals
 ```
 
-**You do not write AGENTS.md or CLAUDE.md yourself.** `setup` adds one short block to each installed agent's own global instruction file (`~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, `~/.config/opencode/AGENTS.md`, `~/.gemini/AGENTS.md`), keeping whatever is already there. The block only tells the agent to run `manta rules show`, so the rules live in one place: the private documents store described below. From then on you just say a rule in conversation — "from now on, commit messages in Korean" — and the agent files it as a proposal with the reason; you approve it once and every agent in every project follows it.
+**You do not write AGENTS.md or CLAUDE.md yourself.** `setup` adds one short block to each installed agent's own global instruction file (`~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, `~/.config/opencode/AGENTS.md`, `~/.gemini/AGENTS.md`), keeping whatever is already there. The block only tells the agent to run `pado rules show`, so the rules live in one place: the private documents store described below. From then on you just say a rule in conversation — "from now on, commit messages in Korean" — and the agent files it as a proposal with the reason; you approve it once and every agent in every project follows it.
 
 Each rule can carry a `why`, which agents use to judge situations the rule did not foresee. Rules are one of four kinds: `guideline` (told to agents, not checked), `paths-allowed` (new files must fit the agreed layout), `paths-forbidden` (no copies, versions or scratch folders), and `command` (a check that must pass). Agents cannot change the rules: they propose, a person approves, and an unapproved edit of the rules file is itself reported by `check`. The approval step and the hook stop honest mistakes; they are not a security boundary — protect the branch on your Git server if you need one.
 
-### Agent documents are private (`manta docs`)
+### Agent documents are private (`pado docs`)
 
 Rules and records describe how you work and what you decided. They are not code and must not be published with it, so Manta never writes them into a project. They live in a separate folder in your data directory, which is its own Git repository: every change is recorded, and you can synchronise it with a private remote of your choice.
 
 ```sh
-manta docs path            # where this project's documents are (add --global for your own rules)
-manta docs status          # what is stored, the remote, anything not yet synchronised
-manta docs remote me@other-pc:manta-docs.git   # an SSH path or a private repository
-manta docs sync            # merge the remote, then push
-manta docs migrate         # move a `.manta/` folder out of a project into the private store
+pado docs path            # where this project's documents are (add --global for your own rules)
+pado docs status          # what is stored, the remote, anything not yet synchronised
+pado docs remote me@other-pc:manta-docs.git   # an SSH path or a private repository
+pado docs sync            # merge the remote, then push
+pado docs migrate         # move a `.manta/` folder out of a project into the private store
 ```
 
-A project is identified by its Git remote, so the same project on another computer finds the same documents after `manta docs sync`. `manta rules check` reports a `.manta/` folder found inside a code repository as a violation.
+A project is identified by its Git remote, so the same project on another computer finds the same documents after `pado docs sync`. `pado rules check` reports a `.manta/` folder found inside a code repository as a violation.
 
-### Sessions that can see each other (`manta claim`)
+### Sessions that can see each other (`pado claim`)
 
 Several agent sessions often work on one project at the same time. Each avoids the others by making its own folder or branch, which only postpones the collision: two sessions edit the same file, or build the same thing twice, and nobody notices until the merge. A claim is a short note — which area, with what intent — kept in the private store, where every session on the project can read it.
 
 ```sh
-manta claim start --intent "add engine selection" --paths "native/agent/**,src/shared/types.ts" --agent claude
-manta claim list     # what other sessions are doing here
-manta claim check    # exit 1 when the files changed here overlap with another session's
-manta claim done     # withdraw the claim
+pado claim start --intent "add engine selection" --paths "native/agent/**,src/shared/types.ts" --agent claude
+pado claim list     # what other sessions are doing here
+pado claim check    # exit 1 when the files changed here overlap with another session's
+pado claim done     # withdraw the claim
 ```
 
-`start` reports overlapping work and registers the claim anyway: sessions do work side by side, and the two pieces of work meet at `manta submit`, where the one that falls behind re-applies on top of the other. Other Git worktrees of the same repository are inspected directly, so uncommitted work by a session that never claimed anything is reported too. `manta rules show` lists the other sessions, and the routine it prints tells agents to claim before editing — nobody has to run these by hand. Claims not refreshed for 12 hours are shown as stale.
+`start` reports overlapping work and registers the claim anyway: sessions do work side by side, and the two pieces of work meet at `pado submit`, where the one that falls behind re-applies on top of the other. Other Git worktrees of the same repository are inspected directly, so uncommitted work by a session that never claimed anything is reported too. `pado rules show` lists the other sessions, and the routine it prints tells agents to claim before editing — nobody has to run these by hand. Claims not refreshed for 12 hours are shown as stale.
 
-### The trail of intent (`manta note`)
+### The trail of intent (`pado note`)
 
 In agent-driven work the rules hardly change; the intent changes all the time, and that trail normally lives in one session's transcript and nowhere else. A note is what a session leaves behind when a piece of work is done or the direction has turned.
 
 ```sh
-manta note add --title "divide 추가" --intent "나눗셈 함수 추가" \
+pado note add --title "divide 추가" --intent "나눗셈 함수 추가" \
   --decision "0으로 나누면 ValueError (사용자 결정)" --reversed "None을 돌려주는 안" --open "곱셈 함수는 다음에" --agent claude
-manta note list      # the recent trail: what was wanted, decided, given up, and what is still open
+pado note list      # the recent trail: what was wanted, decided, given up, and what is still open
 ```
 
-Notes are Markdown files in the private store (the same format Manta IDE shows as a timeline), with the commits made since the previous note attached. `manta rules show` prints the recent trail, so a new session — in any agent — starts from it without being told: in a trial, one agent recorded that a design had been reversed and one item deferred, and a different agent, given only "continue", read the trail and did the deferred item.
+Notes are Markdown files in the private store (the same format Manta IDE shows as a timeline), with the commits made since the previous note attached. `pado rules show` prints the recent trail, so a new session — in any agent — starts from it without being told: in a trial, one agent recorded that a design had been reversed and one item deferred, and a different agent, given only "continue", read the trail and did the deferred item.
 
-### Where the work has drifted apart (`manta drift`)
+### Where the work has drifted apart (`pado drift`)
 
 Sessions that run side by side avoid each other by copying — a branch, a worktree, a folder with a suffix, a file with a version number — and the copies are rarely brought back together. Later one version is shipped and the work done in the others is missing, and nothing says which is current. Git shows only part of this: a repository whose branches are all merged can still carry a month of uncommitted changes and gigabytes it never tracked.
 
 ```sh
-manta drift          # one screen, read-only
-manta drift --json   # the same report for other tools
+pado drift          # one screen, read-only
+pado drift --json   # the same report for other tools
 ```
 
 It lists (1) branches never merged into the main line, with what each side lacks, (2) work Git does not hold — uncommitted changes and the largest untracked and ignored folders, (3) variants told apart only by name (`build_v31b`, `fix_quic2.py`, `sdkconfig.old`) and look-alike folders next to the project, and (4) worktrees elsewhere, including ones in temporary folders or already gone. It also says when the repository has no remote.
 
-### The task, not the session (`manta task`)
+### The task, not the session (`pado task`)
 
 A session ends; its work should not end with it. A task is a small record in the private store — what is wanted, the branch, the folder, the computer, the state — that outlives every session and reads the same to every agent.
 
 ```sh
-manta task start --title "Add shipping fee" --intent "free above 30000" --agent claude
+pado task start --title "Add shipping fee" --intent "free above 30000" --agent claude
 #   → its own folder (`.manta-work/<id>`, hidden from Git) on its own branch, cut from the current main line;
 #     dependency folders such as `.venv` and `node_modules` are linked in (`--link data,frontend` for more)
-manta submit --done   # from that folder: onto the main line, receipt written, folder and branch removed
-manta task list       # what is still open, and where the work is (computer, folder, branch, what is unsubmitted)
-manta task log        # the ledger: what was accepted when, which commits, which checks — written by manta, not the agent
-manta task drop <id> --reason "..."   # give a task up; a folder holding work that is nowhere else is kept
-manta task gc         # remove folders of tasks whose work is on the main line
+pado submit --done   # from that folder: onto the main line, receipt written, folder and branch removed
+pado task list       # what is still open, and where the work is (computer, folder, branch, what is unsubmitted)
+pado task log        # the ledger: what was accepted when, which commits, which checks — written by manta, not the agent
+pado task drop <id> --reason "..."   # give a task up; a folder holding work that is nowhere else is kept
+pado task gc         # remove folders of tasks whose work is on the main line
 ```
 
 Two sessions started at the same moment **in the same folder**, on the same file, with nothing prepared: each started its own task, both pieces of work reached the main line (the second resolving the conflict with the first), both folders and branches were gone afterwards, and the ledger held two entries.
 
-### Handing work back (`manta submit`)
+### Handing work back (`pado submit`)
 
 Parallel sessions on separate branches are fine; branches that are never brought back are not. The rule that prevents it is simple — one accepted head per project, submit each finished piece at once, accept only work built on the current head, and whoever fell behind re-applies and resubmits:
 
 ```sh
-manta submit                       # refuses a stale base, runs `manta rules check`, fast-forwards the main line
-manta submit --rebase              # re-apply this branch on the new head first; conflicts are reported and nothing changes
-manta submit --check "cargo test"  # extra commands that must pass before acceptance (repeatable)
-manta submit --cleanup             # afterwards remove the branch and its worktree
+pado submit                       # refuses a stale base, runs `pado rules check`, fast-forwards the main line
+pado submit --rebase              # re-apply this branch on the new head first; conflicts are reported and nothing changes
+pado submit --check "cargo test"  # extra commands that must pass before acceptance (repeatable)
+pado submit --cleanup             # afterwards remove the branch and its worktree
 ```
 
 The main line only ever moves by fast-forward: no merge commits, no rewriting. When the main line is checked out in another folder, that checkout is moved forward too (and the submission is refused if uncommitted work there would be overwritten). One submission runs at a time per project. Exit code 2 means "re-apply and submit again"; the routine tells agents to do exactly that rather than start over or copy files.
 
-### Enforced by the harness (`manta hook`)
+### Enforced by the harness (`pado hook`)
 
-A routine in a prompt works when the agent follows it; a system has to work when it does not. Claude Code, Codex and Antigravity call commands at fixed points of a session, and OpenCode loads plugins; `manta hook install` registers the same two checks with all four (`--agent claude|codex|agy|opencode` for one, `--project` to write into the project instead of the home folder; Codex asks you to trust new hooks once with `/hooks`):
+A routine in a prompt works when the agent follows it; a system has to work when it does not. Claude Code, Codex and Antigravity call commands at fixed points of a session, and OpenCode loads plugins; `pado hook install` registers the same two checks with all four (`--agent claude|codex|agy|opencode` for one, `--project` to write into the project instead of the home folder; Codex asks you to trust new hooks once with `/hooks`):
 
 - **session start** — the rules and routine are put into the session's context, whether or not anyone told the agent to read them;
-- **stop** — when a turn is about to end with commits on a side branch that the main line lacks, or with uncommitted changes, the turn does not end: the agent is sent back to `manta submit`, or to `manta submit --hold "<reason>"`, which records why the work must wait (shown by `manta drift`; it covers the current state only). A session answers only for what it added: commits and changes that were already there when it started are left to `manta drift`.
+- **stop** — when a turn is about to end with commits on a side branch that the main line lacks, or with uncommitted changes, the turn does not end: the agent is sent back to `pado submit`, or to `pado submit --hold "<reason>"`, which records why the work must wait (shown by `pado drift`; it covers the current state only). A session answers only for what it added: commits and changes that were already there when it started are left to `pado drift`.
 
 In a trial, two sessions were started at the same time in two worktrees with prompts that never mentioned Manta; both features reached the main line, the second one resolving the conflict with the first. Without the hooks, the same prompts left both features on their branches.
 
-### Documents and plain folders (`manta tidy`)
+### Documents and plain folders (`pado tidy`)
 
-Much agent work is not code: reports, spreadsheets, submissions on a shared drive. Told not to overwrite, an agent writes `목록_v01` … `_v17` side by side, and with no stated filing rule each session files things its own way. `manta drift` works in a plain folder too, and `manta tidy` cleans up without being told the rules:
+Much agent work is not code: reports, spreadsheets, submissions on a shared drive. Told not to overwrite, an agent writes `목록_v01` … `_v17` side by side, and with no stated filing rule each session files things its own way. `pado drift` works in a plain folder too, and `pado tidy` cleans up without being told the rules:
 
 ```sh
-manta tidy            # the plan: which files are superseded, what does not follow the folder's own naming pattern
-manta tidy --apply    # move superseded versions into the archive folder beside the current one (never deletes, never overwrites)
-manta tidy --undo     # put back what the last --apply moved
+pado tidy            # the plan: which files are superseded, what does not follow the folder's own naming pattern
+pado tidy --apply    # move superseded versions into the archive folder beside the current one (never deletes, never overwrites)
+pado tidy --undo     # put back what the last --apply moved
 ```
 
 The current version is picked from the name (version number, date, words like `최종`/`final`, `.bak`) and then the modification time. The archive folder is the one already used nearby (`_이전버전`, `_old`, `archive` …), else `_이전버전`. Files tracked by Git are left alone. The layout is read from what is there: where most sibling folders are named `2024`, `2025`, `2026` or `01. 계획`, `02. 집행`, the ones that are not — and loose files beside them — are listed.

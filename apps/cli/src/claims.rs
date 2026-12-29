@@ -1,4 +1,4 @@
-//! `manta claim` — sessions telling each other what they are working on.
+//! `pado claim` — sessions telling each other what they are working on.
 //!
 //! Several agent sessions often work on the same project at once. Each one avoids the others by
 //! making its own folder or branch, which only postpones the collision: two sessions edit the
@@ -299,7 +299,7 @@ pub fn snapshot_json(repo: &Path) -> serde_json::Value {
     })
 }
 
-/// A short section for `manta rules show`, so an agent sees other sessions without being asked.
+/// A short section for `pado rules show`, so an agent sees other sessions without being asked.
 pub fn summary_for(repo: &Path) -> Option<String> {
     let dir = DocsStore::open().project_dir(repo).join("claims");
     let list = others(&dir, repo);
@@ -313,7 +313,7 @@ pub fn summary_for(repo: &Path) -> Option<String> {
         out.push('\n');
     }
     out.push_str(
-        "Before you edit, declare your own work with `manta claim start --intent \"...\" --paths \"...\"`. If it \
+        "Before you edit, declare your own work with `pado claim start --intent \"...\" --paths \"...\"`. If it \
          reports an overlap, stop and tell the user instead of working around it in a separate folder.\n",
     );
     Some(out)
@@ -358,12 +358,12 @@ pub fn run_in(command: &ClaimCommand, repo: &Path, store: &DocsStore, dir: &Path
                     })
                 })
                 .collect();
-            // Overlap is reported, not refused: sessions do work side by side, and `manta submit`
+            // Overlap is reported, not refused: sessions do work side by side, and `pado submit`
             // is where the two pieces of work meet. `--force` is kept so old instructions still run.
             let _ = force;
             if !conflicts.is_empty() {
                 println!(
-                    "manta claim: {} other session(s) are working on the same files",
+                    "pado claim: {} other session(s) are working on the same files",
                     conflicts.len()
                 );
                 for o in &conflicts {
@@ -375,7 +375,7 @@ pub fn run_in(command: &ClaimCommand, repo: &Path, store: &DocsStore, dir: &Path
                     );
                 }
                 println!(
-                    "Carry on in your own branch or worktree, keep the change small, and `manta submit` as soon as a piece is done. Whoever submits second re-applies on top of the first (`manta submit --rebase`); read what they did to the shared files before you resolve anything."
+                    "Carry on in your own branch or worktree, keep the change small, and `pado submit` as soon as a piece is done. Whoever submits second re-applies on top of the first (`pado submit --rebase`); read what they did to the shared files before you resolve anything."
                 );
             }
             let started = std::fs::read_to_string(&mine)
@@ -399,7 +399,7 @@ pub fn run_in(command: &ClaimCommand, repo: &Path, store: &DocsStore, dir: &Path
             std::fs::create_dir_all(dir)?;
             std::fs::write(&mine, toml::to_string_pretty(&claim)?)?;
             store.commit("claim: start");
-            println!("manta claim: registered. Run `manta claim done` when you finish.");
+            println!("pado claim: registered. Run `pado claim done` when you finish.");
             Ok(true)
         }
         ClaimCommand::List => {
@@ -442,13 +442,13 @@ pub fn run_in(command: &ClaimCommand, repo: &Path, store: &DocsStore, dir: &Path
                 .collect();
             if conflicts.is_empty() {
                 println!(
-                    "manta claim: ok ({} changed file(s), no overlap with other sessions)",
+                    "pado claim: ok ({} changed file(s), no overlap with other sessions)",
                     files.len()
                 );
                 return Ok(true);
             }
             println!(
-                "manta claim: overlap with {} other session(s)",
+                "pado claim: overlap with {} other session(s)",
                 conflicts.len()
             );
             for (c, hit) in &conflicts {
@@ -469,9 +469,9 @@ pub fn run_in(command: &ClaimCommand, repo: &Path, store: &DocsStore, dir: &Path
             if mine.exists() {
                 std::fs::remove_file(&mine)?;
                 store.commit("claim: done");
-                println!("manta claim: withdrawn.");
+                println!("pado claim: withdrawn.");
             } else {
-                println!("manta claim: this session had no claim.");
+                println!("pado claim: this session had no claim.");
             }
             Ok(true)
         }
@@ -621,7 +621,10 @@ mod tests {
             &dir,
         )
         .unwrap();
-        assert!(refused, "overlap is reported, and the claim is still registered");
+        assert!(
+            refused,
+            "overlap is reported, and the claim is still registered"
+        );
         assert_eq!(load_all(&dir).len(), 2);
 
         // A different area is fine, and both are then visible to each other.

@@ -1,0 +1,117 @@
+//! `pado` — configuration management for work done by agents.
+//!
+//! Git keeps the history of files. It does not keep track of the things that go wrong when many
+//! agent sessions work on one project: work left on side branches, copies told apart by name,
+//! documents in seventeen versions, nobody knowing which state is current. `pado` is the small
+//! tool for that, used by agents themselves and by the harness around them:
+//!
+//! - `pado task` — work that outlives sessions, each in its own folder and branch;
+//! - `pado submit` — hand finished work back to the main line, now;
+//! - `pado drift` — where a project's work has drifted apart;
+//! - `pado tidy` — put superseded document versions away;
+//! - `pado hook` — the same routine, enforced by the agent programs;
+//! - `pado rules`, `pado note`, `pado claim`, `pado docs` — rules, the trail of intent, who is
+//!   working on what, and the private store all of this lives in.
+//!
+//! It needs no model and no configuration. The `manta` program carries the same commands.
+
+#[path = "claims.rs"]
+mod claims;
+#[path = "docs.rs"]
+mod docs;
+#[path = "drift.rs"]
+mod drift;
+#[path = "hook.rs"]
+mod hook;
+#[path = "notes.rs"]
+mod notes;
+#[path = "rules.rs"]
+mod rules;
+#[path = "submit.rs"]
+mod submit;
+#[path = "task.rs"]
+mod task;
+#[path = "tidy.rs"]
+mod tidy;
+
+use std::path::PathBuf;
+
+use anyhow::{Context, Result};
+use clap::{Parser, Subcommand};
+
+#[derive(Parser, Debug)]
+#[command(
+    name = "pado",
+    version,
+    about = "Configuration management for work done by agents: tasks, submission, drift, tidy"
+)]
+struct Cli {
+    /// Run as if started in this folder
+    #[arg(long, global = true)]
+    cwd: Option<PathBuf>,
+    #[command(subcommand)]
+    command: Commands,
+}
+
+#[derive(Subcommand, Debug)]
+enum Commands {
+    /// Work that outlives sessions: start (own folder and branch), list, show, drop, gc, log
+    Task {
+        #[command(subcommand)]
+        command: task::TaskCommand,
+    },
+    /// Hand finished work back to the main line: refuses a stale base, runs the checks, fast-forwards
+    Submit(submit::SubmitArgs),
+    /// Where the project's work has drifted apart: unmerged branches, work outside Git, name-only variants
+    Drift(drift::DriftArgs),
+    /// Put superseded versions (`_v01` … `_v17`) into the archive folder beside the current one
+    Tidy(tidy::TidyArgs),
+    /// Commands the agent programs call by themselves: session-start, stop, install
+    Hook {
+        #[command(subcommand)]
+        command: hook::HookCommand,
+    },
+    /// Project rules that agents check themselves: init, show, check, propose, approve
+    Rules {
+        #[command(subcommand)]
+        command: rules::RulesCommand,
+    },
+    /// Record how the intent moved (what was wanted, decided, given up), or read the recent trail
+    Note {
+        #[command(subcommand)]
+        command: notes::NoteCommand,
+    },
+    /// Tell other sessions what this one is working on, and see theirs
+    Claim {
+        #[command(subcommand)]
+        command: claims::ClaimCommand,
+    },
+    /// The private store for agent documents: path, status, remote, sync, migrate
+    Docs {
+        #[command(subcommand)]
+        command: docs::DocsCommand,
+    },
+}
+
+fn main() -> Result<()> {
+    let cli = Cli::parse();
+    let cwd = match cli.cwd {
+        Some(p) => p,
+        None => std::env::current_dir().context("Failed to determine current directory")?,
+    };
+    let ok = match &cli.command {
+        Commands::Task { command } => task::run(command, &cwd)?,
+        Commands::Submit(args) => submit::run(args, &cwd)?,
+        Commands::Drift(args) => drift::run(args, &cwd)?,
+        Commands::Tidy(args) => tidy::run(args, &cwd)?,
+        Commands::Hook { command } => hook::run(command, &cwd)?,
+        Commands::Rules { command } => rules::run(command, &cwd)?,
+        Commands::Note { command } => notes::run(command, &cwd)?,
+        Commands::Claim { command } => claims::run(command, &cwd)?,
+        Commands::Docs { command } => docs::run(command, &cwd)?,
+    };
+    if !ok {
+        std::process::exit(1);
+    }
+    Ok(())
+}

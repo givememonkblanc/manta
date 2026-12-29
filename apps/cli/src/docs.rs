@@ -1,4 +1,4 @@
-//! `manta docs` — the private home of everything written for and by agents.
+//! `pado docs` — the private home of everything written for and by agents.
 //!
 //! Rules, intent and thought records describe how a person or a company works and what they are
 //! thinking. They cannot live in the code repository: a public repository would publish them,
@@ -293,7 +293,7 @@ pub fn run(command: &DocsCommand, cwd: &Path) -> Result<bool> {
             match store.remote() {
                 Some(url) => println!("Remote: {url}"),
                 None => println!(
-                    "Remote: none — documents exist only on this computer (`manta docs remote <url>`)"
+                    "Remote: none — documents exist only on this computer (`pado docs remote <url>`)"
                 ),
             }
             if let Ok(root) = repo_root(cwd) {
@@ -306,7 +306,7 @@ pub fn run(command: &DocsCommand, cwd: &Path) -> Result<bool> {
                 println!("This project: {}{state}", dir.display());
                 if root.join(".manta").is_dir() {
                     println!(
-                        "Warning: this project still has a `.manta/` folder inside the code repository. Run `manta docs migrate`."
+                        "Warning: this project still has a `.manta/` folder inside the code repository. Run `pado docs migrate`."
                     );
                 }
             }
@@ -320,7 +320,7 @@ pub fn run(command: &DocsCommand, cwd: &Path) -> Result<bool> {
             store.ensure()?;
             if looks_public(url) {
                 println!(
-                    "Note: {url} is a public hosting service. Make sure that repository is PRIVATE before `manta docs sync` — these documents contain your instructions and decisions."
+                    "Note: {url} is a public hosting service. Make sure that repository is PRIVATE before `pado docs sync` — these documents contain your instructions and decisions."
                 );
             }
             if store.remote().is_some() {
@@ -328,13 +328,13 @@ pub fn run(command: &DocsCommand, cwd: &Path) -> Result<bool> {
             } else {
                 git(store.root(), &["remote", "add", "origin", url])?;
             }
-            println!("Remote set. Run `manta docs sync` to synchronise.");
+            println!("Remote set. Run `pado docs sync` to synchronise.");
             Ok(true)
         }
         DocsCommand::Sync => {
             store.ensure()?;
             let Some(url) = store.remote() else {
-                bail!("no remote set — run `manta docs remote <url>` first");
+                bail!("no remote set — run `pado docs remote <url>` first");
             };
             store.commit("local changes before sync");
             // A brand-new remote has no branch yet; that is not an error.

@@ -1,10 +1,10 @@
-//! `manta task` — the unit of work is the task, not the session.
+//! `pado task` — the unit of work is the task, not the session.
 //!
 //! A session ends; the work it was doing should not end with it. A task is a small record in the
 //! private store — what is wanted, on which branch, in which folder, on which computer, in what
 //! state — that outlives every session and is the same for every agent. Starting a task gives the
 //! session its own folder on its own branch, cut from the current main line, so sessions never
-//! share a working folder; submitting it (`manta submit --done`) puts the work on the main line,
+//! share a working folder; submitting it (`pado submit --done`) puts the work on the main line,
 //! records a receipt and removes the folder again. What a session did not finish stays visible
 //! as an open task, with the place where the work is, instead of as an unnamed copy.
 //!
@@ -160,7 +160,7 @@ fn main_checkout(dir: &Path) -> Result<PathBuf> {
         dir,
         &["rev-parse", "--path-format=absolute", "--git-common-dir"],
     )
-    .context("`manta task` needs a Git repository")?;
+    .context("`pado task` needs a Git repository")?;
     PathBuf::from(common)
         .parent()
         .map(Path::to_path_buf)
@@ -387,7 +387,7 @@ fn exclude(main: &Path, name: &str) {
     let _ = std::fs::write(&file, format!("{text}{sep}{line}\n"));
 }
 
-/// Called by `manta submit` when work was accepted: writes the ledger entry and, when the branch
+/// Called by `pado submit` when work was accepted: writes the ledger entry and, when the branch
 /// belongs to a task, its receipt. With `done`, the task is closed and its folder removed.
 #[allow(clippy::too_many_arguments)]
 /// Whether a closed task's folder is really gone (a shell standing in it can keep it alive).
@@ -584,7 +584,7 @@ pub fn run(command: &TaskCommand, cwd: &Path) -> Result<bool> {
                 "Use that path for every file you read or change and for every command. Commit there."
             );
             println!(
-                "When the work is finished: `manta submit --done` from that folder. It puts the work on the main line and removes the folder."
+                "When the work is finished: `pado submit --done` from that folder. It puts the work on the main line and removes the folder."
             );
             let others: Vec<Task> = home
                 .load()
@@ -673,7 +673,7 @@ pub fn run(command: &TaskCommand, cwd: &Path) -> Result<bool> {
                 return Ok(true);
             }
             if entries.is_empty() {
-                println!("Nothing has been accepted through `manta submit` yet.");
+                println!("Nothing has been accepted through `pado submit` yet.");
             }
             for e in entries.iter().rev().take(30) {
                 println!(
@@ -783,7 +783,7 @@ mod tests {
                 .contains("not on the main line yet: 1 commit(s)")
         );
 
-        // what `manta submit --done` does after the fast-forward
+        // what `pado submit --done` does after the fast-forward
         sh(&repo, &["merge", "-q", "--ff-only", &a.branch]);
         let head = git(&repo, &["rev-parse", "HEAD"]).unwrap();
         let closed = accepted(

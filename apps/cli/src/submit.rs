@@ -1,4 +1,4 @@
-//! `manta submit` — hand finished work back to the main line, now.
+//! `pado submit` — hand finished work back to the main line, now.
 //!
 //! Parallel sessions each work on their own branch or worktree, and that is fine. What goes wrong
 //! is that the branches are never brought back: weeks later one version is shipped and the work
@@ -10,7 +10,7 @@
 //! - a submission is accepted only if it was built on the current head;
 //! - a session whose base went stale re-applies its work on the new head and submits again.
 //!
-//! `manta submit` is that rule as a command any agent can run: it refuses a stale base (or
+//! `pado submit` is that rule as a command any agent can run: it refuses a stale base (or
 //! rebases with `--rebase`), runs the checks, and fast-forwards the main line. It never rewrites
 //! the main line; a branch that has been apart for long catches up by merging the main line into
 //! itself first, and is then accepted the same way.
@@ -37,7 +37,7 @@ pub struct SubmitArgs {
     /// Command that must succeed before the work is accepted (repeatable), e.g. `--check "cargo test"`
     #[arg(long)]
     pub check: Vec<String>,
-    /// Skip `manta rules check`
+    /// Skip `pado rules check`
     #[arg(long)]
     pub no_rules: bool,
     /// Do not submit: record why this work must stay off the main line for now
@@ -201,7 +201,7 @@ fn shell(dir: &Path, command: &str) -> std::result::Result<(), String> {
 pub fn submit(workspace: &Path, args: &SubmitArgs, lock_path: PathBuf) -> Result<Outcome> {
     let root = git(workspace, &["rev-parse", "--show-toplevel"])
         .map(|s| PathBuf::from(s.trim()))
-        .context("`manta submit` needs a Git repository")?;
+        .context("`pado submit` needs a Git repository")?;
     let branch = git(&root, &["branch", "--show-current"])?
         .trim()
         .to_string();
@@ -279,7 +279,7 @@ pub fn submit(workspace: &Path, args: &SubmitArgs, lock_path: PathBuf) -> Result
         && !o.status.success()
     {
         return Ok(Outcome::CheckFailed {
-            command: "manta rules check".into(),
+            command: "pado rules check".into(),
             output: String::from_utf8_lossy(&o.stdout).trim().to_string(),
         });
     }
@@ -336,7 +336,7 @@ pub fn run(args: &SubmitArgs, workspace: &Path) -> Result<bool> {
         let branch = crate::hook::hold(workspace, reason)?;
         println!("Held: `{branch}` stays off the main line for now — {reason}");
         println!(
-            "This covers the current state only; new work needs `manta submit` or a new hold. Tell the user."
+            "This covers the current state only; new work needs `pado submit` or a new hold. Tell the user."
         );
         return Ok(true);
     }
@@ -370,14 +370,14 @@ pub fn run(args: &SubmitArgs, workspace: &Path) -> Result<bool> {
                         );
                     } else {
                         println!(
-                            "Task {} is done and its branch was removed. Its folder could not be deleted because a program is still standing in it (this shell): leave it, go back to the project folder, and `manta task gc` will remove it.\n  {}",
+                            "Task {} is done and its branch was removed. Its folder could not be deleted because a program is still standing in it (this shell): leave it, go back to the project folder, and `pado task gc` will remove it.\n  {}",
                             t.id, t.workdir
                         );
                     }
                 }
                 (Some(t), false) => {
                     println!(
-                        "Task {} stays open in its folder. When nothing more is coming, `manta submit --done`.",
+                        "Task {} stays open in its folder. When nothing more is coming, `pado submit --done`.",
                         t.id
                     );
                 }
@@ -423,7 +423,7 @@ pub fn run(args: &SubmitArgs, workspace: &Path) -> Result<bool> {
                 println!("Changed on both sides: {}", files.join(", "));
             }
             println!(
-                "Re-apply this work on the new head and submit again: `manta submit --rebase`."
+                "Re-apply this work on the new head and submit again: `pado submit --rebase`."
             );
             println!("Do not start over and do not copy files across: the commits are the work.");
             2
@@ -438,7 +438,7 @@ pub fn run(args: &SubmitArgs, workspace: &Path) -> Result<bool> {
                 "Nothing was changed. Bring `{base}` into this branch yourself: `git merge {base}` (one round of conflicts — the right choice when the branch has been apart for long) or `git rebase {base}` (a short branch)."
             );
             println!(
-                "Resolve each conflict keeping what both sides intended, run the checks, then `manta submit` again. If the two intents cannot both hold, ask the user."
+                "Resolve each conflict keeping what both sides intended, run the checks, then `pado submit` again. If the two intents cannot both hold, ask the user."
             );
             2
         }

@@ -1,4 +1,4 @@
-//! `manta drift` — where the work of a project has drifted apart.
+//! `pado drift` — where the work of a project has drifted apart.
 //!
 //! Sessions that run side by side avoid each other by copying: a new branch, a new worktree, a
 //! folder with a suffix, a file with a version number. The copies are rarely brought back

@@ -1,18 +1,18 @@
-//! `manta hook` — the rules run by the harness, not by the agent's goodwill.
+//! `pado hook` — the rules run by the harness, not by the agent's goodwill.
 //!
 //! A routine written in a prompt works when the agent follows it. A system must also work when
-//! it does not. Claude Code calls commands at fixed points of a session; `manta hook` is what it
+//! it does not. Claude Code calls commands at fixed points of a session; `pado hook` is what it
 //! calls:
 //!
 //! - `session-start` prints the rules and the routine, so every session has read them whether or
 //!   not it was told to;
 //! - `stop` runs when the agent is about to end its turn. If the session leaves commits on a side
 //!   branch that the main line lacks, or uncommitted changes, the turn is not allowed to end:
-//!   the agent is sent back to `manta submit` — or to `manta submit --hold "<reason>"`, which
+//!   the agent is sent back to `pado submit` — or to `pado submit --hold "<reason>"`, which
 //!   records why the work must wait. Either way the state is decided and written down, never
 //!   just left.
 //!
-//! `manta hook install` registers both in a Claude Code settings file.
+//! `pado hook install` registers both in a Claude Code settings file.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -104,7 +104,7 @@ fn hold_path(root: &Path, branch: &str) -> PathBuf {
 pub fn hold(workspace: &Path, reason: &str) -> Result<String> {
     let root = git(workspace, &["rev-parse", "--show-toplevel"])
         .map(PathBuf::from)
-        .context("`manta submit --hold` needs a Git repository")?;
+        .context("`pado submit --hold` needs a Git repository")?;
     let branch = git(&root, &["branch", "--show-current"]).unwrap_or_default();
     let path = hold_path(&root, &branch);
     if let Some(dir) = path.parent() {
@@ -263,17 +263,17 @@ pub fn leftovers(cwd: &Path, session: &str) -> Option<String> {
     .unwrap_or(0);
     if ahead > 0 && apart_before > 0 {
         msg.push_str(&format!(
-            "- You committed on `{branch}`, a branch that was already apart from `{base}` before this session ({apart_before} commit(s) of its own). Do NOT merge or rebase it yourself. Record what you added and that the branch stays separate: `manta submit --hold \"<what this branch is for>\"`, and tell the user.\n"
+            "- You committed on `{branch}`, a branch that was already apart from `{base}` before this session ({apart_before} commit(s) of its own). Do NOT merge or rebase it yourself. Record what you added and that the branch stays separate: `pado submit --hold \"<what this branch is for>\"`, and tell the user.\n"
         ));
         return Some(msg);
     }
     if ahead > 0 {
         msg.push_str(&format!(
-            "- You committed on `{branch}`, which has {ahead} commit(s) that `{base}` does not have. Run `manta submit` now (add `--check \"<the project's test command>\"` when there is one; on `stale base` use `--rebase`).\n"
+            "- You committed on `{branch}`, which has {ahead} commit(s) that `{base}` does not have. Run `pado submit` now (add `--check \"<the project's test command>\"` when there is one; on `stale base` use `--rebase`).\n"
         ));
     }
     msg.push_str(
-        "If this work must not reach the main line yet, record why with `manta submit --hold \"<reason>\"` and tell the user. Then finish your reply.",
+        "If this work must not reach the main line yet, record why with `pado submit --hold \"<reason>\"` and tell the user. Then finish your reply.",
     );
     Some(msg)
 }
@@ -281,10 +281,17 @@ pub fn leftovers(cwd: &Path, session: &str) -> Option<String> {
 /// How the hooks call this program: by its full path, so they work when `manta` is not on the
 /// PATH (a ZIP install keeps it under `resources\\bin`).
 fn program() -> String {
+    // Prefer `pado` when it sits beside the program that is running (the same commands, but a
+    // small program that starts faster than the full agent).
     let exe = std::env::current_exe()
+        .map(|me| {
+            let name = if cfg!(windows) { "pado.exe" } else { "pado" };
+            let sibling = me.with_file_name(name);
+            if sibling.exists() { sibling } else { me }
+        })
         .map(crate::tidy::plain)
         .map(|p| p.to_string_lossy().to_string())
-        .unwrap_or_else(|_| "manta".into());
+        .unwrap_or_else(|_| "pado".into());
     // Hooks are run through whatever shell the agent uses (cmd, PowerShell or Git Bash on
     // Windows). Forward slashes inside quotes are the one spelling all of them accept.
     if cfg!(windows) {
@@ -344,15 +351,15 @@ fn agy_hooks(mut file: Value, program: &str) -> Value {
 }
 
 /// OpenCode has no command hooks; a small plugin calls the same two commands.
-const OPENCODE_PLUGIN: &str = r#"// Installed by `manta hook install`. Puts the Manta rules into every session and keeps a turn
+const OPENCODE_PLUGIN: &str = r#"// Installed by `pado hook install`. Puts the Manta rules into every session and keeps a turn
 // from ending while finished work is off the main line. Remove this file to turn it off.
-const MANTA = __MANTA__
+const PADO = __PADO__
 const nudged = new Set()
 const rulesBySession = new Map()
 
-async function manta($, cwd, args) {
+async function pado($, cwd, args) {
   try {
-    return (await $`${MANTA} ${args}`.cwd(cwd).quiet().nothrow().text()).trim()
+    return (await $`${PADO} ${args}`.cwd(cwd).quiet().nothrow().text()).trim()
   } catch {
     return ""
   }
@@ -363,7 +370,7 @@ export const Manta = async ({ client, $, directory }) => ({
     const id = (_input && _input.sessionID) || "opencode"
     // The system prompt is rebuilt for every model call; ask Manta once per session.
     if (!rulesBySession.has(id)) {
-      rulesBySession.set(id, await manta($, directory, ["hook", "session-start", "--agent", "opencode", "--session", id]))
+      rulesBySession.set(id, await pado($, directory, ["hook", "session-start", "--agent", "opencode", "--session", id]))
     }
     const rules = rulesBySession.get(id)
     if (rules) output.system.push(rules)
@@ -375,7 +382,7 @@ export const Manta = async ({ client, $, directory }) => ({
     if (event.type !== "session.idle") return
     const id = event.properties.sessionID
     if (nudged.has(id)) return
-    const reason = await manta($, directory, ["hook", "stop", "--agent", "opencode", "--session", id])
+    const reason = await pado($, directory, ["hook", "stop", "--agent", "opencode", "--session", id])
     if (!reason) return
     nudged.add(id)
     await client.session.prompt({ path: { id }, body: { parts: [{ type: "text", text: reason }] } })
@@ -431,7 +438,7 @@ fn install_one(agent: Agent, cwd: &Path, project: bool, dry_run: bool) -> Result
         Agent::Agy => serde_json::to_string_pretty(&agy_hooks(existing(), &program))? + "\n",
         // The plugin runs the program without a shell, so it takes the bare path.
         Agent::Opencode => OPENCODE_PLUGIN.replace(
-            "__MANTA__",
+            "__PADO__",
             &serde_json::to_string(program.trim_matches('"'))?,
         ),
         Agent::All => unreachable!(),
@@ -636,11 +643,11 @@ mod tests {
             stop[1]["hooks"][0]["command"],
             "\"C:\\Program Files\\manta.exe\" hook stop --agent claude"
         );
-        let agy = agy_hooks(json!({"lint": {"Stop": []}}), "manta");
+        let agy = agy_hooks(json!({"lint": {"Stop": []}}), "pado");
         assert!(agy["lint"].is_object(), "other named hooks are kept");
         assert_eq!(
             agy["manta"]["Stop"][0]["command"],
-            "manta hook stop --agent agy"
+            "pado hook stop --agent agy"
         );
     }
 }

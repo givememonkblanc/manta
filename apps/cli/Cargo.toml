@@ -7,6 +7,11 @@ edition.workspace = true
 name = "manta"
 path = "src/main.rs"
 
+# The configuration-management commands on their own: small, no model, no agent runtime.
+[[bin]]
+name = "pado"
+path = "src/pado.rs"
+
 [dependencies]
 uuid.workspace = true
 anyhow.workspace = true

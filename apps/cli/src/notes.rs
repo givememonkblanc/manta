@@ -1,4 +1,4 @@
-//! `manta note` — the agent writes down how the intent moved, by itself.
+//! `pado note` — the agent writes down how the intent moved, by itself.
 //!
 //! In agent-driven work the rules hardly change; what changes constantly is the intent. People
 //! find out what they want by looking at results, so the direction turns many times a day, and
@@ -283,7 +283,7 @@ pub fn render(notes: &[Note], limit: usize) -> String {
     out
 }
 
-/// A section for `manta rules show`, so the trail reaches every new session automatically.
+/// A section for `pado rules show`, so the trail reaches every new session automatically.
 pub fn summary_for(repo: &Path) -> Option<String> {
     let dir = DocsStore::open().project_dir(repo).join(NOTES_DIR);
     let notes = load_all(&dir);
@@ -387,7 +387,7 @@ pub fn run_in(
                     && !earlier.iter().any(|n| &n.id == id)
                 {
                     bail!(
-                        "--reversed refers to `{id}`, which is not an existing note (see `manta note list`)"
+                        "--reversed refers to `{id}`, which is not an existing note (see `pado note list`)"
                     );
                 }
             }
@@ -412,7 +412,7 @@ pub fn run_in(
             std::fs::write(dir.join(format!("{}.md", note.id)), note.to_markdown())?;
             store.commit(&format!("note: {}", one_line(title)));
             println!(
-                "manta note: recorded {} (private store, not in the project).",
+                "pado note: recorded {} (private store, not in the project).",
                 note.id
             );
             Ok(true)
