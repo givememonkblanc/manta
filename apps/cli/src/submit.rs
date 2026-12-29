@@ -11,8 +11,9 @@
 //! - a session whose base went stale re-applies its work on the new head and submits again.
 //!
 //! `manta submit` is that rule as a command any agent can run: it refuses a stale base (or
-//! rebases with `--rebase`), runs the checks, and fast-forwards the main line. It never creates a
-//! merge commit and never rewrites the main line.
+//! rebases with `--rebase`), runs the checks, and fast-forwards the main line. It never rewrites
+//! the main line; a branch that has been apart for long catches up by merging the main line into
+//! itself first, and is then accepted the same way.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -355,15 +356,15 @@ pub fn run(args: &SubmitArgs, workspace: &Path) -> Result<bool> {
         }
         Outcome::Conflict { base, files } => {
             println!(
-                "Not accepted: re-applying on `{base}` conflicts in {} file(s): {}",
+                "Not accepted: re-applying on `{base}` conflicts, first in {} file(s): {}",
                 files.len(),
                 files.join(", ")
             );
             println!(
-                "Nothing was changed. Run `git rebase {base}`, resolve each conflict keeping what both sides intended,"
+                "Nothing was changed. Bring `{base}` into this branch yourself: `git merge {base}` (one round of conflicts — the right choice when the branch has been apart for long) or `git rebase {base}` (a short branch)."
             );
             println!(
-                "`git rebase --continue`, then `manta submit` again. If the two intents cannot both hold, ask the user."
+                "Resolve each conflict keeping what both sides intended, run the checks, then `manta submit` again. If the two intents cannot both hold, ask the user."
             );
             2
         }
