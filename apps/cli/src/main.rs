@@ -9,6 +9,7 @@ mod rules;
 mod runtime;
 mod session;
 mod submit;
+mod sync;
 mod task;
 mod tidy;
 mod web;
@@ -90,6 +91,8 @@ pub enum Commands {
         #[command(subcommand)]
         command: res::MethodCommand,
     },
+    /// Merge another computer's records into ours without conflicts (a folder, or `user@host`)
+    Sync(sync::SyncArgs),
     /// The projects on this computer in a browser: tasks, what was accepted, drift, records, rules
     Web(web::WebArgs),
     /// Put superseded versions (`_v01` … `_v17`) into the archive folder beside the current one; shows the plan unless `--apply`
@@ -312,6 +315,12 @@ async fn run() -> Result<()> {
     }
     if let Some(Commands::Method { command }) = &cli.command {
         if !res::run_method(command, &workspace)? {
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
+    if let Some(Commands::Sync(args)) = &cli.command {
+        if !sync::run(args, &workspace)? {
             std::process::exit(1);
         }
         return Ok(());

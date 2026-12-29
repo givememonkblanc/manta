@@ -704,9 +704,12 @@ pub fn run_res(command: &ResCommand, _cwd: &Path) -> Result<bool> {
         }
         ResCommand::Release { name } => {
             let file = holds_dir().join(format!("{}.toml", slug(name)));
-            if std::fs::remove_file(&file).is_err() {
+            if !holds().iter().any(|h| h.name == *name) {
                 bail!("`{name}` is not held on this computer");
             }
+            // Not deleted but marked released: a deletion cannot be told apart from "never heard
+            // of it" when computers exchange records, and the hold would come back.
+            std::fs::write(&file, format!("released = {}\n", now()))?;
             DocsStore::open().commit("res: release");
             println!("`{name}` released.");
             Ok(true)

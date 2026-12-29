@@ -164,7 +164,8 @@ Git keeps the history of files. It does not keep track of what goes wrong when m
 | `pado approval` | a decision an agent asks the person for, and waits on |
 | `pado res` · `access` | the hardware, ports and containers sessions share, and where things are reached |
 | `pado method` | how the project is run: `trunk`, `gated` or `release` |
-| `pado web` | all of it per project in a browser, laid out like a code-hosting site |
+| `pado sync` | merge another computer's records into ours, without conflicts |
+| `pado web` | all of it in a browser: orders, approvals, who is at work, resources |
 | `pado rules` · `note` · `claim` · `docs` | rules, the trail of intent, who is on what, and the private store behind it all |
 
 ### Orders, not sessions (`pado order`, `pado session`)
@@ -180,6 +181,26 @@ pado session send pado-<id> "..."        # say something to it
 ```
 
 Pado assigns a session to a waiting order as soon as one is free, at most seven at a time (the span one person directs), holds it in tmux so it can be watched and spoken to whatever agent it is, and closes it when the order is done. `pado session start` is the same door for opening a session by hand: it refuses without a project, an order, an engine and a mode. On the site, **Orders** has the form, the queue, each session's screen, buttons to answer a permission prompt, and a box to speak to the session.
+
+### Several computers, no conflicts (`pado sync`)
+
+Each computer writes its own copy of the store, and they meet in no particular order. So that meeting never needs a person, every kind of record merges by a rule that gives the same result whichever side merges into which, however often (a state-based CRDT):
+
+| record | rule |
+|---|---|
+| ledgers, notes, added addresses | only grow: the union of both sides |
+| orders and tasks | only move forward: the copy further along wins (planned < active < submitted < done), receipts are united |
+| approvals | a decision beats waiting; of two decisions the earlier one stands, and a tie goes to the refusal |
+| places and holds | belong to one computer: its own copy is the truth, and a released hold is marked released, not deleted, so the release travels |
+| claims on files, session baselines | one computer's running sessions only: not replicated |
+
+```sh
+pado sync ryzen395@100.83.134.111          # fetch that computer's records over SSH and merge them into ours
+pado sync ryzen395@100.83.134.111 --push   # and hand ours over for it to merge the same way
+pado sync /mnt/backup/pado-store           # or merge a copy in a folder
+```
+
+Source code is deliberately not merged this way: text can be joined without conflict and still be broken code. Code meets at `pado submit`, in order.
 
 ### The site (`pado web`)
 

@@ -34,6 +34,8 @@ mod rules;
 mod session;
 #[path = "submit.rs"]
 mod submit;
+#[path = "sync.rs"]
+mod sync;
 #[path = "task.rs"]
 mod task;
 #[path = "tidy.rs"]
@@ -103,6 +105,8 @@ enum Commands {
         #[command(subcommand)]
         command: res::MethodCommand,
     },
+    /// Merge another computer's records into ours without conflicts (a folder, or `user@host`)
+    Sync(sync::SyncArgs),
     /// The projects on this computer in a browser: tasks, what was accepted, drift, records, rules
     Web(web::WebArgs),
     /// Commands the agent programs call by themselves: session-start, stop, install
@@ -149,6 +153,7 @@ fn main() -> Result<()> {
         Commands::Access { command } => res::run_access(command, &cwd)?,
         Commands::Approval { command } => res::run_approval(command, &cwd)?,
         Commands::Method { command } => res::run_method(command, &cwd)?,
+        Commands::Sync(args) => sync::run(args, &cwd)?,
         Commands::Web(args) => web::run(args, &cwd)?,
         Commands::Hook { command } => hook::run(command, &cwd)?,
         Commands::Rules { command } => rules::run(command, &cwd)?,
