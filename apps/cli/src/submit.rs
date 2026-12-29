@@ -40,6 +40,9 @@ pub struct SubmitArgs {
     /// Skip `manta rules check`
     #[arg(long)]
     pub no_rules: bool,
+    /// Do not submit: record why this work must stay off the main line for now
+    #[arg(long, value_name = "REASON")]
+    pub hold: Option<String>,
     /// After acceptance, delete this branch (and its worktree, when run from another folder)
     #[arg(long)]
     pub cleanup: bool,
@@ -307,6 +310,14 @@ pub fn submit(workspace: &Path, args: &SubmitArgs, lock_path: PathBuf) -> Result
 /// Prints the outcome with what to do next. Exit code: 0 accepted or nothing to do, 2 stale base
 /// or conflict (re-apply and submit again), 1 anything else.
 pub fn run(args: &SubmitArgs, workspace: &Path) -> Result<bool> {
+    if let Some(reason) = &args.hold {
+        let branch = crate::hook::hold(workspace, reason)?;
+        println!("Held: `{branch}` stays off the main line for now — {reason}");
+        println!(
+            "This covers the current state only; new work needs `manta submit` or a new hold. Tell the user."
+        );
+        return Ok(true);
+    }
     let lock = DocsStore::open().project_dir(workspace).join("submit.lock");
     let code = match submit(workspace, args, lock)? {
         Outcome::Accepted { base, commits } => {
@@ -458,6 +469,7 @@ mod tests {
             rebase: false,
             check: vec![],
             no_rules: true,
+            hold: None,
             cleanup: false,
         }
     }

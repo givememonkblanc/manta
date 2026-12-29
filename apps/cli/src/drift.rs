@@ -663,6 +663,9 @@ pub fn render(r: &Report) -> String {
                 "  {:<32} {:>4} commit(s) only here, lacks {:>4} from `{}`, {:>4} file(s) differ, last {}",
                 b.name, b.ahead, b.behind, r.base, b.files, b.last_commit
             ));
+            if let Some(why) = crate::hook::held(Path::new(&r.root), &b.name) {
+                line(format!("      held on purpose: {why}"));
+            }
         }
         more(r.branches.len()).map(&mut line);
 

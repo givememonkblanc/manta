@@ -1,6 +1,7 @@
 mod claims;
 mod docs;
 mod drift;
+mod hook;
 mod modes;
 mod notes;
 mod rules;
@@ -43,6 +44,11 @@ pub enum Commands {
     },
     /// Where the project's work has drifted apart: unmerged branches, work outside Git, name-only variants, stray worktrees
     Drift(drift::DriftArgs),
+    /// Commands the agent harness calls by itself (Claude Code hooks): session-start, stop, install
+    Hook {
+        #[command(subcommand)]
+        command: hook::HookCommand,
+    },
     /// Hand finished work back to the main line: refuses a stale base, runs the checks, fast-forwards
     Submit(submit::SubmitArgs),
     /// Put superseded versions (`_v01` … `_v17`) into the archive folder beside the current one; shows the plan unless `--apply`
@@ -211,6 +217,12 @@ async fn run() -> Result<()> {
     }
     if let Some(Commands::Drift(args)) = &cli.command {
         if !drift::run(args, &workspace)? {
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
+    if let Some(Commands::Hook { command }) = &cli.command {
+        if !hook::run(command, &workspace)? {
             std::process::exit(1);
         }
         return Ok(());

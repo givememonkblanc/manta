@@ -227,6 +227,15 @@ manta submit --cleanup             # afterwards remove the branch and its worktr
 
 The main line only ever moves by fast-forward: no merge commits, no rewriting. When the main line is checked out in another folder, that checkout is moved forward too (and the submission is refused if uncommitted work there would be overwritten). One submission runs at a time per project. Exit code 2 means "re-apply and submit again"; the routine tells agents to do exactly that rather than start over or copy files.
 
+### Enforced by the harness (`manta hook`)
+
+A routine in a prompt works when the agent follows it; a system has to work when it does not. Claude Code calls commands at fixed points of a session, and `manta hook install` registers two (in `~/.claude/settings.json`, or the project's with `--project`):
+
+- **session start** — the rules and routine are put into the session's context, whether or not anyone told the agent to read them;
+- **stop** — when a turn is about to end with commits on a side branch that the main line lacks, or with uncommitted changes, the turn does not end: the agent is sent back to `manta submit`, or to `manta submit --hold "<reason>"`, which records why the work must wait (shown by `manta drift`; it covers the current state only).
+
+In a trial, two sessions were started at the same time in two worktrees with prompts that never mentioned Manta; both features reached the main line, the second one resolving the conflict with the first. Without the hooks, the same prompts left both features on their branches.
+
 ### Documents and plain folders (`manta tidy`)
 
 Much agent work is not code: reports, spreadsheets, submissions on a shared drive. Told not to overwrite, an agent writes `목록_v01` … `_v17` side by side, and with no stated filing rule each session files things its own way. `manta drift` works in a plain folder too, and `manta tidy` cleans up without being told the rules:
