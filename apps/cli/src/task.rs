@@ -311,14 +311,11 @@ pub fn start(
             let _ = std::fs::create_dir_all(parent);
         }
         exclude(&main, &name);
-        #[cfg(unix)]
-        let _ = std::os::unix::fs::symlink(&from, &to);
-        #[cfg(windows)]
-        let _ = if from.is_dir() {
-            std::os::windows::fs::symlink_dir(&from, &to)
-        } else {
-            std::os::windows::fs::symlink_file(&from, &to)
-        };
+        if !link_into(&from, &to) {
+            eprintln!(
+                "warning: could not link `{name}` into the task folder. Commands that need it will fail there: install it in that folder, or (Windows) turn on Developer Mode so links can be made."
+            );
+        }
     }
     let task = Task {
         id,
@@ -336,6 +333,32 @@ pub fn start(
     };
     home.save(&task)?;
     Ok(task)
+}
+
+/// Makes `to` point at `from`. On Windows a symbolic link needs a privilege most accounts lack, so
+/// a folder falls back to a junction, which does not.
+fn link_into(from: &Path, to: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(from, to).is_ok()
+    }
+    #[cfg(windows)]
+    {
+        let linked = if from.is_dir() {
+            std::os::windows::fs::symlink_dir(from, to).is_ok()
+        } else {
+            std::os::windows::fs::symlink_file(from, to).is_ok()
+        };
+        linked
+            || (from.is_dir()
+                && Command::new("cmd")
+                    .args(["/C", "mklink", "/J"])
+                    .arg(to)
+                    .arg(from)
+                    .output()
+                    .map(|o| o.status.success())
+                    .unwrap_or(false))
+    }
 }
 
 /// A linked folder is a symlink in the worktree, which `name/` in `.gitignore` does not cover;
@@ -366,6 +389,12 @@ fn exclude(main: &Path, name: &str) {
 
 /// Called by `manta submit` when work was accepted: writes the ledger entry and, when the branch
 /// belongs to a task, its receipt. With `done`, the task is closed and its folder removed.
+#[allow(clippy::too_many_arguments)]
+/// Whether a closed task's folder is really gone (a shell standing in it can keep it alive).
+pub fn folder_gone(task: &Task) -> bool {
+    !Path::new(&task.workdir).exists()
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn accepted(
     home: &Home,
@@ -420,7 +449,7 @@ pub fn accepted(
         };
         let _ = home.save(x);
         if done {
-            remove_folder(repo, x);
+            let _ = remove_folder(repo, x);
         }
     }
     DocsStore::open().commit("submit: accepted onto the main line");
@@ -429,12 +458,20 @@ pub fn accepted(
 
 /// Removes a task's worktree and branch. Only called when its work is on the main line or the
 /// task was dropped with nothing unsubmitted.
-fn remove_folder(repo: &Path, task: &Task) {
+fn remove_folder(repo: &Path, task: &Task) -> bool {
     let Ok(main) = main_checkout(repo) else {
-        return;
+        return false;
     };
     let _ = git(&main, &["worktree", "remove", "--force", &task.workdir]);
+    let _ = git(&main, &["worktree", "prune"]);
     let _ = git(&main, &["branch", "-D", &task.branch]);
+    // Git may leave the folder itself behind (on Windows a folder that is some program's
+    // current directory cannot be deleted). Whatever is left holds nothing tracked.
+    let dir = Path::new(&task.workdir);
+    if dir.exists() && !dir.join(".git").exists() {
+        let _ = std::fs::remove_dir_all(dir);
+    }
+    !dir.exists()
 }
 
 /// Commits on the task's branch that the main line lacks, and uncommitted files in its folder.
@@ -597,7 +634,7 @@ pub fn run(command: &TaskCommand, cwd: &Path) -> Result<bool> {
             t.updated = now();
             home.save(&t)?;
             if ahead == 0 && dirty == 0 {
-                remove_folder(cwd, &t);
+                let _ = remove_folder(cwd, &t);
                 println!("Task {} dropped; its folder and branch were removed.", t.id);
             } else {
                 println!(
@@ -617,7 +654,7 @@ pub fn run(command: &TaskCommand, cwd: &Path) -> Result<bool> {
                 let (ahead, dirty) = unsubmitted(cwd, &t);
                 let finished = t.state == "done" || t.state == "submitted" || t.state == "dropped";
                 if finished && ahead == 0 && dirty == 0 {
-                    remove_folder(cwd, &t);
+                    let _ = remove_folder(cwd, &t);
                     if t.state == "submitted" {
                         t.state = "done".into();
                         home.save(&t)?;

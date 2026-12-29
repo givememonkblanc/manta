@@ -86,6 +86,9 @@ pub struct TidyArgs {
     /// Name of the archive folder (default: the one already used here, else `_이전버전`)
     #[arg(long)]
     pub archive: Option<String>,
+    /// Also move the chains whose current version could not be told from the names
+    #[arg(long)]
+    pub all: bool,
     /// Print the plan as JSON
     #[arg(long)]
     pub json: bool,
@@ -99,6 +102,10 @@ pub struct Chain {
     pub current: String,
     pub older: Vec<String>,
     pub older_bytes: u64,
+    /// Set when the names do not say which file is newer (`…_최종_수정` beside `…_v03_261210`):
+    /// the other candidate. The current one was then picked by modification time, and the
+    /// chain is left alone unless asked for.
+    pub uncertain: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -115,6 +122,15 @@ pub struct Layout {
 pub struct Move {
     pub from: String,
     pub to: String,
+}
+
+/// `canonicalize` on Windows returns `\\\\?\\C:\\…`; show and store the ordinary form.
+pub fn plain(path: PathBuf) -> PathBuf {
+    let text = path.to_string_lossy();
+    match text.strip_prefix(r"\\?\") {
+        Some(rest) if !rest.starts_with("UNC") => PathBuf::from(rest),
+        _ => path,
+    }
 }
 
 /// Version marker carried by a name token, if any: (class, number). Class 0 marks an older copy,
@@ -277,6 +293,25 @@ pub fn chains(root: &Path) -> Vec<Chain> {
                 continue;
             }
             members.sort_by(|a, b| a.0.cmp(&b.0));
+            // A word like `최종` and a version number are two different scales. When the file the
+            // words put on top is not also the highest number, the name cannot settle it.
+            let top = members.len() - 1;
+            let numbered = (0..members.len())
+                .filter(|i| members[*i].0.class >= 1)
+                .max_by_key(|i| (members[*i].0.version, members[*i].0.date));
+            let mut uncertain = None;
+            if let Some(n) = numbered
+                && n != top
+                && (members[n].0.version, members[n].0.date)
+                    > (members[top].0.version, members[top].0.date)
+            {
+                uncertain = Some(members[n].1.name.clone());
+                if members[n].0.mtime > members[top].0.mtime {
+                    uncertain = Some(members[top].1.name.clone());
+                    let newer = members.remove(n);
+                    members.push(newer);
+                }
+            }
             let current = members.pop().map(|m| m.1.name.clone()).unwrap_or_default();
             out.push(Chain {
                 dir: dir
@@ -288,6 +323,7 @@ pub fn chains(root: &Path) -> Vec<Chain> {
                 current,
                 older_bytes: members.iter().map(|m| m.1.bytes).sum(),
                 older: members.iter().map(|m| m.1.name.clone()).collect(),
+                uncertain,
             });
         }
     }
@@ -424,10 +460,10 @@ fn tracked(root: &Path) -> std::collections::HashSet<PathBuf> {
 }
 
 /// The moves that would put every superseded version into the archive folder beside it.
-pub fn plan(root: &Path, found: &[Chain], archive: &Option<String>) -> Vec<Move> {
+pub fn plan(root: &Path, found: &[Chain], archive: &Option<String>, all: bool) -> Vec<Move> {
     let keep = tracked(root);
     let mut moves = Vec::new();
-    for c in found {
+    for c in found.iter().filter(|c| all || c.uncertain.is_none()) {
         let dir = root.join(&c.dir);
         let name_of_archive = archive_for(root, &dir, archive);
         for name in &c.older {
@@ -498,13 +534,35 @@ pub fn render(found: &[Chain], lay: &[Layout]) -> String {
     for c in found.iter().take(ROWS) {
         let dir = if c.dir.is_empty() { "." } else { &c.dir };
         s.push_str(&format!(
-            "  x{:<3} {}\n",
+            "  x{:<3} {}{}\n",
             c.older.len() + 1,
-            Path::new(dir).join(&c.current).display()
+            Path::new(dir).join(&c.current).display(),
+            match &c.uncertain {
+                Some(other) => format!("   ?? or is it `{other}`"),
+                None => String::new(),
+            }
         ));
     }
     if found.len() > ROWS {
         s.push_str(&format!("  ... and {} more\n", found.len() - ROWS));
+    }
+    let unsure = found.iter().filter(|c| c.uncertain.is_some()).count();
+    if unsure > 0 {
+        s.push_str(&format!(
+            "  WARNING: {unsure} of these cannot be decided from the names (a word like `최종` beside a version number). The one modified last is shown as current. They are left alone unless you add `--all` — check them first.\n"
+        ));
+        for c in found
+            .iter()
+            .filter(|c| c.uncertain.is_some())
+            .skip(ROWS.min(found.len()))
+        {
+            let dir = if c.dir.is_empty() { "." } else { &c.dir };
+            s.push_str(&format!(
+                "    {}   ?? or `{}`\n",
+                Path::new(dir).join(&c.current).display(),
+                c.uncertain.clone().unwrap_or_default()
+            ));
+        }
     }
     let strays: usize = lay.iter().map(|l| l.strays.len()).sum();
     let loose: usize = lay.iter().map(|l| l.loose_files).sum();
@@ -545,9 +603,11 @@ pub fn render(found: &[Chain], lay: &[Layout]) -> String {
 }
 
 pub fn run(args: &TidyArgs, workspace: &Path) -> Result<bool> {
-    let root = workspace
-        .canonicalize()
-        .context("cannot open this folder")?;
+    let root = plain(
+        workspace
+            .canonicalize()
+            .context("cannot open this folder")?,
+    );
     let logs = log_dir(&root);
     if args.undo {
         let mut files: Vec<PathBuf> = std::fs::read_dir(&logs)
@@ -572,6 +632,12 @@ pub fn run(args: &TidyArgs, workspace: &Path) -> Result<bool> {
             })
             .collect();
         let (done, skipped) = apply(&back);
+        // Archive folders that held nothing else were made by `--apply`; take them away again.
+        for m in &done {
+            if let Some(dir) = Path::new(&m.from).parent() {
+                let _ = std::fs::remove_dir(dir);
+            }
+        }
         std::fs::rename(&last, last.with_extension("undone"))?;
         println!(
             "Put back {} file(s); {} could not be moved.",
@@ -581,7 +647,7 @@ pub fn run(args: &TidyArgs, workspace: &Path) -> Result<bool> {
         return Ok(skipped.is_empty());
     }
     let found = chains(&root);
-    let moves = plan(&root, &found, &args.archive);
+    let moves = plan(&root, &found, &args.archive, args.all);
     if args.json {
         println!(
             "{}",
@@ -685,7 +751,7 @@ mod tests {
             (found[1].dir.as_str(), found[1].current.as_str()),
             ("sub", "계획서_v02.hwpx")
         );
-        let moves = plan(&t.0, &found, &None);
+        let moves = plan(&t.0, &found, &None, false);
         assert_eq!(moves.len(), 3);
         let (done, skipped) = apply(&moves);
         assert_eq!((done.len(), skipped.len()), (3, 0));
@@ -708,12 +774,36 @@ mod tests {
     }
 
     #[test]
+    fn a_final_word_beside_a_higher_number_is_not_decided_by_the_name() {
+        let t = temp("unsure");
+        touch(&t.0.join("보고서_최종_수정.docx"));
+        touch(&t.0.join("보고서_v03_261210.docx"));
+        touch(&t.0.join("계획_v01.hwpx"));
+        touch(&t.0.join("계획_v02_최종.hwpx"));
+        let found = chains(&t.0);
+        let report = found.iter().find(|c| c.stem.starts_with("보고서")).unwrap();
+        assert!(report.uncertain.is_some(), "word vs number: flagged");
+        let plan_ = found.iter().find(|c| c.stem.starts_with("계획")).unwrap();
+        assert_eq!(
+            (plan_.current.as_str(), &plan_.uncertain),
+            ("계획_v02_최종.hwpx", &None)
+        );
+        assert_eq!(
+            plan(&t.0, &found, &None, false).len(),
+            1,
+            "the uncertain chain is left alone"
+        );
+        assert_eq!(plan(&t.0, &found, &None, true).len(), 2);
+        assert!(render(&found, &[]).contains("WARNING: 1 of these"));
+    }
+
+    #[test]
     fn apply_never_overwrites() {
         let t = temp("over");
         touch(&t.0.join("a_v1.txt"));
         touch(&t.0.join("a_v2.txt"));
         touch(&t.0.join("_old/a_v1.txt"));
-        let moves = plan(&t.0, &chains(&t.0), &None);
+        let moves = plan(&t.0, &chains(&t.0), &None, false);
         assert!(
             moves[0].to.ends_with("_old/a_v1.txt"),
             "reuses the archive folder already there"

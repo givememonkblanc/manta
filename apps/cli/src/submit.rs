@@ -363,10 +363,17 @@ pub fn run(args: &SubmitArgs, workspace: &Path) -> Result<bool> {
             );
             match (&task, args.done) {
                 (Some(t), true) => {
-                    println!(
-                        "Task {} is done; its folder and branch were removed. Go back to the project folder for anything further.",
-                        t.id
-                    );
+                    if crate::task::folder_gone(t) {
+                        println!(
+                            "Task {} is done; its folder and branch were removed. Go back to the project folder for anything further.",
+                            t.id
+                        );
+                    } else {
+                        println!(
+                            "Task {} is done and its branch was removed. Its folder could not be deleted because a program is still standing in it (this shell): leave it, go back to the project folder, and `manta task gc` will remove it.\n  {}",
+                            t.id, t.workdir
+                        );
+                    }
                 }
                 (Some(t), false) => {
                     println!(

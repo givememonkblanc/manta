@@ -520,9 +520,11 @@ fn sibling_copies(root: &Path) -> Vec<String> {
 pub fn survey(workspace: &Path, args: &DriftArgs) -> Result<Report> {
     let Ok(top) = git(workspace, &["rev-parse", "--show-toplevel"]) else {
         // A plain folder (documents, a shared drive): only names and versions can be read.
-        let root = workspace
-            .canonicalize()
-            .context("cannot open this folder")?;
+        let root = crate::tidy::plain(
+            workspace
+                .canonicalize()
+                .context("cannot open this folder")?,
+        );
         let mut r = Report {
             root: root.display().to_string(),
             ..Report::default()

@@ -278,8 +278,26 @@ pub fn leftovers(cwd: &Path, session: &str) -> Option<String> {
     Some(msg)
 }
 
+/// How the hooks call this program: by its full path, so they work when `manta` is not on the
+/// PATH (a ZIP install keeps it under `resources\\bin`).
+fn program() -> String {
+    let exe = std::env::current_exe()
+        .map(crate::tidy::plain)
+        .map(|p| p.to_string_lossy().to_string())
+        .unwrap_or_else(|_| "manta".into());
+    // Hooks are run through whatever shell the agent uses (cmd, PowerShell or Git Bash on
+    // Windows). Forward slashes inside quotes are the one spelling all of them accept.
+    if cfg!(windows) {
+        format!("\"{}\"", exe.replace('\\', "/"))
+    } else if exe.contains(' ') {
+        format!("\"{exe}\"")
+    } else {
+        exe
+    }
+}
+
 /// Claude Code and Codex share one layout: `hooks` → event → groups → handlers.
-fn settings_with_hooks(mut settings: Value, agent: &str) -> Value {
+fn settings_with_hooks(mut settings: Value, agent: &str, program: &str) -> Value {
     if !settings.is_object() {
         settings = json!({});
     }
@@ -292,7 +310,7 @@ fn settings_with_hooks(mut settings: Value, agent: &str) -> Value {
         *hooks = json!({});
     }
     for (event, sub) in [("SessionStart", "session-start"), ("Stop", "stop")] {
-        let command = format!("manta hook {sub} --agent {agent}");
+        let command = format!("{program} hook {sub} --agent {agent}");
         let list = hooks
             .as_object_mut()
             .unwrap()
@@ -301,25 +319,25 @@ fn settings_with_hooks(mut settings: Value, agent: &str) -> Value {
         if !list.is_array() {
             *list = json!([]);
         }
-        if !list.to_string().contains(&format!("manta hook {sub}")) {
-            list.as_array_mut()
-                .unwrap()
-                .push(json!({ "hooks": [{ "type": "command", "command": command }] }));
-        }
+        // Replace an entry written by an earlier install (the program may have moved).
+        let mine = format!(" hook {sub} --agent ");
+        let groups = list.as_array_mut().unwrap();
+        groups.retain(|g| !g.to_string().contains(&mine));
+        groups.push(json!({ "hooks": [{ "type": "command", "command": command }] }));
     }
     settings
 }
 
 /// Antigravity: named hooks at the top level, flat handler lists for these two events.
-fn agy_hooks(mut file: Value) -> Value {
+fn agy_hooks(mut file: Value, program: &str) -> Value {
     if !file.is_object() {
         file = json!({});
     }
     file.as_object_mut().unwrap().insert(
         "manta".into(),
         json!({
-            "SessionStart": [{ "type": "command", "command": "manta hook session-start --agent agy" }],
-            "Stop": [{ "type": "command", "command": "manta hook stop --agent agy" }],
+            "SessionStart": [{ "type": "command", "command": format!("{program} hook session-start --agent agy") }],
+            "Stop": [{ "type": "command", "command": format!("{program} hook stop --agent agy") }],
         }),
     );
     file
@@ -328,12 +346,13 @@ fn agy_hooks(mut file: Value) -> Value {
 /// OpenCode has no command hooks; a small plugin calls the same two commands.
 const OPENCODE_PLUGIN: &str = r#"// Installed by `manta hook install`. Puts the Manta rules into every session and keeps a turn
 // from ending while finished work is off the main line. Remove this file to turn it off.
+const MANTA = __MANTA__
 const nudged = new Set()
 const rulesBySession = new Map()
 
 async function manta($, cwd, args) {
   try {
-    return (await $`manta ${args}`.cwd(cwd).quiet().nothrow().text()).trim()
+    return (await $`${MANTA} ${args}`.cwd(cwd).quiet().nothrow().text()).trim()
   } catch {
     return ""
   }
@@ -374,18 +393,19 @@ fn home() -> Result<PathBuf> {
 /// Where each agent reads its hooks, at user level or inside the project.
 fn target(agent: Agent, cwd: &Path, project: bool) -> Result<PathBuf> {
     let h = home()?;
+    let at = |base: &Path, parts: &[&str]| parts.iter().fold(base.to_path_buf(), |p, x| p.join(x));
     Ok(match (agent, project) {
-        (Agent::Claude, false) => h.join(".claude/settings.json"),
-        (Agent::Claude, true) => cwd.join(".claude/settings.json"),
+        (Agent::Claude, false) => at(&h, &[".claude", "settings.json"]),
+        (Agent::Claude, true) => at(cwd, &[".claude", "settings.json"]),
         (Agent::Codex, false) => std::env::var_os("CODEX_HOME")
             .map(PathBuf::from)
             .unwrap_or_else(|| h.join(".codex"))
             .join("hooks.json"),
-        (Agent::Codex, true) => cwd.join(".codex/hooks.json"),
-        (Agent::Agy, false) => h.join(".gemini/config/hooks.json"),
-        (Agent::Agy, true) => cwd.join(".agents/hooks.json"),
-        (Agent::Opencode, false) => h.join(".config/opencode/plugins/manta.js"),
-        (Agent::Opencode, true) => cwd.join(".opencode/plugins/manta.js"),
+        (Agent::Codex, true) => at(cwd, &[".codex", "hooks.json"]),
+        (Agent::Agy, false) => at(&h, &[".gemini", "config", "hooks.json"]),
+        (Agent::Agy, true) => at(cwd, &[".agents", "hooks.json"]),
+        (Agent::Opencode, false) => at(&h, &[".config", "opencode", "plugins", "manta.js"]),
+        (Agent::Opencode, true) => at(cwd, &[".opencode", "plugins", "manta.js"]),
         (Agent::All, _) => unreachable!("expanded by the caller"),
     })
 }
@@ -398,15 +418,22 @@ fn install_one(agent: Agent, cwd: &Path, project: bool, dry_run: bool) -> Result
             .and_then(|t| serde_json::from_str(&t).ok())
             .unwrap_or_else(|| json!({}))
     };
+    let program = program();
     let text = match agent {
         Agent::Claude => {
-            serde_json::to_string_pretty(&settings_with_hooks(existing(), "claude"))? + "\n"
+            serde_json::to_string_pretty(&settings_with_hooks(existing(), "claude", &program))?
+                + "\n"
         }
         Agent::Codex => {
-            serde_json::to_string_pretty(&settings_with_hooks(existing(), "codex"))? + "\n"
+            serde_json::to_string_pretty(&settings_with_hooks(existing(), "codex", &program))?
+                + "\n"
         }
-        Agent::Agy => serde_json::to_string_pretty(&agy_hooks(existing()))? + "\n",
-        Agent::Opencode => OPENCODE_PLUGIN.to_string(),
+        Agent::Agy => serde_json::to_string_pretty(&agy_hooks(existing(), &program))? + "\n",
+        // The plugin runs the program without a shell, so it takes the bare path.
+        Agent::Opencode => OPENCODE_PLUGIN.replace(
+            "__MANTA__",
+            &serde_json::to_string(program.trim_matches('"'))?,
+        ),
         Agent::All => unreachable!(),
     };
     if dry_run {
@@ -596,15 +623,20 @@ mod tests {
         let s = settings_with_hooks(
             json!({"model": "x", "hooks": {"Stop": [{"hooks": [{"type": "command", "command": "other"}]}]}}),
             "claude",
+            "/old/manta",
         );
         assert_eq!(s["model"], "x");
         assert_eq!(s["hooks"]["Stop"].as_array().unwrap().len(), 2);
+        // installing again from another place replaces our entry and keeps the foreign one
+        let again = settings_with_hooks(s, "claude", "\"C:\\Program Files\\manta.exe\"");
+        let stop = again["hooks"]["Stop"].as_array().unwrap();
+        assert_eq!(stop.len(), 2);
+        assert_eq!(stop[0]["hooks"][0]["command"], "other");
         assert_eq!(
-            s["hooks"]["SessionStart"][0]["hooks"][0]["command"],
-            "manta hook session-start --agent claude"
+            stop[1]["hooks"][0]["command"],
+            "\"C:\\Program Files\\manta.exe\" hook stop --agent claude"
         );
-        assert_eq!(settings_with_hooks(s.clone(), "claude"), s);
-        let agy = agy_hooks(json!({"lint": {"Stop": []}}));
+        let agy = agy_hooks(json!({"lint": {"Stop": []}}), "manta");
         assert!(agy["lint"].is_object(), "other named hooks are kept");
         assert_eq!(
             agy["manta"]["Stop"][0]["command"],
