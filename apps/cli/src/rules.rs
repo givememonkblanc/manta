@@ -338,8 +338,12 @@ lasting preference or rule (\"from now on…\", \"always…\", \"never…\"), re
 its `why`, say what you did, and propose a change.\n\
 \nOther sessions may be working on the same project. Before you edit files, run \
 `manta claim start --intent \"<what you will do>\" --paths \"<files or folders, comma separated>\"`. If it \
-reports an overlap, tell the user before going on. A separate branch or worktree is fine, but then bringing \
-it back is part of your task. Run `manta claim done` when you finish.\n\
+reports that another session is on the same files, carry on in your own branch or worktree and keep the \
+change small — the work meets at `manta submit`. Run `manta claim done` when you finish.\n\
+\nWork on a branch or worktree is not done until the main line has it. Commit each finished piece and run \
+`manta submit` right away — small and often, not once at the end. It accepts only work built on the current \
+main line: on `stale base`, run `manta submit --rebase`; on a conflict, resolve it keeping what both sides \
+intended and submit again. Never leave finished work on a side branch, and never copy files across instead.\n\
 \nBefore you finish, run `manta drift`. Whatever you created — a branch, a worktree, a copied folder, a \
 build or data folder — must be merged into the main line, removed, or left with a `manta note` saying why it \
 stays. Do not make a variant by renaming (`_v2`, `-fix`, `-new`, `.bak`): commit instead. To bring work over \
@@ -1572,6 +1576,7 @@ mod tests {
                 && ROUTINE.contains("manta drift")
                 && ROUTINE.contains("cherry-pick")
                 && ROUTINE.contains("manta tidy --apply")
+                && ROUTINE.contains("manta submit --rebase")
         );
     }
 }

@@ -37,7 +37,7 @@ pub enum ClaimCommand {
         /// Who is working, e.g. `claude`, `codex` (defaults to `agent`)
         #[arg(long)]
         agent: Option<String>,
-        /// Register the claim even though it overlaps with someone else's
+        /// No longer needed: overlapping claims are registered with a notice
         #[arg(long)]
         force: bool,
     },
@@ -358,9 +358,12 @@ pub fn run_in(command: &ClaimCommand, repo: &Path, store: &DocsStore, dir: &Path
                     })
                 })
                 .collect();
-            if !conflicts.is_empty() && !force {
+            // Overlap is reported, not refused: sessions do work side by side, and `manta submit`
+            // is where the two pieces of work meet. `--force` is kept so old instructions still run.
+            let _ = force;
+            if !conflicts.is_empty() {
                 println!(
-                    "manta claim: overlap with {} other session(s) — not registered",
+                    "manta claim: {} other session(s) are working on the same files",
                     conflicts.len()
                 );
                 for o in &conflicts {
@@ -372,9 +375,8 @@ pub fn run_in(command: &ClaimCommand, repo: &Path, store: &DocsStore, dir: &Path
                     );
                 }
                 println!(
-                    "Stop and tell the user. Do not avoid this by working in another folder: the collision only moves to the merge. Use --force only if they say so."
+                    "Carry on in your own branch or worktree, keep the change small, and `manta submit` as soon as a piece is done. Whoever submits second re-applies on top of the first (`manta submit --rebase`); read what they did to the shared files before you resolve anything."
                 );
-                return Ok(false);
             }
             let started = std::fs::read_to_string(&mine)
                 .ok()
@@ -398,12 +400,6 @@ pub fn run_in(command: &ClaimCommand, repo: &Path, store: &DocsStore, dir: &Path
             std::fs::write(&mine, toml::to_string_pretty(&claim)?)?;
             store.commit("claim: start");
             println!("manta claim: registered. Run `manta claim done` when you finish.");
-            if !conflicts.is_empty() {
-                println!(
-                    "  (registered with --force despite {} overlap(s))",
-                    conflicts.len()
-                );
-            }
             Ok(true)
         }
         ClaimCommand::List => {
@@ -625,8 +621,8 @@ mod tests {
             &dir,
         )
         .unwrap();
-        assert!(!refused, "overlapping work must not be registered silently");
-        assert_eq!(load_all(&dir).len(), 1);
+        assert!(refused, "overlap is reported, and the claim is still registered");
+        assert_eq!(load_all(&dir).len(), 2);
 
         // A different area is fine, and both are then visible to each other.
         assert!(

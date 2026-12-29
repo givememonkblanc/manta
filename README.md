@@ -189,7 +189,7 @@ manta claim check    # exit 1 when the files changed here overlap with another s
 manta claim done     # withdraw the claim
 ```
 
-`start` refuses to register overlapping work (unless `--force`) and tells the agent to raise it with the user. Working on a separate branch or worktree is allowed, but the routine makes bringing it back part of the task (see `manta drift`). Other Git worktrees of the same repository are inspected directly, so uncommitted work by a session that never claimed anything is reported too. `manta rules show` lists the other sessions, and the routine it prints tells agents to claim before editing — nobody has to run these by hand. Claims not refreshed for 12 hours are shown as stale.
+`start` reports overlapping work and registers the claim anyway: sessions do work side by side, and the two pieces of work meet at `manta submit`, where the one that falls behind re-applies on top of the other. Other Git worktrees of the same repository are inspected directly, so uncommitted work by a session that never claimed anything is reported too. `manta rules show` lists the other sessions, and the routine it prints tells agents to claim before editing — nobody has to run these by hand. Claims not refreshed for 12 hours are shown as stale.
 
 ### The trail of intent (`manta note`)
 
@@ -213,6 +213,19 @@ manta drift --json   # the same report for other tools
 ```
 
 It lists (1) branches never merged into the main line, with what each side lacks, (2) work Git does not hold — uncommitted changes and the largest untracked and ignored folders, (3) variants told apart only by name (`build_v31b`, `fix_quic2.py`, `sdkconfig.old`) and look-alike folders next to the project, and (4) worktrees elsewhere, including ones in temporary folders or already gone. It also says when the repository has no remote.
+
+### Handing work back (`manta submit`)
+
+Parallel sessions on separate branches are fine; branches that are never brought back are not. The rule that prevents it is simple — one accepted head per project, submit each finished piece at once, accept only work built on the current head, and whoever fell behind re-applies and resubmits:
+
+```sh
+manta submit                       # refuses a stale base, runs `manta rules check`, fast-forwards the main line
+manta submit --rebase              # re-apply this branch on the new head first; conflicts are reported and nothing changes
+manta submit --check "cargo test"  # extra commands that must pass before acceptance (repeatable)
+manta submit --cleanup             # afterwards remove the branch and its worktree
+```
+
+The main line only ever moves by fast-forward: no merge commits, no rewriting. When the main line is checked out in another folder, that checkout is moved forward too (and the submission is refused if uncommitted work there would be overwritten). One submission runs at a time per project. Exit code 2 means "re-apply and submit again"; the routine tells agents to do exactly that rather than start over or copy files.
 
 ### Documents and plain folders (`manta tidy`)
 
