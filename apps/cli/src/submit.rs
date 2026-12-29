@@ -286,7 +286,9 @@ pub fn submit(workspace: &Path, args: &SubmitArgs, lock_path: PathBuf) -> Result
         };
         crate::reads::log(&root, kind, &branch, &x.file, &x.symbols);
     }
-    if stale.iter().any(|x| x.level == crate::reads::Level::Must) && !args.no_reads {
+    // `PADO_NO_READS=1` records what the check finds without refusing: the control arm of a measurement.
+    let observe_only = args.no_reads || std::env::var_os("PADO_NO_READS").is_some();
+    if stale.iter().any(|x| x.level == crate::reads::Level::Must) && !observe_only {
         return Ok(Outcome::StaleRead(stale));
     }
     for x in stale
