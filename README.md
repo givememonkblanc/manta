@@ -214,6 +214,23 @@ manta drift --json   # the same report for other tools
 
 It lists (1) branches never merged into the main line, with what each side lacks, (2) work Git does not hold — uncommitted changes and the largest untracked and ignored folders, (3) variants told apart only by name (`build_v31b`, `fix_quic2.py`, `sdkconfig.old`) and look-alike folders next to the project, and (4) worktrees elsewhere, including ones in temporary folders or already gone. It also says when the repository has no remote.
 
+### The task, not the session (`manta task`)
+
+A session ends; its work should not end with it. A task is a small record in the private store — what is wanted, the branch, the folder, the computer, the state — that outlives every session and reads the same to every agent.
+
+```sh
+manta task start --title "Add shipping fee" --intent "free above 30000" --agent claude
+#   → its own folder (`.manta-work/<id>`, hidden from Git) on its own branch, cut from the current main line;
+#     dependency folders such as `.venv` and `node_modules` are linked in (`--link data,frontend` for more)
+manta submit --done   # from that folder: onto the main line, receipt written, folder and branch removed
+manta task list       # what is still open, and where the work is (computer, folder, branch, what is unsubmitted)
+manta task log        # the ledger: what was accepted when, which commits, which checks — written by manta, not the agent
+manta task drop <id> --reason "..."   # give a task up; a folder holding work that is nowhere else is kept
+manta task gc         # remove folders of tasks whose work is on the main line
+```
+
+Two sessions started at the same moment **in the same folder**, on the same file, with nothing prepared: each started its own task, both pieces of work reached the main line (the second resolving the conflict with the first), both folders and branches were gone afterwards, and the ledger held two entries.
+
 ### Handing work back (`manta submit`)
 
 Parallel sessions on separate branches are fine; branches that are never brought back are not. The rule that prevents it is simple — one accepted head per project, submit each finished piece at once, accept only work built on the current head, and whoever fell behind re-applies and resubmits:

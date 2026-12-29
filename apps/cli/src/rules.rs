@@ -336,14 +336,16 @@ lasting preference or rule (\"from now on…\", \"always…\", \"never…\"), re
 `--global` if it is about how they work everywhere, not about this project — and tell them to run \
 `manta rules approve`. Never edit the rules files yourself. If a rule does not fit the situation, follow \
 its `why`, say what you did, and propose a change.\n\
-\nOther sessions may be working on the same project. Before you edit files, run \
-`manta claim start --intent \"<what you will do>\" --paths \"<files or folders, comma separated>\"`. If it \
-reports that another session is on the same files, carry on in your own branch or worktree and keep the \
-change small — the work meets at `manta submit`. Run `manta claim done` when you finish.\n\
-\nWork on a branch or worktree is not done until the main line has it. Commit each finished piece and run \
-`manta submit` right away — small and often, not once at the end. It accepts only work built on the current \
-main line: on `stale base`, run `manta submit --rebase`; on a conflict, resolve it keeping what both sides \
-intended and submit again. Never leave finished work on a side branch, and never copy files across instead.\n\
+\nBefore you change anything in a Git project, run `manta task start --title \"<what>\" --intent \"<what is \
+wanted>\" --agent <your name>`. It gives you your own folder on your own branch, cut from the current main line: \
+read, edit and run commands only there, by that path, so sessions never share a working folder. `manta task list` \
+shows what else is open and where — look there first when asked to continue or bring over earlier work. (Only a \
+trivial change the user wants directly on the main line may skip this.)\n\
+\nWork is not done until the main line has it. Commit each finished piece and run `manta submit` right away — \
+small and often. When the task is finished, `manta submit --done` (add `--check \"<the project's test command>\"` \
+when there is one): it puts the work on the main line, writes the receipt and removes your folder. On `stale \
+base`, run `manta submit --rebase`; on a conflict, resolve it keeping what both sides intended and submit again. \
+Never leave finished work on a side branch, and never copy files across instead.\n\
 \nBefore you finish, run `manta drift`. Whatever you created — a branch, a worktree, a copied folder, a \
 build or data folder — must be merged into the main line, removed, or left with a `manta note` saying why it \
 stays. Do not make a variant by renaming (`_v2`, `-fix`, `-new`, `.bak`): commit instead. To bring work over \
@@ -1577,6 +1579,7 @@ mod tests {
                 && ROUTINE.contains("cherry-pick")
                 && ROUTINE.contains("manta tidy --apply")
                 && ROUTINE.contains("manta submit --rebase")
+                && ROUTINE.contains("manta task start")
         );
     }
 }

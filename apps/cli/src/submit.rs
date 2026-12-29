@@ -43,6 +43,9 @@ pub struct SubmitArgs {
     /// Do not submit: record why this work must stay off the main line for now
     #[arg(long, value_name = "REASON")]
     pub hold: Option<String>,
+    /// The task is finished: after acceptance close it and remove its folder and branch
+    #[arg(long)]
+    pub done: bool,
     /// After acceptance, delete this branch (and its worktree, when run from another folder)
     #[arg(long)]
     pub cleanup: bool,
@@ -54,6 +57,8 @@ pub enum Outcome {
     Accepted {
         base: String,
         commits: u64,
+        branch: String,
+        head: String,
     },
     NothingToSubmit(String),
     Dirty(Vec<String>),
@@ -302,14 +307,26 @@ pub fn submit(workspace: &Path, args: &SubmitArgs, lock_path: PathBuf) -> Result
             git(&root, &["fetch", ".", &format!("{branch}:{base}")])?;
         }
     }
-    if args.cleanup {
-        // The branch can only be deleted from outside its own checkout.
-        if let Some(main_dir) = checkout_of(&root, &base).filter(|d| *d != root) {
-            let _ = git(&main_dir, &["worktree", "remove", &root.to_string_lossy()]);
-            let _ = git(&main_dir, &["branch", "-d", &branch]);
-        }
+    let head = git(&root, &["rev-parse", "HEAD"])?.trim().to_string();
+    Ok(Outcome::Accepted {
+        base,
+        commits,
+        branch,
+        head,
+    })
+}
+
+/// Deletes a merged branch and its worktree; only possible from another checkout.
+fn remove_branch(workspace: &Path, base: &str, branch: &str) {
+    let Ok(root) =
+        git(workspace, &["rev-parse", "--show-toplevel"]).map(|s| PathBuf::from(s.trim()))
+    else {
+        return;
+    };
+    if let Some(main_dir) = checkout_of(&root, base).filter(|d| *d != root) {
+        let _ = git(&main_dir, &["worktree", "remove", &root.to_string_lossy()]);
+        let _ = git(&main_dir, &["branch", "-d", branch]);
     }
-    Ok(Outcome::Accepted { base, commits })
 }
 
 /// Prints the outcome with what to do next. Exit code: 0 accepted or nothing to do, 2 stale base
@@ -325,16 +342,50 @@ pub fn run(args: &SubmitArgs, workspace: &Path) -> Result<bool> {
     }
     let lock = DocsStore::open().project_dir(workspace).join("submit.lock");
     let code = match submit(workspace, args, lock)? {
-        Outcome::Accepted { base, commits } => {
+        Outcome::Accepted {
+            base,
+            commits,
+            branch,
+            head,
+        } => {
             println!("Accepted: `{base}` now includes this work ({commits} commit(s)).");
-            if args.cleanup {
-                println!(
-                    "The branch and its worktree were removed where that was possible from here."
-                );
-            } else {
-                println!(
-                    "This branch has served its purpose: remove it (and its worktree) or keep working and submit again."
-                );
+            // The record of what was accepted is written here, not by the agent.
+            let home = crate::task::Home::of(workspace);
+            let task = crate::task::accepted(
+                &home,
+                workspace,
+                &branch,
+                &base,
+                &head,
+                commits,
+                &args.check,
+                args.done,
+            );
+            match (&task, args.done) {
+                (Some(t), true) => {
+                    println!(
+                        "Task {} is done; its folder and branch were removed. Go back to the project folder for anything further.",
+                        t.id
+                    );
+                }
+                (Some(t), false) => {
+                    println!(
+                        "Task {} stays open in its folder. When nothing more is coming, `manta submit --done`.",
+                        t.id
+                    );
+                }
+                (None, _) => {
+                    if args.cleanup || args.done {
+                        remove_branch(workspace, &base, &branch);
+                        println!(
+                            "The branch and its worktree were removed where that was possible from here."
+                        );
+                    } else {
+                        println!(
+                            "This branch has served its purpose: remove it (and its worktree) or keep working and submit again."
+                        );
+                    }
+                }
             }
             println!("If the project has a remote, push `{base}`.");
             0
@@ -475,6 +526,7 @@ mod tests {
             check: vec![],
             no_rules: true,
             hold: None,
+            done: false,
             cleanup: false,
         }
     }
@@ -487,13 +539,10 @@ mod tests {
         let t = temp("ok");
         let (repo, wt) = project(&t);
         commit(&wt, "b.txt", "feature\n", "feature work");
-        assert_eq!(
+        assert!(matches!(
             go(&wt, &args(), &t),
-            Outcome::Accepted {
-                base: "main".into(),
-                commits: 1
-            }
-        );
+            Outcome::Accepted { commits: 1, .. }
+        ));
         assert!(
             repo.join("b.txt").exists(),
             "the main checkout has the file, not just the ref"
@@ -521,13 +570,10 @@ mod tests {
             rebase: true,
             ..args()
         };
-        assert_eq!(
+        assert!(matches!(
             go(&wt, &a, &t),
-            Outcome::Accepted {
-                base: "main".into(),
-                commits: 1
-            }
-        );
+            Outcome::Accepted { commits: 1, .. }
+        ));
         assert!(repo.join("b.txt").exists() && repo.join("c.txt").exists());
         let log = git(&repo, &["log", "--format=%s"]).unwrap();
         assert_eq!(
@@ -604,13 +650,10 @@ mod tests {
         let (repo, _wt) = project(&t);
         sh(&repo, &["checkout", "-q", "-b", "topic"]);
         commit(&repo, "d.txt", "topic\n", "topic work");
-        assert_eq!(
+        assert!(matches!(
             go(&repo, &args(), &t),
-            Outcome::Accepted {
-                base: "main".into(),
-                commits: 1
-            }
-        );
+            Outcome::Accepted { commits: 1, .. }
+        ));
         assert_eq!(
             git(&repo, &["rev-parse", "main"]).unwrap(),
             git(&repo, &["rev-parse", "topic"]).unwrap()

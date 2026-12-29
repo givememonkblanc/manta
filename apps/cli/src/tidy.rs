@@ -25,6 +25,7 @@ use crate::docs::DocsStore;
 /// Folders that hold dependencies, builds or caches: never scanned for documents.
 const SKIP_DIRS: &[&str] = &[
     ".git",
+    ".manta-work",
     "node_modules",
     "target",
     "__pycache__",

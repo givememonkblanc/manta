@@ -7,6 +7,7 @@ mod notes;
 mod rules;
 mod runtime;
 mod submit;
+mod task;
 mod tidy;
 
 use std::path::PathBuf;
@@ -48,6 +49,11 @@ pub enum Commands {
     Hook {
         #[command(subcommand)]
         command: hook::HookCommand,
+    },
+    /// Work that outlives sessions: start (own folder and branch), list, show, drop, gc, log
+    Task {
+        #[command(subcommand)]
+        command: task::TaskCommand,
     },
     /// Hand finished work back to the main line: refuses a stale base, runs the checks, fast-forwards
     Submit(submit::SubmitArgs),
@@ -223,6 +229,12 @@ async fn run() -> Result<()> {
     }
     if let Some(Commands::Hook { command }) = &cli.command {
         if !hook::run(command, &workspace)? {
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
+    if let Some(Commands::Task { command }) = &cli.command {
+        if !task::run(command, &workspace)? {
             std::process::exit(1);
         }
         return Ok(());
