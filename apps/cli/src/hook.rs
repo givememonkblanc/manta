@@ -60,6 +60,9 @@ pub enum HookCommand {
         agent: Agent,
         #[arg(long)]
         session: Option<String>,
+        /// The file about to be edited, for agents that do not pass the tool call on standard input
+        #[arg(long)]
+        file: Option<PathBuf>,
     },
     /// The same-file rule: `off`, `warn` (only record what would be refused) or `enforce`; no argument shows the record
     Guard { mode: Option<String> },
@@ -231,6 +234,93 @@ pub fn neighbours(root: &Path, session: &str) -> Vec<(String, String, u64)> {
         .unwrap_or_default();
     out.sort_by_key(|x| x.2);
     out
+}
+
+/// The files a tool call is about to change, whatever the agent calls its tools and arguments.
+///
+/// Each agent names things differently (`file_path`, `filePath`, `TargetFile`, a patch with
+/// `*** Update File:` lines), so this looks at the shape of the call instead of a fixed schema.
+/// Calls that only read are ignored.
+pub fn edited_files(input: &Value, cwd: &Path) -> Vec<PathBuf> {
+    let name = input["tool_name"]
+        .as_str()
+        .or_else(|| input["toolCall"]["name"].as_str())
+        .or_else(|| input["tool"].as_str())
+        .unwrap_or("")
+        .to_lowercase();
+    let reads = [
+        "read", "view", "list", "search", "grep", "glob", "find", "fetch", "browser",
+    ];
+    let writes = [
+        "edit",
+        "write",
+        "replace",
+        "patch",
+        "create",
+        "insert",
+        "delete_file",
+        "multi",
+    ];
+    if reads.iter().any(|w| name.contains(w)) || !writes.iter().any(|w| name.contains(w)) {
+        return Vec::new();
+    }
+    let args = if input["tool_input"].is_null() {
+        if input["toolCall"]["args"].is_null() {
+            &input["args"]
+        } else {
+            &input["toolCall"]["args"]
+        }
+    } else {
+        &input["tool_input"]
+    };
+    let mut found: Vec<PathBuf> = Vec::new();
+    let mut add = |p: &str| {
+        let p = p.trim();
+        if p.is_empty() || p.len() > 1024 || p.contains('\n') {
+            return;
+        }
+        let path = if Path::new(p).is_absolute() {
+            PathBuf::from(p)
+        } else {
+            cwd.join(p)
+        };
+        if path.parent().is_some_and(|d| d.is_dir()) && !found.contains(&path) {
+            found.push(path);
+        }
+    };
+    fn walk(v: &Value, key: &str, add: &mut dyn FnMut(&str)) {
+        match v {
+            Value::String(text) => {
+                let k = key.to_lowercase().replace('_', "");
+                if [
+                    "filepath",
+                    "path",
+                    "notebookpath",
+                    "targetfile",
+                    "absolutepath",
+                    "file",
+                    "filename",
+                ]
+                .contains(&k.as_str())
+                {
+                    add(text);
+                }
+                // a patch names its files in the text
+                for line in text.lines() {
+                    for marker in ["*** Update File: ", "*** Add File: ", "*** Delete File: "] {
+                        if let Some(p) = line.strip_prefix(marker) {
+                            add(p);
+                        }
+                    }
+                }
+            }
+            Value::Object(map) => map.iter().for_each(|(k, v)| walk(v, k, add)),
+            Value::Array(list) => list.iter().for_each(|v| walk(v, key, add)),
+            _ => {}
+        }
+    }
+    walk(args, "", &mut add);
+    found
 }
 
 fn guard_log() -> PathBuf {
@@ -429,12 +519,14 @@ fn settings_with_hooks(mut settings: Value, agent: &str, program: &str) -> Value
         ("SessionStart", "session-start", None),
         ("Stop", "stop", None),
     ];
-    if agent == "claude" {
-        events.push((
+    match agent {
+        "claude" => events.push((
             "PreToolUse",
             "pre-edit",
             Some("Edit|Write|MultiEdit|NotebookEdit"),
-        ));
+        )),
+        "codex" => events.push(("PreToolUse", "pre-edit", Some("apply_patch|Edit|Write"))),
+        _ => {}
     }
     for (event, sub, matcher) in events {
         let command = format!("{program} hook {sub} --agent {agent}");
@@ -469,6 +561,7 @@ fn agy_hooks(mut file: Value, program: &str) -> Value {
         json!({
             "SessionStart": [{ "type": "command", "command": format!("{program} hook session-start --agent agy") }],
             "Stop": [{ "type": "command", "command": format!("{program} hook stop --agent agy") }],
+            "PreToolUse": [{ "matcher": "*", "hooks": [{ "type": "command", "command": format!("{program} hook pre-edit --agent agy") }] }],
         }),
     );
     file
@@ -498,6 +591,12 @@ export const Manta = async ({ client, $, directory }) => ({
     }
     const rules = rulesBySession.get(id)
     if (rules) output.system.push(rules)
+  },
+  "tool.execute.before": async (input, output) => {
+    const file = output && output.args && (output.args.filePath || output.args.file_path || output.args.path)
+    if (!file || !/edit|write|patch/i.test(input.tool || "")) return
+    const refusal = await pado($, directory, ["hook", "pre-edit", "--agent", "opencode", "--session", input.sessionID, "--file", String(file)])
+    if (refusal) throw new Error(refusal)
   },
   "chat.message": async (input) => {
     if (input && input.sessionID) nudged.delete(input.sessionID)
@@ -616,7 +715,7 @@ pub fn run(command: &HookCommand, cwd: &Path) -> Result<bool> {
                 let who: std::collections::BTreeSet<&str> =
                     others.iter().map(|o| o.0.as_str()).collect();
                 around = format!(
-                    "Other sessions are at work in this folder right now ({}). That is fine — share the folder, but do not edit a file one of them is editing: {}. Commit only the files you changed yourself (name them in `git add`), never `git add -A`.\n",
+                    "Other sessions are at work in this folder right now ({}). That is normal — share the folder. Files they are editing: {}. If your work needs one of those files, do not wait and do not ask: run `pado task start --title \"<what you are doing>\"`, do the work in the folder it prints and finish with `pado submit --done`; the changes are brought together in order. For any other file, work here. Commit only the files you changed yourself (name them in `git add`), never `git add -A`.\n",
                     who.len(),
                     others
                         .iter()
@@ -676,31 +775,47 @@ pub fn run(command: &HookCommand, cwd: &Path) -> Result<bool> {
             }
             Ok(true)
         }
-        HookCommand::PreEdit { agent, session } => {
-            let (input, _dir, id) = context(*agent, cwd, session);
+        HookCommand::PreEdit {
+            agent,
+            session,
+            file,
+        } => {
+            let (input, dir, id) = context(*agent, cwd, session);
             let mode = guard_mode();
-            let file = input["tool_input"]["file_path"]
-                .as_str()
-                .or_else(|| input["tool_input"]["notebook_path"].as_str())
-                .map(PathBuf::from);
-            let (Some(file), false) = (file, mode == "off") else {
-                return Ok(true);
+            let files: Vec<PathBuf> = match file {
+                Some(f) => vec![if f.is_absolute() {
+                    f.clone()
+                } else {
+                    dir.join(f)
+                }],
+                None => edited_files(&input, &dir),
             };
-            if let Some(reason) = seat(&file, &id) {
-                use std::io::Write;
-                if let Ok(mut f) = std::fs::OpenOptions::new()
-                    .create(true)
-                    .append(true)
-                    .open(guard_log())
-                {
-                    let _ = writeln!(f, "{}\t{mode}\t{id}\t{}", unix_now(), file.display());
-                }
-                if mode == "enforce" {
-                    println!(
-                        "{}",
-                        json!({ "hookSpecificOutput": { "hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason } })
-                    );
-                }
+            let reason = if mode == "off" {
+                None
+            } else {
+                files.iter().find_map(|f| {
+                    seat(f, &id).inspect(|_| {
+                        use std::io::Write;
+                        if let Ok(mut log) = std::fs::OpenOptions::new()
+                            .create(true)
+                            .append(true)
+                            .open(guard_log())
+                        {
+                            let _ = writeln!(log, "{}\t{mode}\t{id}\t{}", unix_now(), f.display());
+                        }
+                    })
+                })
+            };
+            let refuse = reason.filter(|_| mode == "enforce");
+            match (agent, refuse) {
+                (Agent::Opencode, Some(r)) => println!("{r}"),
+                (Agent::Agy, Some(r)) => println!("{}", json!({ "decision": "deny", "reason": r })),
+                (Agent::Agy, None) => println!("{{}}"),
+                (_, Some(r)) => println!(
+                    "{}",
+                    json!({ "hookSpecificOutput": { "hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": r } })
+                ),
+                (_, None) => {}
             }
             Ok(true)
         }
@@ -851,7 +966,7 @@ mod tests {
     }
 
     #[test]
-    fn claude_gets_the_edit_guard_and_codex_does_not() {
+    fn every_engine_gets_the_edit_guard_in_its_own_form() {
         let c = settings_with_hooks(json!({}), "claude", "pado");
         assert_eq!(
             c["hooks"]["PreToolUse"][0]["matcher"],
@@ -861,7 +976,49 @@ mod tests {
             c["hooks"]["PreToolUse"][0]["hooks"][0]["command"],
             "pado hook pre-edit --agent claude"
         );
-        assert!(settings_with_hooks(json!({}), "codex", "pado")["hooks"]["PreToolUse"].is_null());
+        let x = settings_with_hooks(json!({}), "codex", "pado");
+        assert_eq!(
+            x["hooks"]["PreToolUse"][0]["hooks"][0]["command"],
+            "pado hook pre-edit --agent codex"
+        );
+        assert_eq!(
+            agy_hooks(json!({}), "pado")["manta"]["PreToolUse"][0]["matcher"],
+            "*"
+        );
+        assert!(OPENCODE_PLUGIN.contains("tool.execute.before"));
+        // the files of a call are found whatever the agent calls them
+        let dir = std::env::temp_dir();
+        let f = |v: Value| {
+            edited_files(&v, &dir)
+                .iter()
+                .map(|p| p.file_name().unwrap().to_string_lossy().to_string())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            f(json!({"tool_name": "Edit", "tool_input": {"file_path": "a.rs"}})),
+            ["a.rs"]
+        );
+        assert_eq!(
+            f(
+                json!({"toolCall": {"name": "replace_file_content", "args": {"TargetFile": "b.py"}}})
+            ),
+            ["b.py"]
+        );
+        assert_eq!(
+            f(
+                json!({"tool_name": "apply_patch", "tool_input": {"input": "*** Begin Patch
+*** Update File: c.ts
+@@
+*** Add File: d.ts
+"}})
+            ),
+            ["c.ts", "d.ts"]
+        );
+        assert!(f(json!({"tool_name": "Read", "tool_input": {"file_path": "a.rs"}})).is_empty());
+        assert!(
+            f(json!({"toolCall": {"name": "run_command", "args": {"CommandLine": "ls"}}}))
+                .is_empty()
+        );
     }
 
     #[test]
