@@ -338,8 +338,13 @@ lasting preference or rule (\"from now on…\", \"always…\", \"never…\"), re
 its `why`, say what you did, and propose a change.\n\
 \nOther sessions may be working on the same project. Before you edit files, run \
 `manta claim start --intent \"<what you will do>\" --paths \"<files or folders, comma separated>\"`. If it \
-reports an overlap, stop and tell the user — do not sidestep it by working in a separate folder or branch, \
-which only moves the collision to the merge. Run `manta claim done` when you finish.\n\
+reports an overlap, tell the user before going on. A separate branch or worktree is fine, but then bringing \
+it back is part of your task. Run `manta claim done` when you finish.\n\
+\nBefore you finish, run `manta drift`. Whatever you created — a branch, a worktree, a copied folder, a \
+build or data folder — must be merged into the main line, removed, or left with a `manta note` saying why it \
+stays. Do not make a variant by renaming (`_v2`, `-fix`, `-new`, `.bak`): commit instead. To bring work over \
+from another branch or copy, move its commits (merge or cherry-pick); never rebuild it from scratch unless \
+the user says so — rebuilding throws away work that was already paid for and checked.\n\
 \nWhen a piece of work is done, or the user changed direction, record it with `manta note add --title \"...\" \
 --intent \"<what they wanted>\" --decision \"<what is settled; say whether the user decided it or you chose it>\" \
 --reversed \"<what was given up>\" --open \"<what is still undecided>\" --agent <your name>` (repeat a flag for \
@@ -1560,6 +1565,8 @@ mod tests {
             ROUTINE.contains("manta rules check")
                 && ROUTINE.contains("manta rules propose")
                 && ROUTINE.contains("--global")
+                && ROUTINE.contains("manta drift")
+                && ROUTINE.contains("cherry-pick")
         );
     }
 }

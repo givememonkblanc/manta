@@ -189,7 +189,7 @@ manta claim check    # exit 1 when the files changed here overlap with another s
 manta claim done     # withdraw the claim
 ```
 
-`start` refuses to register overlapping work (unless `--force`) and tells the agent to stop and ask instead of sidestepping into another folder. Other Git worktrees of the same repository are inspected directly, so uncommitted work by a session that never claimed anything is reported too. `manta rules show` lists the other sessions, and the routine it prints tells agents to claim before editing — nobody has to run these by hand. Claims not refreshed for 12 hours are shown as stale.
+`start` refuses to register overlapping work (unless `--force`) and tells the agent to raise it with the user. Working on a separate branch or worktree is allowed, but the routine makes bringing it back part of the task (see `manta drift`). Other Git worktrees of the same repository are inspected directly, so uncommitted work by a session that never claimed anything is reported too. `manta rules show` lists the other sessions, and the routine it prints tells agents to claim before editing — nobody has to run these by hand. Claims not refreshed for 12 hours are shown as stale.
 
 ### The trail of intent (`manta note`)
 
