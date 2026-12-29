@@ -485,7 +485,22 @@ pub fn notify(
         if root == from || !recent || !Path::new(&root).is_dir() {
             continue;
         }
-        let hit: Vec<&String> = files.iter().filter(|f| set.contains_key(*f)).collect();
+        // Graded like a submission: a document, a comment or spacing is not worth an
+        // interruption — only code whose meaning changed since this session read it.
+        let hit: Vec<&String> = files
+            .iter()
+            .filter(|f| {
+                set.get(*f).is_some_and(|version| {
+                    if is_doc(f) {
+                        return false;
+                    }
+                    let show = |rev: &str| {
+                        git(main_root, &["show", &format!("{rev}:{f}")]).unwrap_or_default()
+                    };
+                    significant(&show(version)) != significant(&show("HEAD"))
+                })
+            })
+            .collect();
         if hit.is_empty() {
             continue;
         }
