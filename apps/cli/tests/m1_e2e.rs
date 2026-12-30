@@ -1171,8 +1171,8 @@ async fn repeated_compaction_keeps_requests_files_and_the_original_messages() {
 
     // The last two turns stay verbatim, so turns 0 to 6 have been compacted, in three rounds.
     let view = &agent.history()[1].content;
-    for i in 0..7 {
-        assert!(view.contains(&requests[i]), "{view}");
+    for (i, request) in requests.iter().enumerate().take(7) {
+        assert!(view.contains(request), "{view}");
         assert!(view.contains(&format!("- step{i}.txt")), "{view}");
     }
     for i in 1..=3 {
@@ -1181,7 +1181,7 @@ async fn repeated_compaction_keeps_requests_files_and_the_original_messages() {
     assert_eq!(view.matches("step0 ").count(), 1);
     assert_eq!(agent.history()[2].content, requests[7]);
 
-    let summaries = provider.summaries.lock().unwrap();
+    let summaries = provider.summaries.lock().unwrap().clone();
     assert_eq!(summaries.len(), 3);
     assert!(summaries[2].contains("work on step6") && summaries[2].contains("CHECKPOINT-2"));
     assert!(!summaries[2].contains("step0") && !summaries[2].contains("CHECKPOINT-1"));

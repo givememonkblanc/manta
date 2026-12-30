@@ -43,12 +43,11 @@ fn cat_paths(command: &str) -> Option<Vec<String>> {
         return None;
     }
     let mut words = shlex::split(command)?;
-    if let [shell, flag, inner] = words.as_slice() {
-        if matches!(shell.as_str(), "/bin/bash" | "/bin/sh" | "bash" | "sh")
-            && matches!(flag.as_str(), "-lc" | "-c")
-        {
-            words = shlex::split(inner)?;
-        }
+    if let [shell, flag, inner] = words.as_slice()
+        && matches!(shell.as_str(), "/bin/bash" | "/bin/sh" | "bash" | "sh")
+        && matches!(flag.as_str(), "-lc" | "-c")
+    {
+        words = shlex::split(inner)?;
     }
     let (program, args) = words.split_first()?;
     if !matches!(program.as_str(), "cat" | "/bin/cat" | "/usr/bin/cat") {
@@ -144,9 +143,9 @@ impl Trace {
                                     self.observe(root, before, paths);
                                 }
                                 Some("tool_result") => {
-                                    if !pending.remove(block["tool_use_id"].as_str().unwrap_or(""))
-                                        || block["is_error"] == true
-                                    {
+                                    let known =
+                                        pending.remove(block["tool_use_id"].as_str().unwrap_or(""));
+                                    if !known || block["is_error"] == true {
                                         self.uncertain.insert("failed or unmatched tool".into());
                                     }
                                 }
