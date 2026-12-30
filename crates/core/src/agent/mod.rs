@@ -1,4 +1,5 @@
 pub mod budget;
+mod carried;
 mod compact;
 mod context;
 mod executor;
@@ -530,7 +531,7 @@ impl Agent {
                 {
                     Ok(true) => {}
                     Ok(false) if step < max_steps && checks.attempts < verify::MAX_CHECKS => {
-                        self.history.push(Message::user("The requested acceptance check failed. Diagnose its output and repair the work. Keep the acceptance criteria intact. The same command will be checked again before completion."));
+                        self.history.push(Message::user(carried::ACCEPTANCE_FAILED));
                         match self.repair_baseline(&cancel).await {
                             Ok(baseline) => {
                                 checks.last_failure = Some((snap.completed_mutations, baseline))

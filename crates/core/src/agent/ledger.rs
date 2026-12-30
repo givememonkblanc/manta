@@ -25,6 +25,9 @@ pub struct ExecutionLedger {
     #[serde(default)]
     pub usage: super::budget::Usage,
     pub graphs: Vec<Checkpoint>,
+    /// Requests, files and checkpoints that outlive the removed transcript.
+    #[serde(default, skip_serializing_if = "super::carried::Carried::is_empty")]
+    pub carried: super::carried::Carried,
     // Prefix already removed from the model transcript.
     pub(super) archived: usize,
 }

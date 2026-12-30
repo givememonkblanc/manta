@@ -596,3 +596,34 @@ async fn agent_folds_mid_turn_steering_and_builds_repo_map() {
     assert!(!map.contains("ignored.o"));
     let _ = std::fs::remove_dir_all(&tmp);
 }
+
+#[tokio::test]
+async fn compacting_an_older_versions_session_keeps_its_summary() {
+    let provider = Arc::new(MockProvider {
+        responses: Mutex::new(vec![ChatResponse {
+            content: "New checkpoint.".into(),
+            tool_calls: vec![],
+            usage: TokenUsage::default(),
+        }]),
+    });
+    let mut agent = Agent::new(
+        provider,
+        Arc::new(ToolRegistry::new()),
+        Arc::new(AutoApproveHandler),
+        ToolContext::new(std::env::temp_dir()),
+        AgentConfig::default(),
+    );
+    agent.set_history(vec![
+        Message::user("[Session context compacted]"),
+        Message::assistant("Old summary.", vec![]),
+        Message::user("Next request"),
+        Message::assistant("Next answer", vec![]),
+    ]);
+    let (tx, _rx) = mpsc::unbounded_channel();
+    agent.compact(tx).await.unwrap();
+    let view = &agent.history()[1].content;
+    for fact in ["Old summary.", "New checkpoint.", "Next request"] {
+        assert!(view.contains(fact), "{view}");
+    }
+    assert!(!view.contains("[Session context compacted]"));
+}

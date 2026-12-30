@@ -74,7 +74,7 @@ impl Projection {
                         .as_ref()
                         .is_some_and(|r| r.tool_name == graph::NAME && r.is_error)
             });
-            if !pinned && turn[0].content != "[Session context compacted]" {
+            if !pinned && turn[0].content != super::carried::MARKER {
                 let score = turn
                     .iter()
                     .map(|m| self.focus.score(&m.content))

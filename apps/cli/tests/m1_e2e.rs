@@ -1081,3 +1081,123 @@ async fn changing_one_declared_input_rechecks_only_its_descendants() {
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+/// Writes one file per turn and records what it is asked to summarize.
+#[derive(Default)]
+struct CompactingProvider {
+    summaries: Mutex<Vec<String>>,
+}
+
+#[async_trait]
+impl LlmProvider for CompactingProvider {
+    fn kind(&self) -> ProviderKind {
+        ProviderKind::OpenAi
+    }
+
+    fn model(&self) -> &str {
+        "compacting-test"
+    }
+
+    async fn stream_chat(
+        &self,
+        _system_prompt: &str,
+        messages: &[Message],
+        tools: &[ToolDefinition],
+        _delta_tx: mpsc::UnboundedSender<String>,
+    ) -> Result<ChatResponse> {
+        let last = messages.last().unwrap();
+        let mut reply = ChatResponse {
+            content: "done".into(),
+            tool_calls: vec![],
+            usage: TokenUsage::default(),
+        };
+        if tools.is_empty() {
+            let mut summaries = self.summaries.lock().unwrap();
+            summaries.push(last.content.clone());
+            reply.content = format!("CHECKPOINT-{}", summaries.len());
+        } else if last.tool_result.is_none() {
+            let name = last.content.split_whitespace().next().unwrap();
+            reply.content = format!("work on {name}");
+            reply.tool_calls = vec![ToolCall {
+                id: "write".into(),
+                name: "write_file".into(),
+                arguments: json!({"path": format!("{name}.txt"), "content": name}),
+            }];
+        }
+        Ok(reply)
+    }
+}
+
+#[tokio::test]
+async fn repeated_compaction_keeps_requests_files_and_the_original_messages() {
+    let root = std::env::temp_dir().join(format!("manta-carried-{}", uuid::Uuid::new_v4()));
+    let ws = root.join("repo");
+    std::fs::create_dir_all(&ws).unwrap();
+    let provider = Arc::new(CompactingProvider::default());
+    let open = || {
+        let mut registry = ToolRegistry::new();
+        register_coding_tools(&mut registry);
+        Agent::new(
+            provider.clone(),
+            Arc::new(registry),
+            Arc::new(AutoApproveHandler),
+            ToolContext::new(ws.clone()),
+            AgentConfig::default(),
+        )
+        .with_session_store(Arc::new(FileSessionStore::new(root.join("sessions"))))
+    };
+    let mut agent = open();
+    let id = agent.session_id().to_owned();
+    let requests: Vec<String> = (0..9)
+        .map(|i| format!("step{i} 한글 조건 {i}은 그대로 지킨다"))
+        .collect();
+    for (i, request) in requests.iter().enumerate() {
+        let (tx, _rx) = mpsc::unbounded_channel();
+        agent.run_turn(request, tx.clone()).await.unwrap();
+        if i % 3 == 2 {
+            agent.compact(tx.clone()).await.unwrap();
+            // Nothing new to summarize: no second call, and nothing is lost.
+            let calls = provider.summaries.lock().unwrap().len();
+            agent.compact(tx).await.unwrap();
+            assert_eq!(provider.summaries.lock().unwrap().len(), calls);
+            // The record must survive closing the program, not just this process.
+            let saved = FileSessionStore::new(root.join("sessions"));
+            let history = saved.load_session(&id).await.unwrap().unwrap();
+            agent = open();
+            agent.set_session_id(&id);
+            agent.set_history(history);
+        }
+    }
+
+    // The last two turns stay verbatim, so turns 0 to 6 have been compacted, in three rounds.
+    let view = &agent.history()[1].content;
+    for i in 0..7 {
+        assert!(view.contains(&requests[i]), "{view}");
+        assert!(view.contains(&format!("- step{i}.txt")), "{view}");
+    }
+    for i in 1..=3 {
+        assert!(view.contains(&format!("CHECKPOINT-{i}")), "{view}");
+    }
+    assert_eq!(view.matches("step0 ").count(), 1);
+    assert_eq!(agent.history()[2].content, requests[7]);
+
+    let summaries = provider.summaries.lock().unwrap();
+    assert_eq!(summaries.len(), 3);
+    assert!(summaries[2].contains("work on step6") && summaries[2].contains("CHECKPOINT-2"));
+    assert!(!summaries[2].contains("step0") && !summaries[2].contains("CHECKPOINT-1"));
+
+    let archive = root.join(format!("sessions/archive/{id}.jsonl"));
+    assert!(view.contains(archive.to_str().unwrap()));
+    let archived: Vec<Message> = std::fs::read_to_string(archive)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(archived.len(), 7 * 4);
+    let listed = FileSessionStore::new(root.join("sessions"))
+        .list_sessions(None)
+        .await
+        .unwrap();
+    assert_eq!(listed.len(), 1);
+    std::fs::remove_dir_all(root).unwrap();
+}

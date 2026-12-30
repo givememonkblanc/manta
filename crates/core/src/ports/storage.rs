@@ -46,6 +46,15 @@ pub trait SessionStore: Send + Sync {
         messages: &[Message],
     ) -> Result<()>;
 
+    /// Keep messages that compaction is about to remove. Returns where they were saved.
+    async fn archive_messages(
+        &self,
+        _session_id: &str,
+        _messages: &[Message],
+    ) -> Result<Option<std::path::PathBuf>> {
+        Ok(None)
+    }
+
     async fn load_session(&self, session_id: &str) -> Result<Option<Vec<Message>>>;
 
     async fn list_sessions(&self, workspace: Option<&str>) -> Result<Vec<SessionSummary>>;

@@ -383,7 +383,7 @@ The current version is picked from the name (version number, date, words like `ì
 | `/mode [plan\|build]` | Toggle `BUILD` (read+write) / `PLAN` (read-only) mode (`Tab`) |
 | `/resume [id]` | Open interactive session picker (`Ctrl+R`) or resume by ID prefix |
 | `/undo` / `/redo` | Roll back the last turn and restore modified files from checkpoints |
-| `/compact` | Summarize conversation history to reclaim context budget |
+| `/compact` | Replace older turns with your requests, the files involved and a checkpoint of the work |
 | `/fork` | Branch the current session into a new session ID |
 | `/select` / `/copy` | Select a message/code/tool block (`Ctrl+E`) or copy last response to clipboard |
 | `/mouse` | Toggle mouse capture (OFF = native terminal drag-select, ON = wheel scroll) |
@@ -459,6 +459,7 @@ max_context_tokens = 32000
 ```
 
 - Core enforces `budget.max_context_tokens` on every request (including retries, subagents, and synthesis) while preserving the system prompt, goal/compacted checkpoint, active steering, and relevant tool excerpts.
+- Compaction (`/compact`, or automatic from about 120,000 tokens) keeps the last two turns as they are. From older turns it keeps your requests word for word, every file changed with a file tool, and the last 20 files read or changed, all taken from the messages rather than written by the model. The model adds one checkpoint for the new stretch only; earlier checkpoints are never summarized again. The result is capped at about 56 KB, and whatever is left out is counted in the text. Files changed by shell commands are not tracked. The removed messages are saved unencrypted in `archive/<session>.jsonl` next to the session files and are not deleted automatically.
 - Repeated identical failing operations stop after three attempts; identical read-only loops warn after two cycles and stop after three.
 - Project memory reloads from `.manta/memory.md` every turn.
 

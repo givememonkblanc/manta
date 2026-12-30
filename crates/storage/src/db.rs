@@ -150,6 +150,30 @@ impl SessionStore for FileSessionStore {
         atomic_write_file(&path, &payload).await
     }
 
+    async fn archive_messages(
+        &self,
+        session_id: &str,
+        messages: &[Message],
+    ) -> Result<Option<PathBuf>> {
+        validate_session_id(session_id)?;
+        let dir = self.root_dir.join("archive");
+        fs::create_dir_all(&dir).await?;
+        let path = dir.join(format!("{session_id}.jsonl"));
+        let mut payload = String::new();
+        for message in messages {
+            payload.push_str(&serde_json::to_string(message)?);
+            payload.push('\n');
+        }
+        let mut file = fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&path)
+            .await?;
+        file.write_all(payload.as_bytes()).await?;
+        file.sync_all().await?;
+        Ok(Some(path))
+    }
+
     async fn load_session(&self, session_id: &str) -> Result<Option<Vec<Message>>> {
         let path = self.session_path(session_id)?;
         if !path.exists() {
