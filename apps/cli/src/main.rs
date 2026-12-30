@@ -1,6 +1,7 @@
 mod claims;
 mod docs;
 mod drift;
+mod handover;
 mod hook;
 mod modes;
 mod notes;
@@ -98,6 +99,12 @@ pub enum Commands {
     Web(web::WebArgs),
     /// One answer of the web page's data on standard output, for programs (`/api/home`, `/api/orders`, …)
     Api(web::ApiArgs),
+    /// The work is finished: commit, put it on the main line, close the task, record what was decided — one command
+    Finish(handover::HandArgs),
+    /// Stopping before it is finished: commit, put the piece on the main line, and leave the next session what it needs
+    Handover(handover::HandArgs),
+    /// What has been handed over in this project, as a starting session reads it
+    HandoverList,
     /// Put superseded versions (`_v01` … `_v17`) into the archive folder beside the current one; shows the plan unless `--apply`
     Tidy(tidy::TidyArgs),
     /// The private store for agent documents (rules, records): path, status, remote, sync, migrate
@@ -324,6 +331,18 @@ async fn run() -> Result<()> {
     }
     if let Some(Commands::Sync(args)) = &cli.command {
         if !sync::run(args, &workspace)? {
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
+    let handed = match &cli.command {
+        Some(Commands::Finish(args)) => Some(handover::run(args, &workspace, true)?),
+        Some(Commands::Handover(args)) => Some(handover::run(args, &workspace, false)?),
+        Some(Commands::HandoverList) => Some(handover::list(&workspace)?),
+        _ => None,
+    };
+    if let Some(ok) = handed {
+        if !ok {
             std::process::exit(1);
         }
         return Ok(());

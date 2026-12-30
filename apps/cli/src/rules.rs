@@ -330,45 +330,35 @@ impl RuleSet {
 }
 
 /// What every agent is told after the rules themselves.
-const ROUTINE: &str = "\nRoutine: check your work with `pado rules check` before committing. When the user states a \
-lasting preference or rule (\"from now on…\", \"always…\", \"never…\"), record it with \
-`pado rules propose --text \"<the rule>\" --why \"<the reason>\" --reason \"<what the user said>\"` — add \
-`--global` if it is about how they work everywhere, not about this project — and tell them to run \
-`pado rules approve`. Never edit the rules files yourself. If a rule does not fit the situation, follow \
-its `why`, say what you did, and propose a change.\n\
-\nBefore you change anything in a Git project, run `pado task start --title \"<what>\" --intent \"<what is \
-wanted>\" --agent <your name>`. It gives you your own folder on your own branch, cut from the current main line: \
-read, edit and run commands only there, by that path, so sessions never share a working folder. `pado task list` \
-shows what else is open and where — look there first when asked to continue or bring over earlier work. (Only a \
-trivial change the user wants directly on the main line may skip this.)\n\
-\nWork is not done until the main line has it. Commit each finished piece and run `pado submit` right away — \
-small and often. When the task is finished, `pado submit --done` (add `--check \"<the project's test command>\"` \
-when there is one): it puts the work on the main line, writes the receipt and removes your folder. On `stale \
-base`, run `pado submit --rebase`; on a conflict, resolve it keeping what both sides intended and submit again. \
-Never leave finished work on a side branch, and never copy files across instead.\n\
-\nBefore you finish, run `pado drift`. Whatever you created — a branch, a worktree, a copied folder, a \
-build or data folder — must be merged into the main line, removed, or left with a `pado note` saying why it \
-stays. Do not make a variant by renaming (`_v2`, `-fix`, `-new`, `.bak`): commit instead. To bring work over \
-from another branch or copy, move its commits (merge or cherry-pick); never rebuild it from scratch unless \
-the user says so — rebuilding throws away work that was already paid for and checked.\n\
-\nDocuments in a folder without Git: look at how the folders there are already named and filed \
-(`pado drift` prints the pattern) and put a new file where that pattern says — never at the top of an \
-organised folder, and do not invent a new folder name when one fits. When you save a new version, run \
-`pado tidy --apply` so only the current one stays in view; older ones go to the archive folder beside it.\n\
-\nRules of engagement. You may do on your own: read anything; change files inside your task and its area; \
-run builds and tests; anything you can undo; and whatever the person asked for in so many words in this \
-conversation (say what cannot be undone before you do it). You must ask first — `pado approval request --title \"<what>\" \
---detail \"<what you propose, why, what happens if approved or rejected>\"`, then stop that part until \
-`pado approval show <id>` says approved — before you: delete files or folders you did not create in this \
-session; rewrite history, force-push or reset; tag, release, deploy or publish; merge, rebase or delete a \
-branch that existed before this session; change files outside your task's area or in a project other than the one this session started in; use a device or port another \
-session holds; send anything outside this computer (mail, messages, uploads); install system packages or \
-change configuration in the home folder. Report at once, without being asked: tests failing on the main \
-line, data that looks lost, a secret found in a file, disk nearly full.\n\
-\nWhen a piece of work is done, or the user changed direction, record it with `pado note add --title \"...\" \
---intent \"<what they wanted>\" --decision \"<what is settled; say whether the user decided it or you chose it>\" \
---reversed \"<what was given up>\" --open \"<what is still undecided>\" --agent <your name>` (repeat a flag for \
-several items). The next session, in any agent, starts from these records instead of from this conversation.\n";
+const ROUTINE: &str = "\nRoutine (pado). Start — before you change anything in a Git project: `pado task start --title \"<what>\" \
+--intent \"<why>\" --agent <your name>`, then read, edit and run commands only in the folder it prints. If work was \
+handed over to you (above) or `pado task list` shows it open, continue that in its folder instead of starting over; \
+bring earlier work across by its commits (merge or cherry-pick), never by rebuilding it or copying files. (A trivial \
+change the user wants directly on the main line may skip the task.)\n\
+\nEnd — one command, nothing else to run. Finished: `pado finish -m \"<what was done>\" --decision \"<what is \
+settled, and whether the user decided it or you chose it>\" --open \"<what is undecided>\"` (repeat a flag for \
+several; add `--check \"<the project's test command>\"` when there is one). It commits, puts the work on the main \
+line, closes the task, removes its folder and records the decisions. Stopping before it is finished — or told the \
+conversation has grown long: `pado handover -m \"<what is done so far>\" --next \"<what comes next>\" --decision \
+\"...\"`. The next session, in any agent, starts from that instead of from this conversation, so put there what the \
+user told you that the code does not show. If either reports a conflict, resolve it keeping what both sides \
+intended and run it again (`pado submit --rebase` re-applies on a moved main line).\n\
+\nLeave nothing behind: no variant by renaming (`_v2`, `-fix`, `-new`, `.bak`), no copied folder, no side branch — \
+`pado drift` shows what is left. In a folder without Git, file a new document where the existing pattern says and \
+run `pado tidy --apply` after saving a new version.\n\
+\nRules: `pado rules check` shows what the project forbids. When the user states a lasting rule (\"from now on…\", \
+\"always…\", \"never…\"), record it with `pado rules propose --text \"<the rule>\" --why \"<the reason>\" --reason \
+\"<what the user said>\"` (`--global` if it holds everywhere) and tell them to run `pado rules approve`; never edit \
+the rules files yourself.\n\
+\nRules of engagement. On your own: read anything; change files inside your task and its area; run builds and tests; \
+anything you can undo; whatever the person asked for in so many words (say first what cannot be undone). Ask first — \
+`pado approval request --title \"<what>\" --detail \"<what, why, what happens either way>\"`, then leave that part \
+until `pado approval show <id>` says approved — before you: delete files or folders you did not create in this \
+session; rewrite history, force-push or reset; tag, release, deploy or publish; merge, rebase or delete a branch \
+that existed before this session; change files outside your task's area or in another project; use a device or \
+port another session holds; send anything outside this computer; install system packages or change configuration \
+in the home folder. Report at once: tests failing on the main line, data that looks lost, a secret in a file, disk \
+nearly full.\n";
 
 fn build_globs(patterns: &[String]) -> Result<GlobSet> {
     let mut builder = GlobSetBuilder::new();
@@ -855,6 +845,12 @@ pub fn run(command: &RulesCommand, cwd: &Path) -> Result<bool> {
                 println!(
                     "No rules yet. `pado rules setup` creates global rules; `pado rules init` creates this project's."
                 );
+            }
+            // What an earlier session handed over comes first: it is why this session exists.
+            if let Some(repo) = project.as_ref().and_then(|p| p.repo.as_deref())
+                && let Some(handed) = crate::handover::summary_for(repo)
+            {
+                print!("\n{handed}");
             }
             print!("{ROUTINE}");
             if let Some(repo) = project.as_ref().and_then(|p| p.repo.as_deref()) {
@@ -1590,6 +1586,8 @@ mod tests {
                 && ROUTINE.contains("pado tidy --apply")
                 && ROUTINE.contains("pado submit --rebase")
                 && ROUTINE.contains("pado task start")
+                && ROUTINE.contains("pado finish -m")
+                && ROUTINE.contains("pado handover -m")
                 && ROUTINE.contains("Rules of engagement")
                 && ROUTINE.contains("pado approval request")
         );

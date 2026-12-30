@@ -391,7 +391,7 @@ pub fn start(
     }
     // The agent program needs a moment to come up; then it is handed its order.
     let order = format!(
-        "You are assigned pado task {} — {}. {} Work only in this folder. Follow the pado routine and finish with `pado submit --done`.",
+        "You are assigned pado task {} — {}. {} Work only in this folder. Follow the pado routine: end with `pado finish`, or `pado handover` if you must stop before it is finished.",
         t.id,
         t.title,
         crate::task::order(&t)

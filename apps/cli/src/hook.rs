@@ -599,7 +599,7 @@ pub fn leftovers(cwd: &Path, session: &str) -> Option<String> {
     }
     if ahead > 0 {
         msg.push_str(&format!(
-            "- You committed on `{branch}`, which has {ahead} commit(s) that `{base}` does not have. Run `pado submit` now (add `--check \"<the project's test command>\"` when there is one; on `stale base` use `--rebase`).\n"
+            "- You committed on `{branch}`, which has {ahead} commit(s) that `{base}` does not have. Run `pado finish -m \"<what was done>\"` now — or `pado handover -m \"...\" --next \"...\"` if it is not finished (add `--check \"<the project's test command>\"` when there is one).\n"
         ));
     }
     msg.push_str(
@@ -914,6 +914,19 @@ pub fn run(command: &HookCommand, cwd: &Path) -> Result<bool> {
             let news = git(&dir, &["rev-parse", "--show-toplevel"])
                 .and_then(|r| crate::reads::take_notices(Path::new(&r), &id));
             let reason = if again { None } else { leftovers(&dir, &id) };
+            // A conversation that has grown long is read again in full on every turn: say so once.
+            let long = if again {
+                None
+            } else {
+                input["transcript_path"]
+                    .as_str()
+                    .and_then(|t| crate::handover::too_long(Path::new(t), &id))
+            };
+            let reason = match (reason, long) {
+                (Some(r), Some(l)) => Some(format!("{r}\n{l}")),
+                (None, l) => l,
+                (r, None) => r,
+            };
             let reason = match (reason, news) {
                 (Some(r), Some(n)) => Some(format!("{n}\n{r}")),
                 (None, Some(n)) if !again => Some(n),

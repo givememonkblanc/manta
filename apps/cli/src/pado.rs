@@ -22,6 +22,8 @@ mod claims;
 mod docs;
 #[path = "drift.rs"]
 mod drift;
+#[path = "handover.rs"]
+mod handover;
 #[path = "hook.rs"]
 mod hook;
 #[path = "notes.rs"]
@@ -113,6 +115,12 @@ enum Commands {
     Web(web::WebArgs),
     /// One answer of the web page's data on standard output, for programs (`/api/home`, `/api/orders`, …)
     Api(web::ApiArgs),
+    /// The work is finished: commit, put it on the main line, close the task, record what was decided — one command
+    Finish(handover::HandArgs),
+    /// Stopping before it is finished: commit, put the piece on the main line, and leave the next session what it needs
+    Handover(handover::HandArgs),
+    /// What has been handed over in this project, as a starting session reads it
+    HandoverList,
     /// Commands the agent programs call by themselves: session-start, stop, install
     Hook {
         #[command(subcommand)]
@@ -160,6 +168,9 @@ fn main() -> Result<()> {
         Commands::Sync(args) => sync::run(args, &cwd)?,
         Commands::Web(args) => web::run(args, &cwd)?,
         Commands::Api(args) => web::api(args)?,
+        Commands::Finish(args) => handover::run(args, &cwd, true)?,
+        Commands::Handover(args) => handover::run(args, &cwd, false)?,
+        Commands::HandoverList => handover::list(&cwd)?,
         Commands::Hook { command } => hook::run(command, &cwd)?,
         Commands::Rules { command } => rules::run(command, &cwd)?,
         Commands::Note { command } => notes::run(command, &cwd)?,
