@@ -168,6 +168,25 @@ Git keeps the history of files. It does not keep track of what goes wrong when m
 | `pado web` | all of it in a browser: orders, approvals, who is at work, resources |
 | `pado rules` · `note` · `claim` · `docs` | rules, the trail of intent, who is on what, and the private store behind it all |
 
+### Sharing analysis across engines
+
+`pado session turn` runs one request in the current Git worktree. Reusing the conversation ID sends earlier requests and replies to the selected engine. Use a fresh ID and an explicit artifact to pass just the analysis. Check that the selected provider may receive the data before switching engines.
+
+```sh
+pado session turn inspect --engine claude --publish schema --input schema.sql "List the tables and columns in schema.sql"
+pado session turn design --engine codex --use-artifact schema --publish lookup "Draft a lookup query using the schema"
+pado session artifacts
+pado session history design --after 0
+```
+
+Use `--model` to select an engine-specific model and `-` as the request to read stdin. Editing requires `--write`. Publication is limited to analysis mode. Repeat `--input` for regular files relative to the worktree root and `--use-artifact` for upstream analyses. Include requirement files when a decision depends on them.
+
+Without `--input` or `--use-artifact`, a published analysis records the files the engine was seen reading; `--track` adds that record to any turn. Only a Claude `Read` call and a shell command that is nothing but `cat` with literal paths inside the worktree count as a read. Any other tool call — a pipeline, `sed`, `grep`, a script, a failed or unanswered call, a file outside the worktree — leaves the dependencies unknown, and so does a file changed during the turn: the reply stays in the conversation and is not published. Declare the inputs with `--input` in that case. In the 40 recorded sessions this was measured on, 42 of 1,411 turns that used tools without editing would have passed, so expect to declare inputs. `--if-changed` returns the latest revision without calling the engine when the engine, model, full prompt, declared inputs and every recorded dependency are the same as when it was published.
+
+Pado checks declared dependencies before the call and again before publication. `unchanged` means declared inputs still match, `stale` identifies a changed or missing direct input, and `review` identifies an affected downstream result. Refresh dependencies first and publish dependent analyses again after reviewing them. Previously saved chat text is still historical and can contain obsolete claims. An engine can read undeclared files, and a successful process can return incorrect analysis.
+
+The worktree's Git directory holds plaintext JSONL conversations and a local SQLite database under `pado-sessions/`. Identical artifact bodies share storage within SQLite. Each revision retains its source session, turn and input versions. Journals remain independent of the database. A failed publication can leave a completed turn in the journal. Removing the worktree can remove this history.
+
 ### Orders, not sessions (`pado order`, `pado session`)
 
 A person does not open sessions; a person gives orders. An order says what is wanted, why, what done looks like, what is off limits, where the work may reach, which agent carries it out and with what permissions — and cannot be given without the first three.

@@ -17,6 +17,13 @@ use serde::Serialize;
 
 use crate::task::{Home, Task};
 
+#[path = "artifacts.rs"]
+mod artifacts;
+#[path = "shared_session.rs"]
+mod shared;
+#[path = "tool_events.rs"]
+mod tool_events;
+
 /// How many live sessions one person directs before another needs a reason.
 const SPAN: usize = 7;
 
@@ -85,6 +92,28 @@ pub enum OrderCommand {
 
 #[derive(Subcommand, Debug, Clone)]
 pub enum SessionCommand {
+    #[command(about = "Continue a shared conversation in this Git worktree using Claude or Codex")]
+    Turn {
+        id: String,
+        #[arg(long, value_enum)]
+        engine: shared::Participant,
+        #[arg(long)]
+        model: Option<String>,
+        #[arg(long, help = "Allow edits in the working directory for this turn")]
+        write: bool,
+        #[command(flatten)]
+        artifacts: artifacts::Options,
+        #[arg(help = "Request text, or - to read the request from standard input")]
+        message: String,
+    },
+    #[command(about = "Check declared artifact dependencies against this worktree")]
+    Artifacts,
+    #[command(about = "Print shared conversation turns as JSON lines")]
+    History {
+        id: String,
+        #[arg(long, default_value_t = 0)]
+        after: usize,
+    },
     /// Open a session: a project, a task, an engine and a mode are all required
     Start {
         /// The project the session is posted to (default: this folder)
@@ -699,6 +728,34 @@ pub fn run_order(command: &OrderCommand, cwd: &Path) -> Result<bool> {
 
 pub fn run(command: &SessionCommand, cwd: &Path) -> Result<bool> {
     match command {
+        SessionCommand::Turn {
+            id,
+            engine,
+            model,
+            write,
+            artifacts,
+            message,
+        } => {
+            shared::turn(
+                cwd,
+                id,
+                *engine,
+                model.as_deref(),
+                *write,
+                message,
+                artifacts,
+            )?;
+            Ok(true)
+        }
+        SessionCommand::Artifacts => {
+            let (root, path) = shared::location(cwd, "index")?;
+            artifacts::list(&root, path.parent().unwrap())?;
+            Ok(true)
+        }
+        SessionCommand::History { id, after } => {
+            shared::history(cwd, id, *after)?;
+            Ok(true)
+        }
         SessionCommand::Start {
             project,
             task,
