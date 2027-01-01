@@ -35,16 +35,26 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: x86_64-unknown-linux-gnu
-      - run: cargo build --release --locked -p manta-cli --target x86_64-unknown-linux-gnu
+      - run: cargo build --release --locked -p manta-cli --bins --target x86_64-unknown-linux-gnu
       - name: Package binary
         run: |
           mkdir -p release
-          cp target/x86_64-unknown-linux-gnu/release/manta release/manta
-          tar -C release -czf manta-x86_64-unknown-linux-gnu.tar.gz manta
+          cp target/x86_64-unknown-linux-gnu/release/{manta,pado} release/
+          test "$(release/manta --version)" = "manta ${GITHUB_REF_NAME#v}"
+          test "$(release/pado --version)" = "pado ${GITHUB_REF_NAME#v}"
+          release/manta ide-info | python3 -c '
+          import json, os, sys
+          info = json.load(sys.stdin)
+          if "v" + info["version"] != os.environ["GITHUB_REF_NAME"]:
+              sys.exit("CLI metadata does not match tag")
+          print(json.dumps(dict(info, revision=os.environ["GITHUB_SHA"])))' > manta-cli.json
+          tar -C release -czf manta-x86_64-unknown-linux-gnu.tar.gz manta pado
       - uses: actions/upload-artifact@v4
         with:
           name: manta-linux
-          path: manta-x86_64-unknown-linux-gnu.tar.gz
+          path: |
+            manta-x86_64-unknown-linux-gnu.tar.gz
+            manta-cli.json
 
   build-macos:
     needs: version
@@ -60,20 +70,40 @@ jobs:
       - name: Build and package macOS targets
         run: |
           for target in aarch64-apple-darwin x86_64-apple-darwin; do
-            cargo build --release --locked -p manta-cli --target "$target"
+            cargo build --release --locked -p manta-cli --bins --target "$target"
             rm -rf release && mkdir -p release
-            cp "target/${target}/release/manta" release/manta
-            tar -C release -czf "manta-${target}.tar.gz" manta
+            cp "target/${target}/release/"{manta,pado} release/
+            tar -C release -czf "manta-${target}.tar.gz" manta pado
           done
       - uses: actions/upload-artifact@v4
         with:
           name: manta-macos
           path: manta-*-apple-darwin.tar.gz
 
+  build-windows:
+    needs: version
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: cargo build --release --locked -p manta-cli --bins
+      - shell: pwsh
+        run: |
+          $version = $env:GITHUB_REF_NAME.Substring(1)
+          foreach ($name in 'manta','pado') {
+            if ((& "target/release/$name.exe" --version) -ne "$name $version") { throw "$name version mismatch" }
+          }
+          Compress-Archive target/release/manta.exe,target/release/pado.exe manta-x86_64-pc-windows-msvc.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: manta-windows
+          path: manta-x86_64-pc-windows-msvc.zip
+
   publish:
     permissions:
       contents: write
-    needs: [build-linux, build-macos]
+    needs: [build-linux, build-macos, build-windows]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -82,12 +112,16 @@ jobs:
           merge-multiple: true
       - name: Generate checksums
         working-directory: artifacts
-        run: sha256sum manta-*.tar.gz > SHA256SUMS
+        run: |
+          sha256sum manta-*.tar.gz manta-*.zip manta-cli.json > SHA256SUMS
+          sha256sum -c SHA256SUMS
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          flags=()
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then flags+=(--prerelease); fi
           gh release create "${GITHUB_REF_NAME}" artifacts/* \
             -R "${{ github.repository }}" \
             --title "Manta ${GITHUB_REF_NAME}" \
-            --generate-notes
+            --generate-notes --verify-tag "${flags[@]}"

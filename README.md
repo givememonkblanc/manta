@@ -63,6 +63,11 @@ Manta is built layer by layer so you can inspect and own every part of an AI wor
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/givememonkblanc/manta/main/install.sh | sh
+
+# Linux x64 with Manta IDE and its verified CLI + Pado
+curl -fsSL https://raw.githubusercontent.com/givememonkblanc/manta/main/install.sh | sh -s -- --with-ide
+# Windows from this checkout (PowerShell)
+# ./scripts/install-win.ps1 -WithIDE
 cd your-project
 manta
 ```

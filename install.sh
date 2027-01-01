@@ -5,6 +5,7 @@ MANTA_REPO="givememonkblanc/manta"
 REMORA_REPO="givememonkblanc/remora"
 INSTALL_DIR="${MANTA_INSTALL_DIR:-$HOME/.local/bin}"
 
+INSTALL_IDE="no"
 INSTALL_REMORA="no"
 INSTALL_OLLAMA="no"
 NONINTERACTIVE="${MANTA_NONINTERACTIVE:-0}"
@@ -13,6 +14,7 @@ OLLAMA_EXPLICIT=0
 
 for arg in "$@"; do
   case "$arg" in
+    --with-ide) INSTALL_IDE="yes" ;;
     --with-remora) INSTALL_REMORA="yes"; REMORA_EXPLICIT=1 ;;
     --no-remora)   INSTALL_REMORA="no";  REMORA_EXPLICIT=1 ;;
     --with-ollama) INSTALL_OLLAMA="yes"; OLLAMA_EXPLICIT=1 ;;
@@ -23,6 +25,7 @@ for arg in "$@"; do
 Manta unified installer
 
 Usage: install.sh [options]
+  --with-ide       Install the IDE and its matched CLI + Pado (Linux x64)
   --with-remora    Also install the Remora LLM cost router
   --no-remora      Install Manta only (default)
   --with-ollama    Also install Ollama for local offline AI models
@@ -127,15 +130,62 @@ install_github_bin() {
       (cd "$sub" && grep " ${asset}\$" SHA256SUMS | sha256sum -c -)
     elif command -v shasum >/dev/null 2>&1; then
       (cd "$sub" && grep " ${asset}\$" SHA256SUMS | shasum -a 256 -c -)
+    else
+      echo "SHA256 verifier required" >&2
+      return 1
     fi
+  elif [ "$required" = yes ]; then
+    echo "Missing release checksums" >&2
+    exit 1
   fi
 
   tar -xzf "${sub}/${asset}" -C "$sub"
+  if [ "$bin" = manta ]; then
+    # Pre-pairing releases shipped only manta. Never split a newer pair.
+    if [ -x "$sub/pado" ]; then
+      version="$("$sub/manta" --version)"
+      [ "$("$sub/pado" --version)" = "pado ${version#manta }" ] || {
+        echo "Manta and Pado versions differ" >&2
+        exit 1
+      }
+      "$sub/manta" ide-info >/dev/null
+      (
+        stage=$(mktemp -d "$INSTALL_DIR/.pair.XXXXXX")
+        trap 'rm -rf "$stage"' EXIT
+        for tool in manta pado; do
+          [ ! -d "$INSTALL_DIR/$tool" ] || exit 1
+          install -m 755 "$sub/$tool" "$stage/$tool"
+        done
+        if [ -e "$INSTALL_DIR/pado" ] || [ -L "$INSTALL_DIR/pado" ]; then
+          cp -P "$INSTALL_DIR/pado" "$stage/old"
+        fi
+        mv -f "$stage/pado" "$INSTALL_DIR/pado"
+        if ! mv -f "$stage/manta" "$INSTALL_DIR/manta"; then
+          if [ -e "$stage/old" ] || [ -L "$stage/old" ]; then
+            mv -f "$stage/old" "$INSTALL_DIR/pado"
+          else
+            rm -f "$INSTALL_DIR/pado"
+          fi
+          exit 1
+        fi
+      )
+      echo "Installed $version + Pado -> $INSTALL_DIR"
+      return
+    elif [ -e "$INSTALL_DIR/pado" ]; then
+      echo "Legacy Manta archive has no Pado. Keeping the existing pair." >&2
+      exit 1
+    fi
+  fi
   install -m 755 "${sub}/${bin}" "${INSTALL_DIR}/${bin}"
   echo "Installed ${bin} -> ${INSTALL_DIR}/${bin}"
 }
 
-install_github_bin "$MANTA_REPO" "manta" "yes"
+if [ "$INSTALL_IDE" = yes ]; then
+  curl -fsSL https://raw.githubusercontent.com/givememonkblanc/manta-ide/main/install.sh -o "$TMP/ide.sh"
+  MANTA_IDE_BIN_DIR="$INSTALL_DIR" sh "$TMP/ide.sh"
+else
+  install_github_bin "$MANTA_REPO" "manta" "yes"
+fi
 
 if [ "$INSTALL_REMORA" = "yes" ]; then
   install_github_bin "$REMORA_REPO" "remora" "no" || true
