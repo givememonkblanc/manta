@@ -51,6 +51,14 @@ fn compact_import_cannot_overwrite_or_start_a_worker() {
     let data: Value = serde_json::from_slice(&data.stdout).unwrap();
     assert_eq!(data["goal"], "작업 목록");
     assert_eq!(data["recent"][0]["completed"], false);
+    let history = Command::new(env!("CARGO_BIN_EXE_pado"))
+        .current_dir(&dir)
+        .args(["session", "history", "a"])
+        .output()
+        .unwrap();
+    assert!(history.status.success());
+    let turn: Value = serde_json::from_slice(&history.stdout).unwrap();
+    assert_eq!(turn["succeeded"], false);
     assert!(
         !control(&["verify", "a", "--engine", "codex"], &dir, "")
             .status

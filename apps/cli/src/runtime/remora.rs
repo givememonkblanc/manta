@@ -581,10 +581,10 @@ mod tests {
         assert_eq!(doc["models"].as_array().unwrap().len(), 0);
         assert!(doc["customerKeyFiles"]["manta"].is_string());
 
-        let dir = remora_dir(&paths);
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
+            let dir = remora_dir(&paths);
             for name in ["operator.key", "manta.key", "router.json"] {
                 let mode = fs::metadata(dir.join(name)).unwrap().permissions().mode() & 0o777;
                 assert_eq!(mode, 0o600);

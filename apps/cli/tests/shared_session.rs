@@ -280,7 +280,20 @@ fn shared_session_round_trip() {
             .status
             .success()
     );
-    assert!(input().contains("\"succeeded\":false"));
+    // The worker receives a compact packet, not the raw history records.
+    let packet: serde_json::Value = serde_json::from_str(input().lines().nth(1).unwrap()).unwrap();
+    assert_eq!(packet["format"], "pado/1");
+    assert_eq!(packet["goal"], "remember 47");
+    assert_eq!(packet["recent"][0]["completed"], true);
+    assert_eq!(packet["recent"][1]["engine"], "codex");
+    assert_eq!(packet["recent"][1]["request"], "retry");
+    assert_eq!(packet["recent"][1]["completed"], false);
+    let failed = session(&["history", "demo", "--after", "1"], false);
+    let mut turns =
+        serde_json::Deserializer::from_slice(&failed.stdout).into_iter::<serde_json::Value>();
+    let retry = turns.next().unwrap().unwrap();
+    assert_eq!(retry["request"], "retry");
+    assert_eq!(retry["succeeded"], false);
     let result = session(&["history", "demo", "--after", "2"], false);
     let last: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
     assert_eq!(last["number"], 3);
