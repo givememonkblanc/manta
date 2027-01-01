@@ -36,7 +36,7 @@ def check(root, desktop, cli):
     info = json.loads(run(cli, "ide-info"))
     require(info["protocol"] == 1 and run(cli, "--version").strip() == "manta " + info["version"],
             "Unexpected IDE protocol or package version")
-    require({"docs", "rules", "task", "acp", "codex"} <= set(info["capabilities"]), "Missing CLI feature")
+    require({"docs", "rules", "task", "acp", "codex", "history"} <= set(info["capabilities"]), "Missing CLI feature")
     pado = cli.with_name("pado" + cli.suffix)
     hello = json.loads(run(pado, "api", "/api/hello"))
     require(hello["version"] == info["version"], "Pado and CLI versions differ")
@@ -53,6 +53,7 @@ def check(root, desktop, cli):
     bindir = root / "resources" / "bin"
     bindir.mkdir(parents=True)
     shutil.copy2(cli, bindir / ("manta.exe" if os.name == "nt" else "manta"))
+    shutil.copy2(pado, bindir / pado.name)
     store = Path(run(cli, "docs", "path").strip()).resolve()
     require(root in store.parents and repo not in store.parents and repo != store, "Unsafe private store")
     with (root / "server.log").open("wb") as output:
@@ -69,9 +70,10 @@ def check(root, desktop, cli):
                 time.sleep(0.1)
             opener = build_opener(ProxyHandler({}))
 
-            def rpc(method, *args):
+            def rpc(method, *args, scoped=True):
                 url = values["MANTA_DESKTOP_URL"] + "rpc/" + method
-                req = Request(url, json.dumps([str(repo), *args]).encode(),
+                payload = [str(repo), *args] if scoped else list(args)
+                req = Request(url, json.dumps(payload).encode(),
                               {"Authorization": "Bearer " + values["MANTA_DESKTOP_TOKEN"],
                                "Content-Type": "application/json"})
                 with opener.open(req, timeout=20) as response:
@@ -79,12 +81,24 @@ def check(root, desktop, cli):
                 require(not result.get("error"), f"{method}: {result.get('error')}")
                 return result["result"]
 
+            require(rpc("pado", "/api/history", "root=" + str(repo), scoped=False) == [],
+                    "Unexpected history for an unregistered checkout")
             require(rpc("docsList", "") == [], "Expected an empty private store")
             note = "검토 완료 · Manta\n"
             rpc("docsWrite", "check.md", note)
             require((store / "check.md").read_text(encoding="utf-8") == note, "CLI and IDE stores differ")
             require(rpc("docsRead", "check.md")["content"] == note, "Note round-trip failed")
             require(any(item["name"] == "check.md" for item in rpc("docsList", "")), "Missing note")
+            project = store
+            (project / "places").mkdir(parents=True, exist_ok=True)
+            (project / "places" / hello["host"]).write_text(str(repo), encoding="utf-8")
+            event = dict(time=123, branch="work", base="main", commits=2, task="Review")
+            private = dict(event, host=hello["host"], head="abc", checks=["private output"])
+            (project / "ledger.jsonl").write_text(json.dumps(private), encoding="utf-8")
+            require(rpc("pado", "/api/history", "root=" + str(repo), scoped=False) == [event],
+                    "Missing acceptance or leaked private fields")
+            require(rpc("pado", "/api/history", "root=" + str(root), scoped=False) == [],
+                    "History leaked across projects")
             rules = rpc("rulesStatus")
             require(all(isinstance(rules[k]["pending"], list) for k in ("global", "project")), "Bad rules status")
             require(not run("git", "status", "--porcelain"), "IDE wrote private files into the project")

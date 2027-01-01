@@ -202,6 +202,26 @@ fn drift_cached(key: &str, repo: &Path) -> Value {
     v
 }
 
+/// Accepted work for the current checkout, without running a machine survey,
+/// loading terminal output, or using the query as a filesystem path.
+fn history(root: &str) -> Value {
+    let mut rows = Vec::new();
+    for key in project_keys() {
+        if place(&key).as_deref() != Some(Path::new(root)) {
+            continue;
+        }
+        for event in home_of(&key).entries() {
+            rows.push(json!({
+                "time": event.time, "branch": event.branch, "base": event.base,
+                "commits": event.commits, "task": event.task
+            }));
+        }
+    }
+    rows.sort_by_key(|row| std::cmp::Reverse(row["time"].as_u64().unwrap_or(0)));
+    rows.truncate(100);
+    Value::Array(rows)
+}
+
 /// Everything the person's desk shows: what waits for a decision, who is at work, what is open.
 fn home() -> Value {
     let keys = project_keys();
@@ -560,6 +580,12 @@ fn route(path: &str, query: &[(String, String)]) -> (u16, &'static str, String) 
             "span": 7,
         })),
         "/api/home" => json_ok(home()),
+        "/api/history" if Path::new(get("root")).is_absolute() => json_ok(history(get("root"))),
+        "/api/history" => (
+            400,
+            "application/json; charset=utf-8",
+            json!({"error":"an absolute project root is required"}).to_string(),
+        ),
         "/api/orders" => {
             json_ok(json!({ "orders": orders(), "span": 7, "open": crate::session::live().len() }))
         }
@@ -806,6 +832,13 @@ mod tests {
         assert!(
             !valid_key("../secrets") && !valid_key("") && !valid_key("a/b") && !valid_key("..")
         );
+    }
+
+    #[test]
+    fn history_is_never_an_unscoped_feed() {
+        assert_eq!(route("/api/history", &[]).0, 400);
+        let relative = vec![("root".to_owned(), "../private".to_owned())];
+        assert_eq!(route("/api/history", &relative).0, 400);
     }
 
     #[test]
