@@ -543,3 +543,42 @@ Keep credentials outside this file. Only run commands you have reviewed in trust
 
 These are example project-owned commands. Keep stress and negative tests on controlled fixtures.
 Make health checks read-only and short-lived. Deploy and rollback must return after the change.
+
+### Supervised deployment
+
+`manta delivery` recommends a static site, Docker service, desktop bundle or manual review
+from project files. Check the evidence and any database warning before choosing a host.
+
+Use a dedicated, trusted Linux account with Python 3.10+ and a verified SSH alias.
+Manta uses the existing SSH client in batch mode and requires a known host key.
+Docker projects also need a running Docker Engine and permission to build images.
+For a local trial use `--host local` with Python 3 on PATH.
+
+```sh
+manta cloud preview --host staging --name board --folder dist --port 18080
+# Review every listed file. Substitute the two values from preview below.
+manta cloud deploy --host staging --name board --folder dist --port 18080 --snapshot SOURCE --digest DIGEST
+manta cloud status --host staging --name board
+manta cloud rollback --host staging --name board
+manta cloud stop --host staging --name board
+manta cloud remove --host staging --name board
+```
+
+Use `--kind docker --internal 8080 --probe /health` on both preview and deploy for an HTTP
+container. Docker bundles contain Git-tracked working files, including local edits.
+The Docker ignore file only affects the build, not SSH transfer. Static bundles send
+the chosen build directory, including ignored files. Review paths and contents for
+secrets. Common credential filenames and symlinks are rejected. Limit 5,000 files / 32 MiB.
+Use an application-specific output folder. One name owns one service on the host.
+
+The destination runs an independent Python supervisor under
+`~/.local/share/manta/cloud/<name>`. It probes loopback HTTP every two seconds, tries
+a restart after three consecutive failures and can restore a previous healthy release.
+Recovery pauses on repeated failures without a working fallback. Status shows the last
+20 events and heartbeat. Rollouts can briefly interrupt service. Stop leaves release
+files intact. Remove after stop deletes that service's data and attempts to remove its images.
+
+Only loopback is published. Provide a production ingress and TLS separately. Use a dedicated
+account whose processes survive SSH logout. A reboot, host outage or loss of the supervisor
+itself requires a new deployment. Database migrations, data rollback and off-host alerting
+are outside the supervisor. Build and serve only trusted code. No cloud accounts are created.

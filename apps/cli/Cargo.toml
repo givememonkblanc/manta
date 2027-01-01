@@ -13,6 +13,7 @@ name = "pado"
 path = "src/pado.rs"
 
 [dependencies]
+base64.workspace = true
 uuid.workspace = true
 anyhow.workspace = true
 async-trait.workspace = true

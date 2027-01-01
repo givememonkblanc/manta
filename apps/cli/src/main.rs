@@ -1,4 +1,5 @@
 mod claims;
+mod cloud;
 mod delivery;
 mod docs;
 mod drift;
@@ -30,6 +31,8 @@ pub enum Commands {
     IdeInfo,
     /// Print the delivery plan and Git working-file fingerprint without executing project commands
     Delivery,
+    /// Preview and operate a supervised HTTP release locally or over SSH
+    Cloud(Box<cloud::Args>),
     /// Run manta as a standard Agent Client Protocol (ACP) stdio server for HAPI / Zed
     Acp,
     /// Pick a saved session to resume (or pass a session ID/prefix directly)
@@ -260,7 +263,7 @@ async fn run() -> Result<()> {
             serde_json::json!({
                 "version": env!("CARGO_PKG_VERSION"),
                 "protocol": 1,
-                "capabilities": ["acp", "docs", "rules", "task", "codex", "history", "delivery"]
+                "capabilities": ["acp", "docs", "rules", "task", "codex", "history", "delivery", "cloud"]
             })
         );
         return Ok(());
@@ -278,6 +281,9 @@ async fn run() -> Result<()> {
         None => std::env::current_dir().context("Failed to determine current directory")?,
     };
 
+    if let Some(Commands::Cloud(args)) = &cli.command {
+        return cloud::run(args, &workspace);
+    }
     if matches!(cli.command, Some(Commands::Delivery)) {
         return delivery::run(&workspace);
     }

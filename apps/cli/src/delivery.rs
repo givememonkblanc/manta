@@ -8,7 +8,7 @@ const STAGES: [&str; 9] = [
     "qa", "stress", "security", "review", "build", "fix", "deploy", "health", "rollback",
 ];
 
-fn git(root: &Path, args: &[&str]) -> Result<Vec<u8>> {
+pub(super) fn git(root: &Path, args: &[&str]) -> Result<Vec<u8>> {
     let out = Command::new("git").current_dir(root).args(args).output()?;
     ensure!(out.status.success(), "Open a Git worktree with a commit");
     Ok(out.stdout)
@@ -80,7 +80,7 @@ fn commands(root: &Path, profile: &Value) -> Result<Value> {
 }
 
 // Bind review to actual working files, including new uncommitted files. Never read through a link.
-fn snapshot(root: &Path, head: &str) -> Result<String> {
+pub(super) fn snapshot(root: &Path, head: &str) -> Result<String> {
     let mut hash = Sha256::new();
     hash.update(head);
     let files = git(
@@ -136,6 +136,7 @@ pub fn run(root: &Path) -> Result<()> {
         "{}",
         json!({
             "head": head, "snapshot": snapshot(root, head)?, "commands": plan,
+            "recommendation": crate::cloud::recommend(root, &read(root, "package.json")?),
             "spec": profile["spec"].as_str().unwrap_or_default(),
             "target": profile["target"].as_str().unwrap_or_default(),
         })
