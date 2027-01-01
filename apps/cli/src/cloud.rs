@@ -266,7 +266,13 @@ pub fn run(a: &Args, root: &Path) -> Result<()> {
     req["program"] = json!(CONTROL);
     let bootstrap = "import json,sys;req=json.load(sys.stdin.buffer);exec(req.pop(\"program\"))";
     let mut cmd = if a.host == "local" {
-        let mut local = Command::new(if cfg!(windows) { "python" } else { "python3" });
+        let exe = std::env::current_exe()?;
+        let runtime = exe.with_file_name("runtime").join("python.exe");
+        let mut local = if cfg!(windows) && runtime.is_file() {
+            Command::new(runtime)
+        } else {
+            Command::new(if cfg!(windows) { "python" } else { "python3" })
+        };
         local.args(["-I", "-c", bootstrap]);
         local
     } else {
