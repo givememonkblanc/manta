@@ -1186,7 +1186,10 @@ async fn repeated_compaction_keeps_requests_files_and_the_original_messages() {
     assert!(summaries[2].contains("work on step6") && summaries[2].contains("CHECKPOINT-2"));
     assert!(!summaries[2].contains("step0") && !summaries[2].contains("CHECKPOINT-1"));
 
-    let archive = root.join(format!("sessions/archive/{id}.jsonl"));
+    let archive = root
+        .join("sessions")
+        .join("archive")
+        .join(format!("{id}.jsonl"));
     assert!(view.contains(archive.to_str().unwrap()));
     let archived: Vec<Message> = std::fs::read_to_string(archive)
         .unwrap()

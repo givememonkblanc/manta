@@ -103,7 +103,7 @@ pub enum OrderCommand {
 #[derive(Subcommand, Debug, Clone)]
 pub enum SessionCommand {
     #[command(
-        about = "Continue a shared conversation in this Git worktree using Claude, Codex, OpenCode or Antigravity"
+        about = "Continue a shared conversation in this Git worktree using a Pado agent"
     )]
     Turn {
         id: String,

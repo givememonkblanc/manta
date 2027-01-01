@@ -1,70 +1,27 @@
 //! Local help index. Never execute a command found in help text.
-use anyhow::{Context, Result, ensure};
+use super::workers::Worker;
+use anyhow::{Result, ensure};
+use clap::ValueEnum;
 use serde_json::{Value, json};
 use std::{
     io::Read,
-    path::PathBuf,
-    process::{Command, Stdio},
+    process::Stdio,
     time::{Duration, Instant},
 };
 
-const KNOWN: &[&str] = &[
-    "codex",
-    "claude",
-    "opencode",
-    "agy",
-    "gemini",
-    "goose",
-    "aider",
-    "cursor-agent",
-    "copilot",
-    "kiro-cli",
-    "qwen",
-    "amp",
-    "cline",
-    "droid",
-    "auggie",
-    "kilo",
-    "kimi",
-    "crush",
-    "pi",
-    "hermes",
-    "openhands",
-    "openclaw",
-];
-
-fn binary(name: &str) -> Option<PathBuf> {
-    let path = std::env::var_os("PATH")?;
-    for dir in std::env::split_paths(&path).filter(|p| p.is_absolute()) {
-        let file = dir.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
-        if file.is_file() {
-            return Some(file);
-        }
-    }
-    None
-}
-
 pub fn catalog() -> Value {
     Value::Array(
-        KNOWN
+        Worker::value_variants()
             .iter()
-            .map(|&name| {
-                let full = matches!(name, "codex" | "claude" | "opencode" | "agy");
-                json!({"engine":name,"installed":binary(name).is_some(),"managed":full,
-           "transport":match name{"codex"|"claude"=>"jsonl","opencode"|"agy"=>"acp",_=>"help-only"},
-           "tracking":matches!(name,"codex"|"claude")})
-            })
+            .map(|e| e.catalog())
             .collect(),
     )
 }
 
 fn read_help(name: &str) -> Result<String> {
-    ensure!(
-        KNOWN.contains(&name),
-        "unknown agent, pipe its help to commands --stdin"
-    );
-    let exe = binary(name).context("agent executable not found on PATH")?;
-    let mut child = Command::new(exe)
+    let engine = Worker::from_str(name, false).map_err(anyhow::Error::msg)?;
+    let mut child = engine
+        .executable()?
         .arg("--help")
         .env("NO_COLOR", "1")
         .stdin(Stdio::null())
@@ -136,6 +93,17 @@ fn entries(text: &str, query: &str) -> Vec<String> {
 }
 
 pub fn search(agent: &str, query: &str, stdin: bool) -> Result<Value> {
+    if !stdin {
+        let engine = Worker::from_str(agent, false).map_err(anyhow::Error::msg)?;
+        if !engine.installed() || engine == Worker::Raycast {
+            let rows: Vec<_> = engine
+                .reference()
+                .split(" | ")
+                .filter(|s| s.to_lowercase().contains(&query.to_lowercase()))
+                .collect();
+            return Ok(json!({"agent":agent,"source":"reference","matches":rows}));
+        }
+    }
     let help = if stdin {
         read(std::io::stdin())?
     } else {

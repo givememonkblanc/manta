@@ -154,7 +154,7 @@ manta --provider ollama --model qwen3-coder
 
 ## Pado agent control
 
-Use [Pado control](docs/pado-control.md) to start a goal, stop a foreground worker and switch engines in the same Git worktree. Codex, Claude Code, OpenCode and Antigravity can share a Pado task. Run `pado control catalog` to see installed tools and `pado control commands codex resume` to search local help.
+Use [Pado control](docs/pado-control.md) to start a goal, stop a foreground worker and switch engines in the same Git worktree. 24 adapters can share one Pado goal using each tool’s own login. Raycast supports text through the companion extension. Run `pado control catalog` to see installed tools and `pado control commands codex resume` to search local help.
 
 ### Project management
 

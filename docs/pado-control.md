@@ -1,6 +1,6 @@
 # Pado control
 
-Use `pado control` or `manta control` from a trusted Git worktree. Sessions use the per-worktree Git directory. They are independent from the tmux-backed `pado session start` interface. All four managed agents run in the foreground, including on Windows. Each needs its own installed CLI and account.
+Use `pado control` or `manta control` from a trusted Git worktree. Sessions use the per-worktree Git directory. They are independent from the tmux-backed `pado session start` interface. Foreground work uses your local agents on Windows, macOS or Linux, subject to each provider's platform support.
 
 ## One task, several agents
 
@@ -16,7 +16,7 @@ pado control verify inbox --engine codex
 pado session history inbox
 ```
 
-Use a second terminal in the same worktree for status and stop. Wait for the first process to exit before switching. Choose from `codex`, `claude`, `opencode` and `agy`. Omit `--write` for the provider's planning or read-only mode. These modes vary by provider. Existing user permissions, hooks and external tools still apply. Pass a single dash as the request to read stdin. A switch sends context to the selected provider and can consume its quota.
+Use a second terminal in the same worktree for status and stop. Wait for the first process to exit before switching. Omit `--write` for agents with a planning or read-only mode. These modes vary by provider. Existing user permissions, hooks and external tools still apply. Pass a single dash as the request to read stdin. A switch sends context to the selected provider and can consume its quota.
 
 A verification uses a separate invocation and a different engine from the last worker. It receives the original goal, current changes and available interruption fingerprints. It does not receive builder reports. The standalone command returns a review verdict. It never submits, commits or merges. Run the project's tests separately. Desktop runs its own checks and requires both checks and review to pass.
 
@@ -26,8 +26,35 @@ A verification uses a separate invocation and a different engine from the last w
 
 The worktree-local history retains requests and replies. A requested interruption records path, length and SHA-256 for up to 32 modified or untracked regular files up to 1 MiB each when readable. A stop is scoped to one active invocation. It cannot undo external effects. Inspect partial work before resuming.
 
+## Existing logins and agent selection
+
+Sign into the selected product in its own CLI first. Pado starts that local executable in the chosen Git worktree with the current environment. It never runs provider setup, rewrites the account, or moves tokens between providers. Check the CLI's own billing settings. An API key already configured there can take precedence over a subscription. A subscription to one product does not entitle other products to use its models.
+
+Use `pado control catalog` to see the 24 adapters and `pado control list` for local jobs. Installation detection does not test authentication. The command search returns local help for installed tools and labeled reference examples otherwise. For a nonstandard install set the listed `pathVariable` in the parent process to an absolute executable path or a Node entry point ending in .js, .cjs or .mjs. For example, point `PADO_AGENT_PI` to the official Pi CLI JavaScript entry point. On Windows use a native .exe or the Node entry point behind an npm wrapper. Pado never feeds prompts to cmd files. Restart Desktop after changing the environment.
+
+| Adapter IDs | Execution policy |
+| --- | --- |
+| codex, claude, agy, opencode | Native Desktop team adapters and foreground commands. Restricted mode for planning or review |
+| pi, cursor-agent, droid | Foreground commands with a restricted review mode. With write access, Droid requests its low automation tier |
+| hermes, openclaw, dsh, copilot, kiro-cli, cline, aider, gemini, goose, qwen, amp, auggie, crush, kilo, kimi, openhands | Foreground commands require explicit `--write` because permissions depend on the installed product. This is consent to workspace access. A CLI can still refuse tool calls |
+| raycast | Text tasks via the [Pado extension](https://github.com/givememonkblanc/manta-ide/tree/main/integrations/raycast). The extension uses Raycast AI and does not edit local files |
+
+Use the same Pado ID when you change tools. A switch sends the goal and recent turns and uses the files in this worktree. Native session IDs, authentication, provider memory and project files are not exported. The agent runs in the foreground until it exits. A successful process with a nonempty reply is a completed turn. Use tests and independent review to check the result. Stop targets the attached process. Remote operations, detached tools and already submitted Raycast requests may continue.
+
+```sh
+pado control start feature --engine pi "Plan an inventory filter"
+pado control switch feature --engine codex --write "Implement the filter and test it"
+pado control list
+pado control resume feature --engine codex --write "Also support empty input"
+pado control verify feature --engine pi
+```
+
+Review the destination before switching. CLI prompts for transports marked `argv` are visible to processes that can inspect command lines. Use a stdin agent for sensitive or long inputs. Omit secrets from all task messages. The verify flag indicates a provider-specific restrictive mode and file change checks, not an OS sandbox. A different CLI may still use the same underlying model.
+
+Use `python scripts/check_harnesses.py target/debug/pado` after building the CLI to exercise all adapter paths with local Node fixtures. This checks process arguments, UTF-8, history and handoff without spending tokens. It cannot prove account access or that an installed third-party version implements every flag.
+
 ## Discovery and Desktop
 
-`catalog` distinguishes managed adapters from help-only tools found on PATH. `commands` searches the chosen executable's top-level help. For a different program or a specific subcommand, supply help as text, for example `codex exec --help | pado control commands codex sandbox --stdin`. No discovered option is executed. Interactive slash commands absent from CLI help will not be listed. Discovery can miss wrappers such as .cmd.
+`catalog` reports per-agent capabilities. `commands` searches the chosen executable's top-level help. For a different program or a specific subcommand, supply help as text, for example `codex exec --help | pado control commands codex sandbox --stdin`. No discovered option is executed. Interactive slash commands absent from CLI help will not be listed. Discovery can miss wrappers such as .cmd.
 
 Desktop calls `control route` for each team stage, passing only enabled and non-exhausted providers. Pado returns the selected engine, transport and explicit argument vector. Desktop validates the permissions, owns the child process for cancellation, and parses JSONL or ACP events. Desktop keeps its own interrupted worktree journal. Use Desktop controls for those jobs. Use `control status` and `control stop` for foreground CLI turns. Dependency tracking for `session turn --track` is limited to Claude and Codex.

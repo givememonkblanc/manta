@@ -7,7 +7,7 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-pub use super::Engine as Participant;
+pub use super::control::workers::Worker as Participant;
 use super::control::{self, Intent};
 use anyhow::ensure;
 use serde_json::json;
@@ -271,6 +271,13 @@ pub fn turn(
     let review = intent == Intent::Verify;
     let engine = match intent {
         Intent::Resume => last.context("no previous worker")?,
+        Intent::ResumeWith => {
+            ensure!(
+                last == Some(engine),
+                "previous worker changed; refresh the task"
+            );
+            engine
+        }
         Intent::Start => {
             ensure!(turns.is_empty(), "session exists; use resume or switch");
             engine
@@ -284,6 +291,23 @@ pub fn turn(
         }
         Intent::Turn => engine,
     };
+    ensure!(
+        !review || engine.review(),
+        "choose a reviewer with a restricted mode"
+    );
+    ensure!(
+        write || !engine.requires_write(),
+        "{} uses its native permissions. Use --write only in a trusted workspace",
+        engine.label()
+    );
+    ensure!(
+        !write || engine != Participant::Raycast,
+        "Raycast supports text handoff only"
+    );
+    ensure!(
+        engine.native() || model.is_none(),
+        "select the model in the agent's own settings"
+    );
     let mut before_review = None;
     let mut input = if review {
         let (status, digest) = evidence(&root)?;
@@ -333,7 +357,33 @@ pub fn turn(
         }
     }
     let track = artifact_options.tracking();
-    let mut agent = control::command(engine, write, track)?;
+    if engine == Participant::Raycast && engine.program().is_none() {
+        ensure!(
+            control::raycast::configured(),
+            "configure PADO_RAYCAST_DEEPLINK first"
+        );
+        ensure!(!track, "Raycast does not support tracking");
+        let active = control::Active::begin(&path, engine, false, intent)?;
+        let answer = control::raycast::ask(&input, &active);
+        let turn = Turn {
+            number: turns.len() + 1,
+            engine,
+            model: None,
+            request: message.into(),
+            review: false,
+            interrupted_files: vec![],
+            succeeded: answer.as_ref().is_ok_and(|r| !r.trim().is_empty()),
+            reply: answer.as_ref().ok().cloned().unwrap_or_default(),
+            trace: None,
+            reused_revision: None,
+        };
+        writeln!(file, "{}", serde_json::to_string(&turn)?)?;
+        file.sync_data()?;
+        print!("{}", answer?);
+        ensure!(turn.succeeded, "empty Raycast result");
+        return Ok(());
+    }
+    let mut agent = control::command(engine, write, track, &mut input)?;
     if engine == Participant::Agy {
         input = format!("{}\n", json!({"event":"user","message":{"content":input}}));
     }
@@ -461,5 +511,55 @@ pub fn turn(
             .finish(&root, id, turn.number, &turn.reply)
             .context("turn saved, but artifact validation or publication failed")?;
     }
+    Ok(())
+}
+/// Summaries keep model replies, credentials and full requests out of the index.
+pub fn list(cwd: &Path) -> Result<()> {
+    let (_, example) = location(cwd, "index")?;
+    let dir = example.parent().context("missing session directory")?;
+    let mut jobs = vec![];
+    if dir.is_dir() {
+        for entry in fs::read_dir(dir)? {
+            let entry = entry?;
+            let path = entry.path();
+            if !entry.file_type()?.is_file()
+                || path.extension().and_then(|s| s.to_str()) != Some("jsonl")
+            {
+                continue;
+            }
+            let Some(id) = path.file_stem().and_then(|s| s.to_str()) else {
+                continue;
+            };
+            if !id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+            {
+                continue;
+            }
+            let mut file = File::open(&path)?;
+            let running = file.try_lock_shared().is_err();
+            let summary = if running {
+                let info: serde_json::Value = fs::read(path.with_extension("running"))
+                    .ok()
+                    .and_then(|b| serde_json::from_slice(&b).ok())
+                    .unwrap_or_default();
+                json!({"id":id,"engine":info["engine"],"running":true,"goal":""})
+            } else {
+                let Ok(turns) = read(&mut file) else { continue };
+                let Some(worker) = turns.iter().rev().find(|t| !t.review) else {
+                    continue;
+                };
+                let last = turns.last().unwrap();
+                json!({"id":id,"engine":worker.engine,"goal":turns[0].request.chars().take(100).collect::<String>(),
+                    "running":false,"completed":worker.succeeded,"review":last.review.then_some(last.succeeded)})
+            };
+            jobs.push((entry.metadata()?.modified()?, summary));
+        }
+    }
+    jobs.sort_by_key(|j| std::cmp::Reverse(j.0));
+    println!(
+        "{}",
+        serde_json::to_string(&jobs.into_iter().map(|(_, v)| v).collect::<Vec<_>>())?
+    );
     Ok(())
 }

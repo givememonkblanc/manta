@@ -2,6 +2,10 @@
 //! handle so cancellation cannot leave a proxy's worker editing the worktree.
 #[path = "discovery.rs"]
 mod discovery;
+#[path = "raycast.rs"]
+pub mod raycast;
+#[path = "workers.rs"]
+pub mod workers;
 use super::{Engine, artifacts, shared};
 use anyhow::{Context, Result, ensure};
 use clap::{Subcommand, ValueEnum};
@@ -11,6 +15,7 @@ use std::{
     path::{Path, PathBuf},
     process::Command,
 };
+use workers::Worker;
 
 #[derive(Debug, Clone, Copy, ValueEnum, PartialEq, Eq)]
 pub enum Stage {
@@ -26,6 +31,7 @@ pub enum Intent {
     Start,
     Switch,
     Resume,
+    ResumeWith,
     Verify,
 }
 
@@ -33,6 +39,8 @@ pub enum Intent {
 pub enum Action {
     /// List the engines and their native Desktop transports
     Catalog,
+    /// Show saved and active foreground work in this worktree
+    List,
     /// Search local --help. Pipe other tools' help through --stdin.
     Commands {
         agent: String,
@@ -58,7 +66,7 @@ pub enum Action {
     Start {
         id: String,
         #[arg(long)]
-        engine: Engine,
+        engine: Worker,
         #[arg(long)]
         write: bool,
         message: String,
@@ -66,6 +74,9 @@ pub enum Action {
     /// Continue on the last worker, preserving the original goal
     Resume {
         id: String,
+        /// Fail if the most recent worker changed since selecting the job
+        #[arg(long)]
+        engine: Option<Worker>,
         #[arg(long)]
         write: bool,
         #[arg(default_value = "Continue the remaining work.")]
@@ -75,7 +86,7 @@ pub enum Action {
     Switch {
         id: String,
         #[arg(long)]
-        engine: Engine,
+        engine: Worker,
         #[arg(long)]
         write: bool,
         #[arg(default_value = "Continue the remaining work.")]
@@ -85,7 +96,7 @@ pub enum Action {
     Verify {
         id: String,
         #[arg(long)]
-        engine: Engine,
+        engine: Worker,
     },
     /// Show the current foreground turn, without prompts or credentials
     Status { id: String },
@@ -98,14 +109,6 @@ pub enum Action {
 }
 
 impl Engine {
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Claude => "claude",
-            Self::Codex => "codex",
-            Self::Opencode => "opencode",
-            Self::Agy => "agy",
-        }
-    }
     fn transport(self) -> &'static str {
         match self {
             Self::Opencode | Self::Agy => "acp",
@@ -185,6 +188,7 @@ pub fn run(action: &Action, cwd: &Path) -> Result<bool> {
     use Action::*;
     let opts = artifacts::Options::default();
     match action {
+        List => shared::list(cwd)?,
         Catalog => println!("{}", discovery::catalog()),
         Commands {
             agent,
@@ -232,15 +236,24 @@ pub fn run(action: &Action, cwd: &Path) -> Result<bool> {
             &opts,
             Intent::Switch,
         )?,
-        Resume { id, write, message } => shared::turn(
+        Resume {
+            id,
+            write,
+            message,
+            engine,
+        } => shared::turn(
             cwd,
             id,
-            Engine::Codex,
+            engine.unwrap_or(Worker::Codex),
             None,
             *write,
             message,
             &opts,
-            Intent::Resume,
+            if engine.is_some() {
+                Intent::ResumeWith
+            } else {
+                Intent::Resume
+            },
         )?,
         Verify { id, engine } => shared::turn(
             cwd,
@@ -266,7 +279,7 @@ pub struct Active {
     cancel: PathBuf,
 }
 impl Active {
-    pub fn begin(path: &Path, engine: Engine, write: bool, intent: Intent) -> Result<Self> {
+    pub fn begin(path: &Path, engine: Worker, write: bool, intent: Intent) -> Result<Self> {
         let token = uuid::Uuid::new_v4();
         let state = path.with_extension("running");
         let cancel = path.with_extension(format!("stop-{token}"));
@@ -311,10 +324,14 @@ fn status(cwd: &Path, id: &str, stop: bool) -> Result<()> {
     Ok(())
 }
 
-pub fn command(engine: Engine, write: bool, track: bool) -> Result<Command> {
-    let mut cmd = Command::new(engine.name());
+pub fn command(engine: Worker, write: bool, track: bool, input: &mut String) -> Result<Command> {
+    ensure!(
+        !track || matches!(engine, Worker::Codex | Worker::Claude),
+        "dependency tracking requires Claude or Codex"
+    );
+    let mut cmd = engine.executable()?;
     match engine {
-        Engine::Claude => {
+        Worker::Claude => {
             cmd.args([
                 "-p",
                 "--no-session-persistence",
@@ -327,7 +344,7 @@ pub fn command(engine: Engine, write: bool, track: bool) -> Result<Command> {
                 cmd.arg("--verbose");
             }
         }
-        Engine::Codex => {
+        Worker::Codex => {
             cmd.args([
                 "exec",
                 "--ephemeral",
@@ -343,9 +360,9 @@ pub fn command(engine: Engine, write: bool, track: bool) -> Result<Command> {
             }
             cmd.arg("-");
         }
-        Engine::Opencode | Engine::Agy => {
+        Worker::Opencode | Worker::Agy => {
             ensure!(!track, "this engine does not support dependency tracking");
-            if engine == Engine::Agy {
+            if engine == Worker::Agy {
                 cmd.args([
                     "--mode",
                     if write { "accept-edits" } else { "plan" },
@@ -366,19 +383,37 @@ pub fn command(engine: Engine, write: bool, track: bool) -> Result<Command> {
                 ]);
             }
         }
+        _ => engine.prepare(&mut cmd, write, input)?,
     }
     Ok(cmd)
 }
 
-pub fn reply(engine: Engine, raw: String) -> Result<String> {
-    if !matches!(engine, Engine::Agy | Engine::Opencode) {
+pub fn reply(engine: Worker, raw: String) -> Result<String> {
+    if engine == Worker::Cline {
+        let mut answer = None;
+        for line in raw.lines().filter(|line| !line.trim().is_empty()) {
+            let e: Value = serde_json::from_str(line)?;
+            ensure!(
+                e["type"] != "error"
+                    && e["success"] != false
+                    && e["is_error"] != true
+                    && e["error"].is_null(),
+                "Cline reported failure"
+            );
+            if e["type"] == "run_result" {
+                answer = e["text"].as_str().map(str::to_owned);
+            }
+        }
+        return answer.context("missing Cline final result");
+    }
+    if !matches!(engine, Worker::Agy | Worker::Opencode) {
         return Ok(raw);
     }
     let mut text = String::new();
     let mut complete = false;
     for line in raw.lines().filter(|s| !s.trim().is_empty()) {
         let e: Value = serde_json::from_str(line).context("invalid provider response")?;
-        if engine == Engine::Agy {
+        if engine == Worker::Agy {
             if e["event"] == "result" {
                 let r = &e["result"];
                 ensure!(
@@ -437,12 +472,12 @@ mod tests {
     }
     #[test]
     fn never_accept_partial_output_or_denied_tools() {
-        assert!(reply(Engine::Agy,r#"{"event":"result","result":{"status":"SUCCESS","response":"done","denied_actions":[{}]}}"#.into()).is_err());
+        assert!(reply(Worker::Agy,r#"{"event":"result","result":{"status":"SUCCESS","response":"done","denied_actions":[{}]}}"#.into()).is_err());
         let message = r#"{"type":"text","part":{"text":"ok"}}"#;
-        assert!(reply(Engine::Opencode, message.into()).is_err());
+        assert!(reply(Worker::Opencode, message.into()).is_err());
         assert_eq!(
             reply(
-                Engine::Opencode,
+                Worker::Opencode,
                 format!(
                     "{message}\n{}",
                     r#"{"type":"step_finish","part":{"reason":"stop"}}"#

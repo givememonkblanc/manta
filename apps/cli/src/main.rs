@@ -272,7 +272,7 @@ async fn run() -> Result<()> {
             serde_json::json!({
                 "version": env!("CARGO_PKG_VERSION"),
                 "protocol": 1,
-                "capabilities": ["acp", "docs", "rules", "task", "codex", "history", "delivery", "cloud", "aws", "share", "pado-control-v1"]
+                "capabilities": ["acp", "docs", "rules", "task", "codex", "history", "delivery", "cloud", "aws", "share", "pado-control-v1", "pado-harnesses-v1"]
             })
         );
         return Ok(());

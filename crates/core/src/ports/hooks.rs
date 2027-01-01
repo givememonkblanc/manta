@@ -63,16 +63,34 @@ fn truncate_hook_output(raw: &[u8]) -> String {
 #[async_trait]
 impl PostEditListener for ShellHookRunner {
     async fn on_file_edited(&self, path: &Path, workspace_root: &Path) -> Option<String> {
+        // Tools may return a canonical Windows path with a verbatim prefix,
+        // even when the selected workspace uses an ordinary drive path.
         let rel = path
             .strip_prefix(workspace_root)
-            .unwrap_or(path)
+            .map(Path::to_owned)
+            .ok()
+            .or_else(|| {
+                let root = workspace_root.canonicalize().ok()?;
+                path.canonicalize()
+                    .ok()?
+                    .strip_prefix(root)
+                    .ok()
+                    .map(Path::to_owned)
+            })
+            .unwrap_or_else(|| path.to_owned())
             .display()
             .to_string();
         let file_name = path
             .file_name()
             .map(|n| n.to_string_lossy().to_string())
             .unwrap_or_default();
-        let quoted_rel = shell_quote_path(&rel);
+        let quoted_rel = if cfg!(windows) {
+            // Expand once in cmd, after parsing the command template. Percent signs
+            // in a file name must not trigger a second environment substitution.
+            r#""%RUSTCODE_EDITED_PATH%""#.to_owned()
+        } else {
+            shell_quote_path(&rel)
+        };
 
         let mut notes = Vec::new();
         for rule in &self.rules {
@@ -83,11 +101,17 @@ impl PostEditListener for ShellHookRunner {
                 continue;
             }
             let cmd_str = rule.command.replace("{path}", &quoted_rel);
-            let mut cmd = if cfg!(target_os = "windows") {
-                let mut c = Command::new("cmd");
-                c.args(["/C", &cmd_str]);
+            #[cfg(windows)]
+            let mut cmd = {
+                use std::os::windows::process::CommandExt;
+                let mut c = Command::new("cmd.exe");
+                // cmd parses the full string after /C, not C-style escaped argv.
+                c.args(["/D", "/V:OFF", "/S", "/C"]);
+                c.as_std_mut().raw_arg(format!(r#""{cmd_str}""#));
                 c
-            } else {
+            };
+            #[cfg(not(windows))]
+            let mut cmd = {
                 let mut c = Command::new("bash");
                 c.args(["-c", &cmd_str]);
                 c

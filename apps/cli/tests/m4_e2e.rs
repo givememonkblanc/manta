@@ -223,7 +223,14 @@ async fn m4_post_edit_hook_custom_commands_and_skills() {
 
     let (tx, _rx) = mpsc::unbounded_channel();
     agent.run_turn("edit demo.txt", tx).await.unwrap();
-    assert!(agent.history()[2].content.contains("HOOK_RAN:demo.txt"));
+    let output = &agent.history()[2].content;
+    let expected = if cfg!(windows) {
+        // cmd's echo preserves quotes, unlike the POSIX shell.
+        r#"HOOK_RAN:"demo.txt""#
+    } else {
+        "HOOK_RAN:demo.txt"
+    };
+    assert!(output.lines().any(|line| line == expected), "{output}");
 
     let _ = std::fs::remove_dir_all(&base);
 }

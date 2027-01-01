@@ -16,6 +16,10 @@ jobs:
       - run: cargo fetch --locked
       - run: cargo clippy --workspace --all-targets --frozen -- -D warnings
       - run: cargo test --workspace --frozen
+      - name: Exercise the foreground adapters with local fixtures
+        run: |
+          cargo build --locked --bin pado
+          python3 scripts/check_harnesses.py target/debug/pado
 
   desktop:
     # Candidate CLI against current Desktop. The reverse check uses the IDE's pinned CLI.
