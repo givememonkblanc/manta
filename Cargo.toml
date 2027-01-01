@@ -18,7 +18,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.3.8"
+version = "0.3.9"
 edition = "2024"
 authors = ["Manta contributors"]
 license = "Apache-2.0"

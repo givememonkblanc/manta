@@ -12,19 +12,26 @@ pado control status inbox
 pado control stop inbox
 pado control switch inbox --engine agy --write "Continue from the partially edited files"
 pado control resume inbox --write "Handle empty filters too"
+pado control evidence inbox
 pado control verify inbox --engine codex
+# Trusted Node projects only
+pado control verify inbox --engine codex --check node-test
 pado session history inbox
 ```
 
 Use a second terminal in the same worktree for status and stop. Wait for the first process to exit before switching. Omit `--write` for agents with a planning or read-only mode. These modes vary by provider. Existing user permissions, hooks and external tools still apply. Pass a single dash as the request to read stdin. A switch sends context to the selected provider and can consume its quota.
 
-A verification uses a separate invocation and a different engine from the last worker. It receives the original goal, current changes and available interruption fingerprints. It does not receive builder reports. The standalone command returns a review verdict. It never submits, commits or merges. Run the project's tests separately. Desktop runs its own checks and requires both checks and review to pass.
+A verification uses a separate invocation and a different engine from the last worker. It receives the original goal, current changes and local observations. The review prompt excludes worker reports. The standalone command returns a review verdict. It never submits, commits or merges. By default Pado runs no project tests. In trusted Node projects, opt into local code execution with `--check node-test`. Pado runs `node --test` and sends counts and exit status to the reviewer. A failed run, no passing tests, or a changed worktree invalidates approval. The reviewer cannot supply the test command.
+
+Review decisions are `pass`, `revise` or `blocked`. Pado accepts a JSON document or a single JSON code fence. Evidence can be a finding string, a list, or named fields with nonempty string leaves. The result contains a list of findings (6,000 bytes combined including labels and separators). Invalid evidence blocks approval. Desktop runs its own checks and requires both checks and review to pass.
 
 ## Transfer and privacy
 
 `pado control compact inbox` emits a Pado JSON packet with the original request and up to three recent worker turns. Reports and requests in that window are shortened. It preserves the original history. Inspect it for sensitive content before sharing. Only transfer to trusted providers. Pipe it to `pado control import new-id` to create a new session. Existing IDs cannot be overwritten. Imported history is treated as unverified. Transfer files separately if changing worktrees. This format contains no proprietary provider checkpoint, model state, credentials from configuration or automatically copied files. User text and agent replies may themselves contain secrets.
 
-The worktree-local history retains requests and replies. A requested interruption records path, length and SHA-256 for up to 32 modified or untracked regular files up to 1 MiB each when readable. A stop is scoped to one active invocation. It cannot undo external effects. Inspect partial work before resuming.
+The worktree-local history retains requests and replies. For each local worker invocation Pado records HEAD and up to 32 changed, staged or untracked readable regular files (path, length and SHA-256, at most 1 MiB each) before and after the attempt, including failed and stopped attempts. `pado control evidence ID` displays bounded observations for the last six workers. Missing files and limits can make coverage incomplete. A dirty file absent from the previous snapshot may have been clean. Old interruption fingerprints still work. Imported reports and cached turns have no local execution proof.
+
+Pado compares each saved digest with the current prefix and also tests for an insertion at the previous handoff boundary. A matching byte range indicates exactly which current bytes can be omitted to reproduce the historical digest. For optional `HANDOFF-` markers with eight hexadecimal digits, Pado checks whether markers in the transmitted portion of the previous reply appear in the next reply. The review packet contains flags only. This is local, mutable history. It cannot establish authorship, prove exclusive access, or certify every intermediate edit. A stop is scoped to one active invocation. It cannot undo external effects. Inspect partial work before resuming.
 
 ## Existing logins and agent selection
 

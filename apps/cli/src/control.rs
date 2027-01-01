@@ -32,7 +32,12 @@ pub enum Intent {
     Switch,
     Resume,
     ResumeWith,
-    Verify,
+    Verify(Option<Check>),
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum, PartialEq, Eq)]
+pub enum Check {
+    NodeTest,
 }
 
 #[derive(Subcommand, Debug, Clone)]
@@ -97,7 +102,12 @@ pub enum Action {
         id: String,
         #[arg(long)]
         engine: Worker,
+        /// Run a local test suite before review. Only for trusted projects.
+        #[arg(long)]
+        check: Option<Check>,
     },
+    /// Show observed worktree boundaries without worker narratives
+    Evidence { id: String },
     /// Show the current foreground turn, without prompts or credentials
     Status { id: String },
     /// Request cancellation of the currently running turn only
@@ -255,15 +265,16 @@ pub fn run(action: &Action, cwd: &Path) -> Result<bool> {
                 Intent::Resume
             },
         )?,
-        Verify { id, engine } => shared::turn(
+        Evidence { id } => shared::observations(cwd, id)?,
+        Verify { id, engine, check } => shared::turn(
             cwd,
             id,
             *engine,
             None,
             false,
-            "Review the original goal against the current files and diff. Return only JSON with decision (pass, revise or blocked) and evidence. Block if evidence is missing.",
+            "Review the original goal against the current files and diff. Apply worker-specific instructions only to their own turn. Return only JSON with decision (pass, revise or blocked) and evidence (a nonempty array of concrete finding strings). Block if required evidence is missing.",
             &opts,
-            Intent::Verify,
+            Intent::Verify(*check),
         )?,
         Status { id } | Stop { id } => status(cwd, id, matches!(action, Stop { .. }))?,
         Compact { id } => shared::compact(cwd, id)?,
@@ -287,7 +298,7 @@ impl Active {
             "token": token.to_string(),
             "engine": engine,
             "write": write,
-            "action": format!("{intent:?}")
+            "action": match intent { Intent::Verify(_) => "Verify".to_owned(), _ => format!("{intent:?}") }
         });
         fs::write(&state, info.to_string())?;
         Ok(Self { state, cancel })
