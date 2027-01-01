@@ -805,7 +805,7 @@ mod tests {
         touch(&t.0.join("_old/a_v1.txt"));
         let moves = plan(&t.0, &chains(&t.0), &None, false);
         assert!(
-            moves[0].to.ends_with("_old/a_v1.txt"),
+            Path::new(&moves[0].to).ends_with("_old/a_v1.txt"),
             "reuses the archive folder already there"
         );
         let (done, skipped) = apply(&moves);

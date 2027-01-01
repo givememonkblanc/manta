@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::fs::File;
 use std::path::{Component, Path};
 
-#[derive(Debug, Clone, clap::Args)]
+#[derive(Debug, Default, Clone, clap::Args)]
 pub struct Options {
     #[arg(
         long,
@@ -97,7 +97,7 @@ pub(super) fn hash_file(root: &Path, name: &str) -> Result<String> {
         .canonicalize()
         .with_context(|| format!("missing input: {name}"))?;
     ensure!(
-        resolved == path && resolved.is_file(),
+        resolved == root.canonicalize()?.join(relative) && resolved.is_file(),
         "expected a regular input without symlinks: {name}"
     );
     let mut hash = Sha256::new();

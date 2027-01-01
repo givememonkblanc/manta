@@ -569,7 +569,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("manta-submit-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        Temp(dir.canonicalize().unwrap())
+        Temp(crate::tidy::plain(dir.canonicalize().unwrap()))
     }
     fn sh(dir: &Path, args: &[&str]) {
         let out = Command::new("git")
@@ -596,6 +596,7 @@ mod tests {
         for (k, v) in [
             ("user.name", "t"),
             ("user.email", "t@t"),
+            ("core.autocrlf", "false"),
             ("commit.gpgsign", "false"),
         ] {
             sh(&repo, &["config", k, v]);

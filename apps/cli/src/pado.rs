@@ -56,7 +56,7 @@ use clap::{Parser, Subcommand};
 #[command(
     name = "pado",
     version,
-    about = "Configuration management for work done by agents: tasks, submission, drift, tidy"
+    about = "Control agents, hand off work and verify results"
 )]
 struct Cli {
     /// Run as if started in this folder
@@ -68,6 +68,9 @@ struct Cli {
 
 #[derive(Subcommand, Debug)]
 enum Commands {
+    /// Cross-agent execution, handoff and independent review
+    #[command(subcommand)]
+    Control(session::control::Action),
     /// What the person does: give an order; pado assigns a session to it. new, list, dispatch
     Order {
         #[command(subcommand)]
@@ -155,6 +158,7 @@ fn main() -> Result<()> {
         None => std::env::current_dir().context("Failed to determine current directory")?,
     };
     let ok = match &cli.command {
+        Commands::Control(action) => session::control::run(action,&cwd)?,
         Commands::Order { command } => session::run_order(command, &cwd)?,
         Commands::Session { command } => session::run(command, &cwd)?,
         Commands::Task { command } => task::run(command, &cwd)?,

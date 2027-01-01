@@ -163,6 +163,9 @@ impl Trace {
                     }
                     _ => {}
                 },
+                Participant::Agy | Participant::Opencode => {
+                    anyhow::bail!("this engine does not support dependency tracking")
+                }
                 Participant::Codex => match kind {
                     "item.started" => {
                         pending.insert(

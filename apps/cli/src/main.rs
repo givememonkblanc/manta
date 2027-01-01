@@ -70,6 +70,9 @@ pub enum Commands {
         #[command(subcommand)]
         command: hook::HookCommand,
     },
+    /// Cross-agent execution, handoff and independent review
+    #[command(subcommand)]
+    Control(session::control::Action),
     /// What the person does: give an order; pado assigns a session to it. new, list, dispatch
     Order {
         #[command(subcommand)]
@@ -269,7 +272,7 @@ async fn run() -> Result<()> {
             serde_json::json!({
                 "version": env!("CARGO_PKG_VERSION"),
                 "protocol": 1,
-                "capabilities": ["acp", "docs", "rules", "task", "codex", "history", "delivery", "cloud", "aws", "share"]
+                "capabilities": ["acp", "docs", "rules", "task", "codex", "history", "delivery", "cloud", "aws", "share", "pado-control-v1"]
             })
         );
         return Ok(());
@@ -317,6 +320,10 @@ async fn run() -> Result<()> {
         if !hook::run(command, &workspace)? {
             std::process::exit(1);
         }
+        return Ok(());
+    }
+    if let Some(Commands::Control(action)) = &cli.command {
+        anyhow::ensure!(session::control::run(action,&workspace)?, "Pado control failed");
         return Ok(());
     }
     if let Some(Commands::Order { command }) = &cli.command {

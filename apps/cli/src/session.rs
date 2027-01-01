@@ -19,6 +19,8 @@ use crate::task::{Home, Task};
 
 #[path = "artifacts.rs"]
 mod artifacts;
+#[path = "control.rs"]
+pub mod control;
 #[path = "shared_session.rs"]
 mod shared;
 #[path = "tool_events.rs"]
@@ -27,10 +29,14 @@ mod tool_events;
 /// How many live sessions one person directs before another needs a reason.
 const SPAN: usize = 7;
 
-#[derive(clap::ValueEnum, Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(
+    clap::ValueEnum, Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize,
+)]
+#[serde(rename_all = "lowercase")]
 pub enum Engine {
     Claude,
     Codex,
+    #[value(alias = "antigravity")]
     Agy,
     Opencode,
 }
@@ -47,6 +53,10 @@ pub enum Mode {
 
 /// What the person does: give an order. Sessions are pado's business.
 #[derive(Subcommand, Debug, Clone)]
+#[allow(
+    clippy::large_enum_variant,
+    reason = "One clap value per process, with all order fields kept together"
+)]
 pub enum OrderCommand {
     /// Give an order; pado assigns a session to it as soon as one is free
     New {
@@ -92,7 +102,9 @@ pub enum OrderCommand {
 
 #[derive(Subcommand, Debug, Clone)]
 pub enum SessionCommand {
-    #[command(about = "Continue a shared conversation in this Git worktree using Claude or Codex")]
+    #[command(
+        about = "Continue a shared conversation in this Git worktree using Claude, Codex, OpenCode or Antigravity"
+    )]
     Turn {
         id: String,
         #[arg(long, value_enum)]
@@ -744,6 +756,7 @@ pub fn run(command: &SessionCommand, cwd: &Path) -> Result<bool> {
                 *write,
                 message,
                 artifacts,
+                control::Intent::Turn,
             )?;
             Ok(true)
         }

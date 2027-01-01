@@ -583,10 +583,11 @@ fn link_into(from: &Path, to: &Path) -> bool {
         };
         linked
             || (from.is_dir()
-                && Command::new("cmd")
-                    .args(["/C", "mklink", "/J"])
-                    .arg(to)
-                    .arg(from)
+                && Command::new("powershell.exe")
+                    .args(["-NoProfile","-NonInteractive","-Command",
+                        "$ErrorActionPreference = 'Stop'; New-Item -ItemType Junction -Path $env:PADO_LINK_TO -Target $env:PADO_LINK_FROM | Out-Null"])
+                    .env("PADO_LINK_TO",to)
+                    .env("PADO_LINK_FROM",from)
                     .output()
                     .map(|o| o.status.success())
                     .unwrap_or(false))

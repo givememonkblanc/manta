@@ -152,7 +152,11 @@ manta --provider ollama --model qwen3-coder
 
 ---
 
-## Pado — configuration management for work done by agents
+## Pado agent control
+
+Use [Pado control](docs/pado-control.md) to start a goal, stop a foreground worker and switch engines in the same Git worktree. Codex, Claude Code, OpenCode and Antigravity can share a Pado task. Run `pado control catalog` to see installed tools and `pado control commands codex resume` to search local help.
+
+### Project management
 
 Git keeps the history of files. It does not keep track of what goes wrong when many agent sessions work on one project: finished work left on side branches, copies told apart only by name, documents in seventeen versions, nobody knowing which state is current. **Pado** (파도, "wave") is the small tool for that. Agents run it themselves and the agent programs call it at fixed points; people only approve.
 
@@ -175,7 +179,7 @@ Git keeps the history of files. It does not keep track of what goes wrong when m
 
 ### Sharing analysis across engines
 
-`pado session turn` runs one request in the current Git worktree. Reusing the conversation ID sends earlier requests and replies to the selected engine. Use a fresh ID and an explicit artifact to pass just the analysis. Check that the selected provider may receive the data before switching engines.
+`pado session turn` runs one request in the current Git worktree. Reusing the conversation ID sends the original goal and a bounded window of recent worker turns to the selected engine. Use a fresh ID and an explicit artifact to pass just the analysis. Check that the selected provider may receive the data before switching engines.
 
 ```sh
 pado session turn inspect --engine claude --publish schema --input schema.sql "List the tables and columns in schema.sql"
