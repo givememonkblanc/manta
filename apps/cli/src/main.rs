@@ -25,6 +25,8 @@ use rustcode_storage::{AppPaths, load_runtime_config, load_ui_state};
 
 #[derive(Subcommand, Debug, Clone)]
 pub enum Commands {
+    /// Print the desktop integration contract as JSON without loading credentials or a model
+    IdeInfo,
     /// Run manta as a standard Agent Client Protocol (ACP) stdio server for HAPI / Zed
     Acp,
     /// Pick a saved session to resume (or pass a session ID/prefix directly)
@@ -249,6 +251,17 @@ async fn main() -> std::process::ExitCode {
 
 async fn run() -> Result<()> {
     let cli = Cli::parse();
+    if matches!(cli.command, Some(Commands::IdeInfo)) {
+        println!(
+            "{}",
+            serde_json::json!({
+                "version": env!("CARGO_PKG_VERSION"),
+                "protocol": 1,
+                "capabilities": ["acp", "docs", "rules", "task", "codex"]
+            })
+        );
+        return Ok(());
+    }
     if cli.acp || matches!(cli.command, Some(Commands::Acp)) {
         anyhow::ensure!(
             cli.verify.is_none(),

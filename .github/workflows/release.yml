@@ -6,10 +6,26 @@ on:
       - "v*"
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
+  version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Match tag to the workspace version
+        run: |
+          python3 - <<'PY'
+          import os, tomllib
+          version = tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"]
+          if os.environ["GITHUB_REF_NAME"] != "v" + version:
+              raise SystemExit(f"Release tag must be v{version}")
+          PY
+
   build-linux:
+    needs: version
     name: Build x86_64-unknown-linux-gnu
     runs-on: ubuntu-latest
     steps:
@@ -31,6 +47,7 @@ jobs:
           path: manta-x86_64-unknown-linux-gnu.tar.gz
 
   build-macos:
+    needs: version
     name: Build macOS (arm64 + x86_64)
     runs-on: macos-15
     steps:
@@ -54,6 +71,8 @@ jobs:
           path: manta-*-apple-darwin.tar.gz
 
   publish:
+    permissions:
+      contents: write
     needs: [build-linux, build-macos]
     runs-on: ubuntu-latest
     steps:

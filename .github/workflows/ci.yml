@@ -17,6 +17,25 @@ jobs:
       - run: cargo clippy --workspace --all-targets --frozen -- -D warnings
       - run: cargo test --workspace --frozen
 
+  desktop:
+    # Candidate CLI against current Desktop. The reverse check uses the IDE's pinned CLI.
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: givememonkblanc/manta-ide
+          ref: main
+          path: desktop
+          persist-credentials: false
+      - run: cargo build --locked -p manta-cli --bin manta
+      - run: cargo build --locked
+        working-directory: desktop/native
+      - run: python3 scripts/check_ide.py desktop/native/target/debug/manta-desktop target/debug/manta
+
   windows:
     # The CLI ships inside the Windows IDE bundle; make sure it at least compiles there.
     runs-on: windows-latest

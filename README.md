@@ -489,3 +489,18 @@ Licensed under [Apache-2.0](LICENSE).
   <a href="https://github.com/givememonkblanc/manta-lab">Manta Lab</a> ·
   Manta Train (private)
 </p>
+
+### Manta IDE compatibility
+
+The CLI and Desktop have separate release versions. Run `manta ide-info` for JSON
+containing the CLI package version, integration protocol and capabilities. Keep
+protocol 1 compatible with existing consumers. Coordinate a breaking change in
+both repositories before dropping the old contract.
+
+The desktop CI job builds this checkout against the default branch of
+[givememonkblanc/manta-ide](https://github.com/givememonkblanc/manta-ide).
+Run the same offline check with Python 3 and Git using
+`python3 scripts/check_ide.py /path/to/manta-desktop /path/to/manta`.
+It exercises ACP initialization and the native bridge in a temporary profile.
+No provider login is required. After checks pass, update the IDE's CLI lock
+to the tested commit. A CLI release tag must match the workspace version.
