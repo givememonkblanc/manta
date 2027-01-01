@@ -509,3 +509,37 @@ Run the same offline check with Python 3 and Git using
 It exercises ACP initialization and the native bridge in a temporary profile.
 No provider login is required. After checks pass, update the IDE's CLI lock
 to the tested commit. A CLI release tag must match the workspace version.
+
+
+### From project brief to operations
+
+Run `manta delivery` in a Git worktree to preview the JSON plan without running any project scripts.
+The IDE uses the same output to show commands for approval and to invalidate a reviewed build
+when HEAD or non-ignored source files change. Ignored build outputs and external services are
+outside this fingerprint. Use immutable release artifacts in your deploy script.
+
+Manta discovers package scripts named `test`, `test:stress`, `test:security`, `test:adversarial`,
+`build`, `fix`, `deploy`, `health` and `rollback`. Cargo projects get test and build defaults.
+Any project can override these in a root `.manta-delivery.json`. Use exit code zero for success.
+Keep credentials outside this file. Only run commands you have reviewed in trusted projects.
+
+```json
+{
+  "spec": "Task owners can close a task. Other users can only read it.",
+  "target": "Local preview",
+  "commands": {
+    "qa": "node checks.mjs acceptance",
+    "stress": "node checks.mjs load",
+    "security": "node checks.mjs permissions",
+    "review": "node checks.mjs counterexamples",
+    "build": "node release.mjs build",
+    "fix": "node repair.mjs",
+    "deploy": "node release.mjs publish",
+    "health": "node release.mjs status",
+    "rollback": "node release.mjs restore"
+  }
+}
+```
+
+These are example project-owned commands. Keep stress and negative tests on controlled fixtures.
+Make health checks read-only and short-lived. Deploy and rollback must return after the change.

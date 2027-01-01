@@ -1,4 +1,5 @@
 mod claims;
+mod delivery;
 mod docs;
 mod drift;
 mod handover;
@@ -27,6 +28,8 @@ use rustcode_storage::{AppPaths, load_runtime_config, load_ui_state};
 pub enum Commands {
     /// Print the desktop integration contract as JSON without loading credentials or a model
     IdeInfo,
+    /// Print the delivery plan and Git working-file fingerprint without executing project commands
+    Delivery,
     /// Run manta as a standard Agent Client Protocol (ACP) stdio server for HAPI / Zed
     Acp,
     /// Pick a saved session to resume (or pass a session ID/prefix directly)
@@ -257,7 +260,7 @@ async fn run() -> Result<()> {
             serde_json::json!({
                 "version": env!("CARGO_PKG_VERSION"),
                 "protocol": 1,
-                "capabilities": ["acp", "docs", "rules", "task", "codex", "history"]
+                "capabilities": ["acp", "docs", "rules", "task", "codex", "history", "delivery"]
             })
         );
         return Ok(());
@@ -274,6 +277,10 @@ async fn run() -> Result<()> {
         Some(p) => p.clone(),
         None => std::env::current_dir().context("Failed to determine current directory")?,
     };
+
+    if matches!(cli.command, Some(Commands::Delivery)) {
+        return delivery::run(&workspace);
+    }
 
     // `manta rules ...` is a plain tool like `git`: no model, no config, no session.
     if let Some(Commands::Claim { command }) = &cli.command {

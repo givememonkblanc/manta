@@ -40,6 +40,14 @@ def check(root, desktop, cli):
     pado = cli.with_name("pado" + cli.suffix)
     hello = json.loads(run(pado, "api", "/api/hello"))
     require(hello["version"] == info["version"], "Pado and CLI versions differ")
+    plan = json.loads(run(cli, "delivery"))
+    profile = repo / ".manta-delivery.json"
+    profile.write_text(json.dumps({"commands": {"qa": "exit 1"}}), encoding="utf-8")
+    changed = json.loads(run(cli, "delivery"))
+    require(changed["snapshot"] != plan["snapshot"] and changed["commands"]["qa"] == "exit 1",
+            "Untracked delivery settings did not change the review fingerprint")
+    profile.unlink()
+    require(json.loads(run(cli, "delivery")) == plan, "Reading a plan changed the worktree")
     run(cli, "task", "--help")
     run(cli, "--backend", "codex", "--help")
     init = {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": 1}}
