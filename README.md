@@ -587,3 +587,43 @@ are outside the supervisor. Build and serve only trusted code. No cloud accounts
 ## Managed AWS hosting
 
 [Deploy a private server with a public HTTPS endpoint, recover after reboot and restore PostgreSQL](docs/managed-aws.md) using `manta aws`. AWS charges apply after approval.
+
+## Share a running HTTP app
+
+Run `manta share tools` to check the optional providers. The Windows IDE includes
+cloudflared. Install Tailscale and sign in on your devices for private access.
+`manta share peers` returns online device names and addresses. Enable Serve and
+HTTPS in the tailnet first. Existing Serve or Funnel rules are left alone.
+
+```sh
+manta share private --port 3000 --confirm
+manta share quick --port 3000 --confirm --email visitor@example.org
+```
+
+Enter or close stdin to stop. Both commands require an HTTP app on 127.0.0.1
+and keep running for up to an hour. Stop sharing before changing apps on the port.
+Private mode uses foreground Tailscale Serve on HTTPS port 443. Quick mode
+publishes a temporary URL on the Internet. Omitting --email allows anyone with
+the URL to reach the entire app. Use cloudflared 2026.9.2 or later for email PINs.
+Do not expose admin consoles, development credentials, local files or sensitive
+data. Quick Tunnels do not support SSE and are intended for demos.
+
+## Publish static files to Cloudflare Workers
+
+Install Node and a current global Wrangler 4. Run these in a committed worktree.
+
+```sh
+manta share preview --folder dist --name my-site
+manta share login
+manta share accounts
+manta share preview --folder dist --name my-site --account "$ACCOUNT"
+manta share publish --folder dist --name my-site --account "$ACCOUNT" --digest "$DIGEST" --snapshot "$SNAPSHOT"
+```
+
+The first preview is an offline Wrangler dry run. Review the account-bound
+preview and use its digest and snapshot for publication. This creates or replaces
+the named Worker. Use a dedicated name. The static upload uses a temporary
+config, excludes project hooks, and rejects hidden files. Only static builds
+with an index.html are supported. No application server or database is uploaded.
+Provider limits and charges apply. Check the Workers dashboard for custom
+domains, traffic and removal.

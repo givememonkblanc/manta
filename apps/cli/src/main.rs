@@ -13,6 +13,7 @@ mod res;
 mod rules;
 mod runtime;
 mod session;
+mod share;
 mod submit;
 mod sync;
 mod task;
@@ -36,6 +37,8 @@ pub enum Commands {
     Cloud(Box<cloud::Args>),
     /// Provision and operate an AWS HTTPS service with optional PostgreSQL
     Aws(Box<aws::Args>),
+    /// Share loopback HTTP apps or publish reviewed static assets to Workers
+    Share(Box<share::Args>),
     /// Run manta as a standard Agent Client Protocol (ACP) stdio server for HAPI / Zed
     Acp,
     /// Pick a saved session to resume (or pass a session ID/prefix directly)
@@ -266,7 +269,7 @@ async fn run() -> Result<()> {
             serde_json::json!({
                 "version": env!("CARGO_PKG_VERSION"),
                 "protocol": 1,
-                "capabilities": ["acp", "docs", "rules", "task", "codex", "history", "delivery", "cloud", "aws"]
+                "capabilities": ["acp", "docs", "rules", "task", "codex", "history", "delivery", "cloud", "aws", "share"]
             })
         );
         return Ok(());
@@ -284,6 +287,9 @@ async fn run() -> Result<()> {
         None => std::env::current_dir().context("Failed to determine current directory")?,
     };
 
+    if let Some(Commands::Share(args)) = &cli.command {
+        return share::run(args, &workspace);
+    }
     if let Some(Commands::Aws(args)) = &cli.command {
         return aws::run(args, &workspace);
     }
