@@ -50,7 +50,15 @@ class Service:
         self.state["worker"] = self.child.pid if self.child else None
         tmp = ROOT / "status.tmp"
         tmp.write_text(json.dumps(self.state), encoding="utf8")
-        os.replace(tmp, STATUS)
+        # Windows readers may briefly hold the destination without FILE_SHARE_DELETE.
+        for attempt in range(100):
+            try:
+                os.replace(tmp, STATUS)
+                break
+            except PermissionError:
+                if attempt == 99:
+                    raise
+                time.sleep(0.02)
 
     def probe(self):
         try:
@@ -176,4 +184,8 @@ class Service:
 
 if __name__ == "__main__":
     lease = lock()
-    Service().watch()
+    service = Service()
+    try:
+        service.watch()
+    finally:
+        service.stop()

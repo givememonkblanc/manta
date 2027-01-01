@@ -555,6 +555,7 @@ Docker projects also need a running Docker Engine and permission to build images
 For a local trial use `--host local` with Python 3 on PATH.
 
 ```sh
+manta cloud doctor --host staging --name board --port 18080
 manta cloud preview --host staging --name board --folder dist --port 18080
 # Review every listed file. Substitute the two values from preview below.
 manta cloud deploy --host staging --name board --folder dist --port 18080 --snapshot SOURCE --digest DIGEST

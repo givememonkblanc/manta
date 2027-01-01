@@ -16,7 +16,7 @@ const WATCH: &str = include_str!("cloud_watch.py");
 
 #[derive(clap::Args, Debug, Clone)]
 pub struct Args {
-    #[arg(value_parser=["preview","deploy","status","rollback","stop","remove"])]
+    #[arg(value_parser=["doctor","preview","deploy","status","rollback","stop","remove"])]
     action: String,
     /// Existing SSH alias or user@host. Use local for a local smoke test.
     #[arg(long)]
@@ -237,7 +237,7 @@ fn files(root: &Path, kind: &str, folder: &str) -> Result<Value> {
 
 pub fn run(a: &Args, root: &Path) -> Result<()> {
     validate(a)?;
-    let mut req = json!({"action":a.action,"name":a.name});
+    let mut req = json!({"action":a.action,"name":a.name,"kind":a.kind,"port":a.port});
     if matches!(a.action.as_str(), "preview" | "deploy") {
         let head = String::from_utf8(git(root, &["rev-parse", "--verify", "HEAD"])?)?;
         let source = snapshot(root, head.trim())?;

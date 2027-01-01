@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path, PurePosixPath
 import shutil
+import socket
 import subprocess
 import sys
 import time
@@ -13,7 +14,14 @@ import uuid
 def write(path, data):
     tmp = path.with_suffix(".new")
     tmp.write_text(json.dumps(data), encoding="utf8")
-    os.replace(tmp, path)
+    for attempt in range(100):
+        try:
+            os.replace(tmp, path)
+            break
+        except PermissionError:
+            if attempt == 99:
+                raise
+            time.sleep(0.02)
 
 
 def read(path):
@@ -26,6 +34,26 @@ def main(request):
     name = request["name"]
     root = Path.home() / ".local/share/manta/cloud" / name
     marker = root / "owner"
+    if action == "doctor":
+        docker = None
+        if request["kind"] == "docker":
+            try:
+                docker = subprocess.run(["docker", "info"], capture_output=True, timeout=10).returncode == 0
+            except (OSError, subprocess.TimeoutExpired):
+                docker = False
+        existing = marker.is_file() and not root.is_symlink() and marker.read_text() == "manta-cloud-v1"
+        previous = read(root / "status.json") if existing else {}
+        with socket.socket() as probe:
+            try:
+                probe.bind(("127.0.0.1", request["port"]))
+                free = True
+            except OSError:
+                free = False
+        usable = (not root.exists() and free) or (existing and previous.get("port") == request["port"])
+        ready = sys.version_info >= (3, 10) and usable and docker is not False
+        return {"state": "ready" if ready else "blocked", "existing": existing, "portFree": free,
+                "portUsable": usable, "python": sys.version.split()[0], "docker": docker,
+                "space": shutil.disk_usage(Path.home()).free // 1048576}
     if action == "deploy" and not root.exists():
         root.mkdir(parents=True)
         marker.write_text("manta-cloud-v1")
@@ -52,7 +80,14 @@ def main(request):
                 image = read(item).get("image")
                 if image:
                     subprocess.run(["docker", "image", "rm", image], capture_output=True, timeout=30)
-            shutil.rmtree(root)
+            for attempt in range(60):
+                try:
+                    shutil.rmtree(root)
+                    break
+                except PermissionError:
+                    if attempt == 59:
+                        raise
+                    time.sleep(0.1)
             return {"state": "removed"}
         ticket = uuid.uuid4().hex
         event = {"action": action, "ticket": ticket}

@@ -61,6 +61,7 @@ def check(cli, docker, loopback):
                 time.sleep(1)
             raise AssertionError(data)
 
+        assert invoke("doctor")["state"] == "ready"
         preview = invoke("preview")
         index.write_text("changed")
         invoke("deploy", "--digest", preview["digest"], "--snapshot", preview["snapshot"], reject=True)
