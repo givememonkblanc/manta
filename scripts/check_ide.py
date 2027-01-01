@@ -37,6 +37,9 @@ def check(root, desktop, cli):
     require(info["protocol"] == 1 and run(cli, "--version").strip() == "manta " + info["version"],
             "Unexpected IDE protocol or package version")
     require({"docs", "rules", "task", "acp", "codex"} <= set(info["capabilities"]), "Missing CLI feature")
+    pado = cli.with_name("pado" + cli.suffix)
+    hello = json.loads(run(pado, "api", "/api/hello"))
+    require(hello["version"] == info["version"], "Pado and CLI versions differ")
     run(cli, "task", "--help")
     run(cli, "--backend", "codex", "--help")
     init = {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": 1}}

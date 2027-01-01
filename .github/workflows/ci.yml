@@ -24,6 +24,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          path: cli
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -31,10 +32,11 @@ jobs:
           ref: main
           path: desktop
           persist-credentials: false
-      - run: cargo build --locked -p manta-cli --bin manta
+      - run: cargo build --locked -p manta-cli --bins
+        working-directory: cli
       - run: cargo build --locked
         working-directory: desktop/native
-      - run: python3 scripts/check_ide.py desktop/native/target/debug/manta-desktop target/debug/manta
+      - run: python3 cli/scripts/check_ide.py desktop/native/target/debug/manta-desktop cli/target/debug/manta
 
   windows:
     # The CLI ships inside the Windows IDE bundle; make sure it at least compiles there.
