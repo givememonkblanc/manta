@@ -38,6 +38,18 @@ jobs:
         working-directory: desktop/native
       - run: python3 cli/scripts/check_ide.py desktop/native/target/debug/manta-desktop cli/target/debug/manta
 
+      - name: Validate generated infrastructure without AWS credentials
+        working-directory: cli
+        run: |
+          set -euo pipefail
+          bash -n apps/cli/src/aws/bootstrap.sh
+          target/debug/manta aws example > "$RUNNER_TEMP/site.json"
+          target/debug/manta aws example --kind docker --postgres --domain demo.example.com > "$RUNNER_TEMP/db.json"
+          target/debug/manta aws example --kind docker --postgres --backup-id demo-backup > "$RUNNER_TEMP/restore.json"
+          python3 -m venv "$RUNNER_TEMP/lint"
+          "$RUNNER_TEMP/lint/bin/pip" install -q cfn-lint==1.64.0
+          "$RUNNER_TEMP/lint/bin/cfn-lint" -r us-east-1 -t "$RUNNER_TEMP/site.json" "$RUNNER_TEMP/db.json" "$RUNNER_TEMP/restore.json"
+
       - name: Deploy static and Docker fixtures to the runner over loopback SSH
         working-directory: cli
         run: |

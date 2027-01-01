@@ -583,3 +583,7 @@ Only loopback is published. Provide a production ingress and TLS separately. Use
 account whose processes survive SSH logout. A reboot, host outage or loss of the supervisor
 itself requires a new deployment. Database migrations, data rollback and off-host alerting
 are outside the supervisor. Build and serve only trusted code. No cloud accounts are created.
+
+## Managed AWS hosting
+
+[Deploy a private server with a public HTTPS endpoint, recover after reboot and restore PostgreSQL](docs/managed-aws.md) using `manta aws`. AWS charges apply after approval.

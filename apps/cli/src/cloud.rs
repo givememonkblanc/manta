@@ -154,7 +154,7 @@ fn check_path(path: &str) -> Result<()> {
     Ok(())
 }
 
-fn files(root: &Path, kind: &str, folder: &str) -> Result<Value> {
+pub(super) fn files(root: &Path, kind: &str, folder: &str) -> Result<Value> {
     let mut paths = Vec::new();
     let base = if kind == "docker" {
         for name in git(root, &["ls-files", "-z"])?

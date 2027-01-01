@@ -1,0 +1,24 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "Manta managed web service in us-east-1",
+  "Parameters": {
+    "Image": {"Type":"AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>", "Default":"/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64"}
+  },
+  "Resources": {
+    "Vpc": {"Type":"AWS::EC2::VPC","Properties":{"CidrBlock":"10.73.0.0/16","EnableDnsSupport":true,"EnableDnsHostnames":true}},
+    "Internet":{"Type":"AWS::EC2::InternetGateway"},
+    "Attach":{"Type":"AWS::EC2::VPCGatewayAttachment","Properties":{"InternetGatewayId":{"Ref":"Internet"},"VpcId":{"Ref":"Vpc"}}},
+    "Public":{"Type":"AWS::EC2::Subnet","Properties":{"VpcId":{"Ref":"Vpc"},"CidrBlock":"10.73.0.0/24","AvailabilityZone":{"Fn::Select":[0,{"Fn::GetAZs":""}]}}},
+    "Private":{"Type":"AWS::EC2::Subnet","Properties":{"VpcId":{"Ref":"Vpc"},"CidrBlock":"10.73.1.0/24","AvailabilityZone":{"Fn::Select":[0,{"Fn::GetAZs":""}]}}},
+    "EdgeTable":{"Type":"AWS::EC2::RouteTable","Properties":{"VpcId":{"Ref":"Vpc"}}},
+    "EdgeAssociation":{"Type":"AWS::EC2::SubnetRouteTableAssociation","Properties":{"SubnetId":{"Ref":"Public"},"RouteTableId":{"Ref":"EdgeTable"}}},
+    "EdgeRoute":{"Type":"AWS::EC2::Route","DependsOn":"Attach","Properties":{"RouteTableId":{"Ref":"EdgeTable"},"GatewayId":{"Ref":"Internet"},"DestinationCidrBlock":"0.0.0.0/0"}},
+    "Address":{"Type":"AWS::EC2::EIP","DependsOn":"Attach","Properties":{"Domain":"vpc"}},
+    "Nat":{"Type":"AWS::EC2::NatGateway","Properties":{"AllocationId":{"Fn::GetAtt":["Address","AllocationId"]},"SubnetId":{"Ref":"Public"}}},
+    "Table":{"Type":"AWS::EC2::RouteTable","Properties":{"VpcId":{"Ref":"Vpc"}}},
+    "Association":{"Type":"AWS::EC2::SubnetRouteTableAssociation","Properties":{"SubnetId":{"Ref":"Private"},"RouteTableId":{"Ref":"Table"}}},
+    "Route":{"Type":"AWS::EC2::Route","Properties":{"RouteTableId":{"Ref":"Table"},"NatGatewayId":{"Ref":"Nat"},"DestinationCidrBlock":"0.0.0.0/0"}},
+    "Profile":{"Type":"AWS::IAM::InstanceProfile","Properties":{"Roles":[{"Ref":"Role"}]}},
+    "Launch":{"Type":"AWS::EC2::LaunchTemplate","Properties":{"LaunchTemplateData":{"MetadataOptions":{"HttpTokens":"required","HttpPutResponseHopLimit":1},"BlockDeviceMappings":[{"DeviceName":"/dev/xvda","Ebs":{"Encrypted":true,"DeleteOnTermination":true,"VolumeType":"gp3","VolumeSize":30}}]}}}
+  }
+}

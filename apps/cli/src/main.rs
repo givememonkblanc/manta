@@ -1,3 +1,4 @@
+mod aws;
 mod claims;
 mod cloud;
 mod delivery;
@@ -33,6 +34,8 @@ pub enum Commands {
     Delivery,
     /// Preview and operate a supervised HTTP release locally or over SSH
     Cloud(Box<cloud::Args>),
+    /// Provision and operate an AWS HTTPS service with optional PostgreSQL
+    Aws(Box<aws::Args>),
     /// Run manta as a standard Agent Client Protocol (ACP) stdio server for HAPI / Zed
     Acp,
     /// Pick a saved session to resume (or pass a session ID/prefix directly)
@@ -263,7 +266,7 @@ async fn run() -> Result<()> {
             serde_json::json!({
                 "version": env!("CARGO_PKG_VERSION"),
                 "protocol": 1,
-                "capabilities": ["acp", "docs", "rules", "task", "codex", "history", "delivery", "cloud"]
+                "capabilities": ["acp", "docs", "rules", "task", "codex", "history", "delivery", "cloud", "aws"]
             })
         );
         return Ok(());
@@ -281,6 +284,9 @@ async fn run() -> Result<()> {
         None => std::env::current_dir().context("Failed to determine current directory")?,
     };
 
+    if let Some(Commands::Aws(args)) = &cli.command {
+        return aws::run(args, &workspace);
+    }
     if let Some(Commands::Cloud(args)) = &cli.command {
         return cloud::run(args, &workspace);
     }
