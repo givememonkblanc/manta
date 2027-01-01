@@ -82,7 +82,16 @@ def check(cli, docker, loopback):
                 assert invoke("rollback")["accepted"] and get() == "first"
             else:
                 live = Path.home() / ".local/share/manta/cloud" / name / result["active"] / "files/index.html"
-                live.rename(live.with_suffix(".offline"))
+                # Windows may still have the file open for the preceding HTTP request.
+                deadline = time.monotonic() + 3
+                while True:
+                    try:
+                        live.rename(live.with_suffix(".offline"))
+                        break
+                    except PermissionError as error:
+                        if getattr(error, "winerror", None) != 32 or time.monotonic() >= deadline:
+                            raise
+                        time.sleep(0.05)
                 wait_event("automatic-rollback")
                 assert get() == "first"
             print("Reviewed artifacts, two deployments, independent health checks and recovery passed", args[-1])
